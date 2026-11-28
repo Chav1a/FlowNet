@@ -276,15 +276,15 @@ Only add a test to the retry list after seeing it pass and fail on the same comm
 
 ## MPVKit divergence
 
-FlowNet TV selects the regular product from official MPVKit 1.0.0 (288527df). Upstream currently pins 0.41.0-n8.1.2, whose tvOS FFmpeg reports a nonredistributable configuration. Preserve the official manifest, binary checksums and matching build recipes across upstream merges. See [RELINKING.md](RELINKING.md). Changes to the approved manifest require a fresh binary and source review.
+FlowNet TV uses the regular product from official MPVKit 1.0.0 (`288527df`) for compatibility playback. The fork pins the release manifest and its binary checksums across upstream merges. [Rebuilding and relinking](RELINKING.md) lists the corresponding inputs and build instructions.
 
-## License compliance and corresponding source
+## Release materials
 
-- **Release evidence.** Record the exact app commit, build settings, resolved package revisions and the binaries actually linked or embedded in the unsigned IPA. The MPVKit manifest pins binary downloads. Those checksums identify archives but do not identify all source revisions, patches, build inputs or notices inside them.
-- **Publication hold.** Before publishing, match both playback stacks and their transitive components to accessible corresponding source and build recipes. For each LGPL component record its actual linkage and verify that a recipient can replace the library or rebuild and relink the app with a modified copy, as applicable. Record the instructions and any required build material with the release.
-- **Bundled notices.** Compare the final app resources with the component inventory, including required copyright notices and license texts. Verify the release's Package.resolved against the actual build. Repeat these checks on vendor updates and upstream merges.
-- `NOTICE.md` lists FlowNet TV's modifications with their dates (GPL-3.0 section 5(a)); add a line
-  for each release that changes upstream behaviour.
+Each release includes the build's resolved package revisions and library source archive.
+CI verifies the bundled license texts and tests replacement of the static libmpv library.
+Synchronization and validation run independently of publication. Set the repository
+variable `FLOWNET_PUBLICATION_APPROVED` to `true` to permit binary publication after the gates pass.
+[NOTICE.md](NOTICE.md) records dated modifications to upstream.
 
 ## Needs a real Apple TV
 

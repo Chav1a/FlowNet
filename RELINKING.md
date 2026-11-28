@@ -4,7 +4,7 @@ FlowNet TV builds the regular MPVKit Swift product. The tvOS XCFrameworks contai
 The app source, Tuist project, build scripts and xcconfig in the matching FlowNet TV release commit
 are the application code used for relinking. Use the Package.resolved supplied with the release.
 
-The source input ZIP contains Git snapshots, checksums, gitlink revisions and Rust crate sources. To assemble it from the app checkout, run `python3 .github/fork/collect_mpvkit_sources.py FlowNetTV-MPVKit-source-inputs.zip` with Git and Python 3.11 or newer. Use `sha256sum -c SHA256SUMS` inside the extracted ZIP to verify its contents.
+The source input ZIP contains Git snapshots, checksums, gitlink revisions and Rust crate sources. To assemble it from the app checkout, run `python3 .github/fork/collect_mpvkit_sources.py FlowNetTV-MPVKit-source-inputs.zip FlowNetTV-1.0.0-Package.resolved` with Git and Python 3.11 or newer. Use `sha256sum -c SHA256SUMS` inside the extracted ZIP to verify its contents.
 
 ## Library inputs
 
@@ -37,15 +37,7 @@ The [source input list](.github/fork/mpvkit-source-inputs.tsv) records immutable
 | mpvkit/moltenvk-build | 1.4.2 | [e28ea272b735](https://github.com/mpvkit/moltenvk-build/tree/e28ea272b73573ef02d256c8abd067f47d925103) |
 | mpvkit/openssl-build | 3.3.5 | [5634c15217b3](https://github.com/mpvkit/openssl-build/tree/5634c15217b3a457f55923e5aa62c8c0f891c8d8) |
 
-**AVS3 decoder source evidence.** The 1.2.1-fix packaging job ran at
-`51f936c182afae3d58da9aa4871ad8a439db4494`. The device archive's version string embeds this
-packaging commit. The recipe sets `pullLatestVersion = true` for uavs3/uavs3d and applies
-`0001-fix-cross-compile.patch`. The [decoder repository activity](https://api.github.com/repos/uavs3/uavs3d/activity?ref=refs%2Fheads%2Fmaster)
-records the default branch moving to [0e20d2c2](https://github.com/uavs3/uavs3d/tree/0e20d2c291853f196c68922a264bcd8471d75b68)
-on 2025-12-13 with no subsequent branch change before the 2026-07-25 build. The patch preimage
-for CMakeLists.txt matches that tree. This identifies the decoder source from the checkout recipe
-and branch history. The [packaging job](https://github.com/mpvkit/libuavs3d-build/actions/runs/30140956213)
-identifies the reusable workflow at `9a88248ae6e676be167535751d339f929b60e70a`.
+The AVS3 decoder uses [uavs3d at 0e20d2c2](https://github.com/uavs3/uavs3d/tree/0e20d2c291853f196c68922a264bcd8471d75b68) with `0001-fix-cross-compile.patch`. The [packaging job](https://github.com/mpvkit/libuavs3d-build/actions/runs/30140956213) ran at `51f936c182afae3d58da9aa4871ad8a439db4494` using BuildShared `9a88248ae6e676be167535751d339f929b60e70a`.
 
 ## Relink on macOS
 
@@ -67,3 +59,22 @@ identifies the reusable workflow at `9a88248ae6e676be167535751d339f929b60e70a`.
 5. The unsigned IPA is in `build-ipa/`. Use your own Apple development signing identity and
    provisioning profile for your Apple TV, sign the app and Top Shelf extension with matching
    App Group entitlements, and install using Xcode's Devices and Simulators window.
+
+### Replacing libraries in the other playback paths
+
+The app links the Swift sources in `Vendor/AetherEngine` statically. To relink a modified
+engine, edit that local package and archive the app using step 4. For its dynamic FFmpeg
+frameworks, use the recorded revisions in `Vendor/FFmpegBuild/BUILD-INFO.txt` and the
+matching `Vendor/FFmpegBuild/build.sh` and `patches/`. Running `./build.sh` from that
+directory on macOS produces the namespaced replacement frameworks in `Sources/`. The
+app's local package references pick up those frameworks on the next archive.
+
+The ASS subtitle renderer also has a separate copy of FriBidi in the `swift-libass` package.
+At the revision in the release lockfile, its `Libraries/XCFrameworks` directory holds the
+six local binary targets. In a local checkout of that package, rebuild with its
+`build-libraries.sh`, using the FFmpegKit recipe and six library revisions recorded in the
+source input list, or install an interface-compatible replacement in the matching
+XCFramework directory. Add the checkout as a local package override in the generated
+Xcode workspace, archive the NuvioTV scheme for a generic tvOS device, and sign the
+replacement app and extension as in step 5. For a workspace with local overrides,
+archive directly in Xcode to preserve the override when building.

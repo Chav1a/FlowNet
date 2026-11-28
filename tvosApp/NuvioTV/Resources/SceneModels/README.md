@@ -6,9 +6,7 @@ Zoo `face_detection_yunet_2023mar.onnx` and
 rebuild procedure are in `tvosApp/Scripts/convert_scene_models.py`.
 
 YuNet's directory is MIT licensed; SFace's directory declares Apache 2.0 for
-all its files. Their license texts are included here. The OpenCV Zoo issue
-about the SFace weight's training-data provenance remains open:
-https://github.com/opencv/opencv_zoo/issues/313
+all its files. Their license texts are included here.
 
 The packages are converted with float32 weights and validated numerically
 against the ONNX models before copying into this directory. Face recognition

@@ -5,6 +5,7 @@ their paths and commits. Use the input manifest and the upstream build recipes
 when preparing the corresponding source distribution.
 """
 import csv
+import json
 import shutil
 import tarfile
 import tomllib
@@ -34,10 +35,14 @@ def verified_download(work, bundle, hashes, url, name, digest):
     return local
 
 
-def registry_sources(work, bundle, hashes, lock, seen):
+def registry_sources(work, bundle, hashes, lock, seen, git_sources):
     for package in tomllib.loads(lock.decode())["package"]:
         if "source" not in package:
             continue
+        if package["source"].startswith("git+"):
+            url, sha = package["source"][4:].rsplit("#", 1)
+            if (url.split("?")[0], sha) in git_sources:
+                continue
         if package["source"] != "registry+https://github.com/rust-lang/crates.io-index":
             raise ValueError(f"Review source for {package['name']}")
         crate = package["name"]
@@ -51,10 +56,22 @@ def registry_sources(work, bundle, hashes, lock, seen):
         verified_download(work, bundle, hashes, url, name, package["checksum"]).unlink()
 
 
-def assemble(destination):
+def assemble(destination, resolved=None):
     manifest = Path(__file__).with_name("mpvkit-source-inputs.tsv")
     with manifest.open(encoding="utf-8", newline="") as handle:
         inputs = list(csv.DictReader(handle, delimiter="\t"))
+    if resolved is not None:
+        pins = json.loads(resolved.read_bytes())["pins"]
+        native_packages = {"libdovi": "caff700968700467c089a3f38c8b4180620518b5",
+                           "libtruehd": "12b26e487a2ade918e53380d47f5727883fedafc",
+                           "swift-libass": "59ebafb826f1909c018bc1df10e16af3dc3ea1b7"}
+        revisions = {pin["identity"]: pin["state"]["revision"] for pin in pins}
+        for identity, revision in native_packages.items():
+            if revisions.get(identity) != revision:
+                raise ValueError(f"Review the native source inputs for {identity}")
+        inputs.extend({"repository": pin["location"], "commit": pin["state"]["revision"]}
+                      for pin in pins)
+    git_sources = {(row["repository"], row["commit"]) for row in inputs}
     with tempfile.TemporaryDirectory(dir=destination.parent) as scratch:
         work = Path(scratch)
         result = work / "sources.zip"
@@ -63,6 +80,8 @@ def assemble(destination):
         links = []
         with zipfile.ZipFile(result, "w") as bundle:
             bundle.write(manifest, "inputs.tsv")
+            if resolved is not None:
+                bundle.write(resolved, "Package.resolved")
             for row in inputs:
                 repo, sha = row["repository"], row["commit"]
                 if not repo.startswith("https://") or not re.fullmatch("[0-9a-f]{40}", sha):
@@ -80,25 +99,38 @@ def assemble(destination):
                             links.append(f"{filename}\t{entry[14:]}")
                     archive = work / filename
                     git(checkout, "archive", "--format=tar.gz", f"--prefix={name}/",
-                        f"--output={archive}", sha)
+                        f"--output={archive}", sha, "--", ".", ":(exclude,icase)**.xcframework/**",
+                        ":(exclude,icase)**.xcframework")
                     with archive.open("rb") as handle:
                         hashes.append(hashlib.file_digest(handle, "sha256").hexdigest() + "  " + filename)
                     bundle.write(archive, filename)
-                    if repo == "https://github.com/quietvoid/dovi_tool":
+                    lock_path = {
+                        "libdovi": "BUILD-INFO.Cargo.lock",
+                        "libtruehd": "Cargo.lock",
+                    }.get(name.lower())
+                    if row.get("reference") == "libdovi-3.3.2":
+                        lock_path = "dolby_vision/Cargo.lock"
+                    if lock_path:
                         with tarfile.open(archive) as sources:
-                            lock = sources.extractfile(f"{name}/dolby_vision/Cargo.lock").read()
-                        registry_sources(work, bundle, hashes, lock, crates)
+                            lock = sources.extractfile(f"{name}/{lock_path}").read()
+                        registry_sources(work, bundle, hashes, lock, crates, git_sources)
                     archive.unlink()
             # The Libdovi helper compiled the Rust standard library from source using
             # nightly on 2025-12-22. The dated channel was published before the archive.
-            rust_name = "rust-src-nightly-2025-12-22.tar.xz"
-            rust = verified_download(work, bundle, hashes,
-                                     "https://static.rust-lang.org/dist/2025-12-22/rust-src-nightly.tar.xz",
-                                     rust_name, "548d78b43e5cab86a793267ffe756b99737d7f0397acf1181acc7d939b34d2a7")
-            with tarfile.open(rust) as sources:
-                lock_path, = (member for member in sources if member.name.endswith("/library/Cargo.lock"))
-                lock = sources.extractfile(lock_path).read()
-            registry_sources(work, bundle, hashes, lock, crates)
+            # Aether's LibDovi and LibTrueHD record their stable toolchains separately.
+            toolchains = [
+                ("2025-12-22", "nightly", "548d78b43e5cab86a793267ffe756b99737d7f0397acf1181acc7d939b34d2a7"),
+                ("2026-05-28", "1.96.0", "7875f9f4b91455ac25e2ea0e0f1cb3d7d16c309ef0720778538d20ed0e9b818b"),
+                ("2026-09-03", "1.98.1", "5c846ebcebcc7e2e0777a4cdaa12051691593f16a7e94edbae5e6241cc62d98c"),
+            ]
+            for date, version, digest in toolchains:
+                name = f"rust-src-{version}.tar.xz"
+                rust = verified_download(work, bundle, hashes,
+                                         f"https://static.rust-lang.org/dist/{date}/{name}", name, digest)
+                with tarfile.open(rust) as sources:
+                    lock_path, = (member for member in sources if member.name.endswith("/library/Cargo.lock"))
+                    lock = sources.extractfile(lock_path).read()
+                registry_sources(work, bundle, hashes, lock, crates, git_sources)
             bundle.writestr("SHA256SUMS", "\n".join(hashes) + "\n")
             bundle.writestr("gitlinks.tsv", "\n".join(links) + "\n")
         with zipfile.ZipFile(result) as bundle:
@@ -108,4 +140,4 @@ def assemble(destination):
 
 
 if __name__ == "__main__":
-    assemble(Path(sys.argv[1]).resolve())
+    assemble(Path(sys.argv[1]).resolve(), Path(sys.argv[2]) if len(sys.argv) > 2 else None)

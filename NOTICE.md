@@ -37,6 +37,7 @@ carries a `Fork (Chav1a/NuvioTVOS)` or `Fork (FlowNet TV)` comment where it was 
 | 2026-11-28 | Build, test, versioning and release automation (`.github/`), documentation |
 | 2026-11-28 | Removed native torrent (P2P) playback and the `LibTorrentEngine` binary; the Real-Debrid, TorBox and Premiumize integrations (resolving, cache checks, account sign-in, Cloud Library); and the built-in AIOStreams with its Node.js runtime and installer. Changed files: `Core/Torrent/`, `Core/Debrid/`, `Core/Cloud/CloudLibraryService.swift`, `Core/AIO/`, `UI/Settings/SettingsView.swift`, `UI/Details/DetailsScreen.swift`, `Project.swift`, the bridging header and their tests |
 | 2026-11-28 | License texts and third-party notices bundled in the app (`Resources/FlowNetLicenses/`), Licenses & Attributions entries corrected; legal and privacy documents |
+| 2026-11-28 | Updated the compatibility player to the regular MPVKit 1.0.0 product and added the corresponding-source and relinking materials. |
 
 Later changes are listed in each release's notes and in the Git history.
 

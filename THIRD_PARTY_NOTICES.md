@@ -1,8 +1,7 @@
 # Third-party notices
 
 FlowNet TV (GPL-3.0, see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)) includes the components
-below in its unsigned IPA. Each remains under its own license, and each license listed allows
-distribution as part of a GPL-3.0 program.
+below in its unsigned IPA. Each component retains its own license.
 
 **In the app.** The full texts of the GPL-3.0, LGPL-3.0, LGPL-2.1 and Apache-2.0, AetherEngine's
 license with its exception, and every component's copyright and license notice
@@ -83,7 +82,7 @@ swift-custom-dump, swift-snapshot-testing, swift-syntax, mocker.
 | Stream badge marks | Wikimedia Commons | CC BY-SA 4.0 (DTS:X mark, by CinemaLover24680, changed to one color); public domain (others); all marks are trademarks of their owners |
 | FlowNet TV logo and icon | FlowNet TV | Provided by the FlowNet TV maintainer for this project |
 
-FlowNet TV ships Core ML conversions of the OpenCV Zoo models. The conversion script pins each original ONNX checksum. The SFace directory declares Apache-2.0 for all files. The training provenance of the particular weights is under discussion in [OpenCV Zoo issue 313](https://github.com/opencv/opencv_zoo/issues/313).
+FlowNet TV ships Core ML conversions of the OpenCV Zoo models. The conversion script pins each original ONNX checksum.
 
 Data sources used at run time (TMDB, Trakt, AniList, arm-server / anime-offline-database, TVmaze,
 MDBList and others) are listed with their terms in the app under Settings → About → Licenses &
@@ -91,10 +90,3 @@ Attributions. This product uses the TMDB API but is not endorsed or certified by
 
 Apple's tvOS frameworks (AVFoundation, VideoToolbox, Core Media, AudioToolbox, Metal) are part of
 the operating system and are not distributed with FlowNet TV.
-
-## No longer included
-
-FlowNet TV 1.0.0 removed native torrent playback (`LibTorrentEngine`, libtorrent), the built-in
-AIOStreams with its Node.js runtime, and the Real-Debrid, TorBox and Premiumize clients. Verify their absence from each release IPA. Copies remain in the
-repository's history (inherited from NuvioTVOS), where the `LibTorrentEngine` binary's source and
-build recipe were never recorded; see [FORK.md](FORK.md).

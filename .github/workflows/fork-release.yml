@@ -202,14 +202,17 @@ jobs:
           fetch-depth: 0
 
       - uses: actions/download-artifact@v4
+        if: vars.FLOWNET_PUBLICATION_APPROVED == 'true'
         with:
           name: unsigned-ipa
           path: ipa
 
-      - name: Collect matching MPVKit source materials
-        env:
-          VERSION: ${{ needs.ci.outputs.version }}
-        run: python3 .github/fork/collect_mpvkit_sources.py "ipa/FlowNetTV-$VERSION-MPVKit-source-inputs.zip"
+      - name: Retrieve verified corresponding source materials
+        if: vars.FLOWNET_PUBLICATION_APPROVED == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: corresponding-source
+          path: ipa
 
       - name: Move main to the tested commit (fast-forward only)
         if: needs.prepare.outputs.merged == 'true'
@@ -219,6 +222,7 @@ jobs:
           git push origin "${{ needs.prepare.outputs.sha }}:refs/heads/main"
 
       - name: Publish
+        if: vars.FLOWNET_PUBLICATION_APPROVED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.prepare.outputs.sha }}
@@ -294,6 +298,10 @@ jobs:
             cmp "$material" "downloaded-$name"
           done
           echo "Published FlowNet TV $VERSION ($BUILD) as $TAG with $IPA ($SIZE bytes, SHA-256 $SHA256)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record publication hold
+        if: vars.FLOWNET_PUBLICATION_APPROVED != 'true'
+        run: echo "Validated the build with publication on hold. No IPA was uploaded." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep inherited upstream workflows disabled
         env:

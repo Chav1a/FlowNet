@@ -221,18 +221,23 @@ jobs:
           test ! -e "$app/AIOInstaller" || { echo "::error::The AIOStreams installer is bundled"; exit 1; }
           while IFS= read -r -d '' binary; do
             file -b "$binary" | grep -q Mach-O || continue
+            test "$(lipo -archs "$binary")" = arm64 || { echo "::error::Unexpected slice in $(basename "$binary")"; exit 1; }
             nm -m "$binary" > "$RUNNER_TEMP/flownet-symbols.txt"
             if grep -E '10libtorrent|_OBJC_CLASS_\$_TK(Session|Torrent|File|Stats)|node::Start|_ZN4node5Start|uv_loop_init' "$RUNNER_TEMP/flownet-symbols.txt" >/dev/null; then
               echo "::error::$(basename "$binary") contains torrent-engine or Node.js code"; exit 1
+            fi
+            if LC_ALL=C grep -aE 'RealDebridResolver|TorboxResolver|PremiumizeResolver|PremiumizeCloudLibrary|TorboxCloudLibrary' "$binary" >/dev/null; then
+              echo "::error::$(basename "$binary") contains a removed service implementation"; exit 1
             fi
             if LC_ALL=C grep -aE -- '--enable-nonfree|nonfree and unredistributable' "$binary" >/dev/null; then
               echo "::error::$(basename "$binary") contains nonfree FFmpeg"; exit 1
             fi
           done < <(find "$app" -type f -print0)
           # The license texts and notices ship in the app.
-          for name in GPL-3.0.txt LGPL-3.0.txt LGPL-2.1.txt Apache-2.0.txt AetherEngine-LICENSE.txt THIRD_PARTY_NOTICES.txt; do
+          for original in tvosApp/NuvioTV/Resources/{AudioLicenses/*.txt,FlowNetLicenses/*.txt,SceneModels/*-LICENSE.txt}; do
+            name=$(basename "$original")
             test -s "$app/$name" || { echo "::error::$name is missing from the app"; exit 1; }
-            cmp "tvosApp/NuvioTV/Resources/FlowNetLicenses/$name" "$app/$name"
+            cmp "$original" "$app/$name"
           done
           # The Swift packages this build resolved: recorded with the release, and each one
           # accounted for in THIRD_PARTY_NOTICES.md.
@@ -244,6 +249,13 @@ jobs:
           { echo "version=$version"; echo "build=$build"; echo "size=$size"; echo "sha256=$sha"; echo "ipa=$(basename "$ipa")"; } >> "$GITHUB_OUTPUT"
           echo "### IPA" >> "$GITHUB_STEP_SUMMARY"
           echo "$(basename "$ipa"): FlowNet TV $version ($build), $bundle, arm64, $size bytes, SHA-256 $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Record the verified Swift package revisions
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-package-pins
+          path: ${{ runner.temp }}/flownet/FlowNetTV-*-Package.resolved
+          if-no-files-found: error
+
       - name: Verify recipient-side static relinking
         env:
           XCODE_XCCONFIG_FILE: ${{ runner.temp }}/fork.xcconfig
@@ -257,7 +269,7 @@ jobs:
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
           LC_ALL=C grep -aF 'mpv RELINK-TEST!!' "$app/$executable" >/dev/null
       - uses: actions/upload-artifact@v4
-        if: inputs.version != ''
+        if: inputs.version != '' && vars.FLOWNET_PUBLICATION_APPROVED == 'true'
         with:
           name: unsigned-ipa
           path: |
@@ -266,6 +278,30 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+
+  corresponding-source:
+    name: Verify corresponding source materials
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-package-pins
+          path: source-materials
+      - name: Assemble sources from the verified package revisions
+        run: |
+          python3 .github/fork/collect_mpvkit_sources.py \
+            "source-materials/FlowNetTV-${{ needs.build.outputs.version }}-MPVKit-source-inputs.zip" \
+            source-materials/*-Package.resolved
+      - uses: actions/upload-artifact@v4
+        if: inputs.version != '' && vars.FLOWNET_PUBLICATION_APPROVED == 'true'
+        with:
+          name: corresponding-source
+          path: source-materials/*.zip
+          if-no-files-found: error
 
   test:
     name: tvOS unit tests
