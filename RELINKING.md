@@ -15,6 +15,33 @@ are the application code used for relinking. Use the Package.resolved supplied w
   6.2.1. The libass 0.17.5 build uses FreeType 2.14.3, FriBidi 1.0.16, HarfBuzz 14.2.0 and
   libunibreak 6.1. libbluray 1.4.0 enables bundled udfread. See THIRD_PARTY_NOTICES.md.
 
+### Recipe revisions for the regular tvOS product
+
+| Build repository | Archive release | Source tree for the recipe |
+|---|---|---|
+| mpvkit/MPVKit | 1.0.0 | [288527dffbc6](https://github.com/mpvkit/MPVKit/tree/288527dffbc6d3e63cce147fc7b520c64a791603) |
+| mpvkit/gnutls-build | 3.8.11 | [e766d4e9a38b](https://github.com/mpvkit/gnutls-build/tree/e766d4e9a38b8360fc8bb61a523e7ab71b1c2303) |
+| mpvkit/lcms2-build | 2.17.0 | [9ffcc2ea5588](https://github.com/mpvkit/lcms2-build/tree/9ffcc2ea5588d9f9bc32ed9350d2a6f7394a19c8) |
+| mpvkit/libass-build | 0.17.5 | [e08eb5bb3be5](https://github.com/mpvkit/libass-build/tree/e08eb5bb3be5137e845f781dc9477d1843f23261) |
+| mpvkit/libbluray-build | 1.4.0 | [a25a5f013ac6](https://github.com/mpvkit/libbluray-build/tree/a25a5f013ac647a168716e26b0d4e03dae35b070) |
+| mpvkit/libdav1d-build | 1.5.3 | [d8e86b1c168a](https://github.com/mpvkit/libdav1d-build/tree/d8e86b1c168a8b142e3d2f4787ad8d3b67255cf8) |
+| mpvkit/libdovi-build | 3.3.2 | [c08af75cb3e8](https://github.com/mpvkit/libdovi-build/tree/c08af75cb3e8e8fe93f123c5dd81085fbc7ddb9e) |
+| mpvkit/libplacebo-build | 7.360.1 | [2e6952065935](https://github.com/mpvkit/libplacebo-build/tree/2e695206593508ce3429ab0807d1962d39a6fc9b) |
+| mpvkit/libshaderc-build | 2025.5.0 | [ed375d782f39](https://github.com/mpvkit/libshaderc-build/tree/ed375d782f39ea47d218bbf6bd4ef8ab9081a9d8) |
+| mpvkit/libuavs3d-build | 1.2.1-fix | [bfb5c5a79de0](https://github.com/mpvkit/libuavs3d-build/tree/bfb5c5a79de03711af8407a040baefe38a74d9b9) |
+| mpvkit/libuchardet-build | 0.0.8 | [e6e7f8bf87f3](https://github.com/mpvkit/libuchardet-build/tree/e6e7f8bf87f35b8919cc32b51575843402aeb479) |
+| mpvkit/moltenvk-build | 1.4.2 | [e28ea272b735](https://github.com/mpvkit/moltenvk-build/tree/e28ea272b73573ef02d256c8abd067f47d925103) |
+| mpvkit/openssl-build | 3.3.5 | [5634c15217b3](https://github.com/mpvkit/openssl-build/tree/5634c15217b3a457f55923e5aa62c8c0f891c8d8) |
+
+**AVS3 decoder source evidence.** The 1.2.1-fix packaging job ran at
+`51f936c182afae3d58da9aa4871ad8a439db4494`. The device archive's version string embeds this
+packaging commit. The recipe sets `pullLatestVersion = true` for uavs3/uavs3d and applies
+`0001-fix-cross-compile.patch`. The decoder repository's historical head at build time was
+`0e20d2c291853f196c68922a264bcd8471d75b68`. The shipped archive does not independently identify
+that revision. Verify the exact input against a publisher build record or equivalent source-to-binary
+comparison before distributing. The [packaging job](https://github.com/mpvkit/libuavs3d-build/actions/runs/30140956213)
+identifies the reusable workflow at `9a88248ae6e676be167535751d339f929b60e70a`.
+
 ## Relink on macOS
 
 1. Check out the app release tag including submodules. Select an Xcode installation with the

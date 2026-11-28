@@ -31,6 +31,10 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     pins = resolved_pins(argv[1])
+    if not pins or any(not identity or not location or not re.fullmatch(r"[0-9a-f]{40}", revision)
+                       for identity, location, _, revision in pins):
+        print("::error::Package.resolved has missing or incomplete source pins", file=sys.stderr)
+        return 1
     with open(argv[2], encoding="utf-8") as handle:
         notices = handle.read().lower()
     missing = []

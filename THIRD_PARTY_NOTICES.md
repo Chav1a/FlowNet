@@ -61,7 +61,7 @@ Resolved by the build; exact revisions in the release's `Package.resolved`.
 
 | Package | Used for | License |
 |---|---|---|
-| swift-ass-renderer, with swift-libass (libass, FreeType, FriBidi, HarfBuzz) and combine-schedulers | ASS/SSA subtitles | MIT; libass ISC; FreeType License; FriBidi LGPL-2.1; HarfBuzz MIT |
+| swift-ass-renderer, with swift-libass (libass, FreeType, FriBidi, HarfBuzz, Fontconfig, libpng) and combine-schedulers | ASS/SSA subtitles | MIT; libass ISC; FreeType License; FriBidi LGPL-2.1; HarfBuzz MIT; Fontconfig permissive license; PNG Reference Library License |
 | supabase-swift (only its `Realtime` product), with swift-http-types, swift-clocks, swift-concurrency-extras and xctest-dynamic-overlay | Nuvio Sync realtime updates | MIT; Apache-2.0 (swift-http-types) |
 | SwiftSoup | HTML parsing for plugins | MIT |
 | SMBClient, LibDovi, LibTrueHD | see the playback table | |

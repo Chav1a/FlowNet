@@ -252,7 +252,7 @@ jobs:
             echo "- Upstream: [$UPSTREAM_TAG](https://github.com/$UPSTREAM/releases/tag/$UPSTREAM_TAG) at \`$upstream_commit\` ([bobsupra/NuvioTVOS](https://github.com/$UPSTREAM), GPL-3.0)"
             echo "- IPA: \`$IPA\`, $SIZE bytes, SHA-256 \`$SHA256\`; arm64, no macOS metadata files, unsigned (no team identity)"
             echo "- Bundle identifier: \`com.pyksel.nuviotvos\` (unchanged), Top Shelf \`com.pyksel.nuviotvos.TopShelf\`"
-            echo "- Source: [complete corresponding source at \`$TAG\`](https://github.com/$GITHUB_REPOSITORY/tree/$TAG), with the build scripts; resolved Swift packages: \`FlowNetTV-$VERSION-Package.resolved\` (attached); third-party components and licenses: [THIRD_PARTY_NOTICES.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/THIRD_PARTY_NOTICES.md), also included in the app"
+            echo "- Source: [app source at \`$TAG\`](https://github.com/$GITHUB_REPOSITORY/tree/$TAG), with the build scripts and [library source and relinking instructions](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/RELINKING.md); resolved Swift packages: \`FlowNetTV-$VERSION-Package.resolved\` (attached); third-party components and licenses: [THIRD_PARTY_NOTICES.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/THIRD_PARTY_NOTICES.md), also included in the app"
             echo "- Built on GitHub's \`xcode-27\` image; checks and the tvOS test gate passed (only upstream's documented failing tests ignored)."
             echo
             echo "Unsigned: sign it with your own certificate in the sideloading tool of your choice. Not tested on a device by CI: playback, HDR/Dolby Vision, audio passthrough and Top Shelf need a real Apple TV."
