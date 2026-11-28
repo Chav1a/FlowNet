@@ -7,8 +7,15 @@ name: Fork CI
 
 on:
   workflow_dispatch:
+    inputs:
+      relink:
+        description: Also run the recipient-side relinking build (always run for releases)
+        type: boolean
+        default: false
   push:
     branches: ["feature/**"]
+    # Documentation-only changes need no build.
+    paths-ignore: ["**.md", "release/**", "docs/**"]
   workflow_call:
     inputs:
       ref:
@@ -256,7 +263,21 @@ jobs:
           path: ${{ runner.temp }}/flownet/FlowNetTV-*-Package.resolved
           if-no-files-found: error
 
+      # The verified production IPA, uploaded before the relinking build changes the workspace.
+      # Downloadable by signed-in GitHub users for 14 days; an official release is separate (fork-release.yml).
+      - name: Upload the verified IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-ipa
+          path: |
+            ${{ runner.temp }}/flownet/FlowNetTV-*-unsigned.ipa
+            ${{ runner.temp }}/flownet/FlowNetTV-*-Package.resolved
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Verify recipient-side static relinking
+        # A second full archive: run for release builds, or on request.
+        if: inputs.version != '' || inputs.relink == true
         env:
           XCODE_XCCONFIG_FILE: ${{ runner.temp }}/fork.xcconfig
           NUVIO_IPA_OUTPUT_DIR: ${{ runner.temp }}/relinked
@@ -268,15 +289,6 @@ jobs:
           app=$(find "$RUNNER_TEMP/relink-inspect/Payload" -maxdepth 1 -name '*.app')
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
           LC_ALL=C grep -aF 'mpv RELINK-TEST!!' "$app/$executable" >/dev/null
-      - uses: actions/upload-artifact@v4
-        if: inputs.version != '' && vars.FLOWNET_PUBLICATION_APPROVED == 'true'
-        with:
-          name: unsigned-ipa
-          path: |
-            ${{ runner.temp }}/flownet/FlowNetTV-*-unsigned.ipa
-            ${{ runner.temp }}/flownet/FlowNetTV-*-Package.resolved
-          if-no-files-found: error
-          retention-days: 14
 
 
   corresponding-source:
@@ -297,11 +309,11 @@ jobs:
             "source-materials/FlowNetTV-${{ needs.build.outputs.version }}-MPVKit-source-inputs.zip" \
             source-materials/*-Package.resolved
       - uses: actions/upload-artifact@v4
-        if: inputs.version != '' && vars.FLOWNET_PUBLICATION_APPROVED == 'true'
         with:
           name: corresponding-source
           path: source-materials/*.zip
           if-no-files-found: error
+          retention-days: 14
 
   test:
     name: tvOS unit tests

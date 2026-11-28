@@ -75,6 +75,7 @@ jobs:
           BUMP: ${{ inputs.bump || 'patch' }}
           EXPLICIT_VERSION: ${{ inputs.version || '' }}
           SKIP_MERGE: ${{ inputs.skip_upstream_merge || false }}
+          PUBLICATION_APPROVED: ${{ vars.FLOWNET_PUBLICATION_APPROVED }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -145,6 +146,13 @@ jobs:
             echo "build_number=$(sed -n 's/^build=//p' "$RUNNER_TEMP/plan.txt")"
             echo "previous_tag=$(sed -n 's/^previous_tag=//p' "$RUNNER_TEMP/plan.txt")"; } >> "$GITHUB_OUTPUT"
 
+          # While publication is on hold, only a new upstream release is worth a build (to validate the
+          # merge before main moves); nothing is published until FLOWNET_PUBLICATION_APPROVED is true.
+          if [ "$merged" = "false" ] && [ "$PUBLICATION_APPROVED" != "true" ] && [ "$FORCE" != "true" ]; then
+            echo "No new upstream release, and publication is on hold: nothing to build." >> "$GITHUB_STEP_SUMMARY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$merged" = "false" ] && [ "$last_target" = "$sha" ] && [ "$FORCE" != "true" ]; then
             echo "Nothing new: $sha is already released." >> "$GITHUB_STEP_SUMMARY"
             echo "build=false" >> "$GITHUB_OUTPUT"
