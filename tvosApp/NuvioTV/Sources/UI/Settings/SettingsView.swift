@@ -6200,6 +6200,13 @@ private func layoutVisibleHomeCatalogRows() -> [TVHomeCatalogOrder.SnapshotRow] 
     return merged
 }
 
+/// Fork (FlowNet TV): Integrations is a compact, Usenet-first overview. Usenet, Tracking, Metadata
+/// Providers, Debrid and Media Servers open their unchanged groups in a submenu, as Add-ons and
+/// Plugins do. Each pane shows only its own groups. See FORK.md.
+private enum IntegrationsPane {
+    case overview, usenet, tracking, metadata, debrid, mediaServers
+}
+
 private struct IntegrationSettingsView: View {
     let accentColor: Color
     private let profileStore: UserDefaults
@@ -6265,6 +6272,14 @@ private struct IntegrationSettingsView: View {
     @State private var addonSummaryCount = 0
     @State private var addonSummarySyncedAddons: [SyncedAddon]? = nil
     @State private var didAppearOnce = false
+    // Fork (FlowNet TV): the submenus of the Usenet-first Integrations page, and the Usenet card's status.
+    @State private var showingUsenetSettings = false
+    @State private var showingTrackingSettings = false
+    @State private var showingMetadataSettings = false
+    @State private var showingDebridSettings = false
+    @State private var showingMediaServerSettings = false
+    @State private var usenetServerCount = 0
+    @State private var newznabIndexersOn = false
     @StateObject private var debridConnection = DebridAccountConnectionViewModel()
 
     init(accentColor: Color, profileID: String?) {
@@ -6359,14 +6374,28 @@ private struct IntegrationSettingsView: View {
         )
     }
 
-    var body: some View {
+    // Fork (FlowNet TV): `body` shows the `.overview` pane; the submenus show the others. Upstream's
+    // groups below are unchanged and keep their indentation, wrapped in `if pane == …`. See FORK.md.
+    @ViewBuilder
+    private func integrationsPane(_ pane: IntegrationsPane) -> some View {
         LazyVStack(alignment: .leading, spacing: 22) {
+            if pane == .overview {
+            SettingsFeatureSummaryCard(
+                featureName: L10n.string("usenet_group_title", fallback: "Usenet"),
+                status: settingsCountSummary(usenetServerCount, singular: "server configured", plural: "servers configured")
+                    + (newznabIndexersOn ? " · " + L10n.string("flownet_newznab_indexers_on", fallback: "Newznab Indexers on") : ""),
+                actionSubtitle: L10n.string("usenet_group_subtitle", fallback: "Stream NZB sources on this Apple TV with your own Usenet provider"),
+                accentColor: accentColor,
+                isEntryAnchor: true
+            ) {
+                showingUsenetSettings = true
+            }
+
             SettingsFeatureSummaryCard(
                 featureName: L10n.string("tvos_settings_add_ons", fallback: "Add-ons"),
                 status: settingsCountSummary(addonSummaryCount, singular: "add-on configured", plural: "add-ons configured"),
                 actionSubtitle: L10n.string("tvos_settings_addons_open_subtitle", fallback: "Manage Stremio-compatible catalogs, streams, and subtitles"),
-                accentColor: accentColor,
-                isEntryAnchor: true
+                accentColor: accentColor
             ) {
                 showingAddonsSettings = true
             }
@@ -6384,9 +6413,63 @@ private struct IntegrationSettingsView: View {
             }
             .onAppear { pluginSummaryCount = PluginStore.shared.repositories.count }
 
+            SettingsFeatureSummaryCard(
+                featureName: L10n.string("flownet_integrations_tracking", fallback: "Tracking"),
+                status: L10n.format(
+                    "flownet_integrations_tracking_status",
+                    fallback: "Continue Watching: %@",
+                    watchProgressSource.label
+                ),
+                actionSubtitle: L10n.string(
+                    "flownet_integrations_tracking_subtitle",
+                    fallback: "Watch progress, Continue Watching, Trakt, Simkl, MDBList, WeTrakr and tracking add-ons"
+                ),
+                accentColor: accentColor
+            ) {
+                showingTrackingSettings = true
+            }
+
+            SettingsFeatureSummaryCard(
+                featureName: L10n.string("tvos_integrations_metadata", fallback: "Metadata Providers"),
+                status: metadataProvidersStatus,
+                actionSubtitle: L10n.string(
+                    "tvos_integrations_metadata_subtitle",
+                    fallback: "Optional API keys for richer metadata and rating badges"
+                ),
+                accentColor: accentColor
+            ) {
+                showingMetadataSettings = true
+            }
+
+            SettingsFeatureSummaryCard(
+                featureName: L10n.string("tvos_integrations_debrid", fallback: "Debrid"),
+                status: settingsCountSummary(connectedProviders.count, singular: "account connected", plural: "accounts connected"),
+                actionSubtitle: L10n.string(
+                    "tvos_integrations_debrid_subtitle",
+                    fallback: "Link providers used to resolve torrent streams"
+                ),
+                accentColor: accentColor
+            ) {
+                showingDebridSettings = true
+            }
+
             // The original AIOStreams running inside Nuvio (AIOStreamsHost).
             AIOStreamsHostSummaryCard(accentColor: accentColor)
 
+            SettingsFeatureSummaryCard(
+                featureName: L10n.string("flownet_integrations_media_servers", fallback: "Media Servers"),
+                status: "Plex · Jellyfin · SMB",
+                actionSubtitle: L10n.string(
+                    "flownet_integrations_media_servers_subtitle",
+                    fallback: "Your own Plex, Jellyfin and SMB servers"
+                ),
+                accentColor: accentColor
+            ) {
+                showingMediaServerSettings = true
+            }
+            }
+
+            if pane == .tracking {
             SettingsGroup(
                 title: L10n.string("tvos_settings_watch_progress_title", fallback: "Continue Watching & Scrobbling"),
                 subtitle: L10n.string(
@@ -6630,7 +6713,9 @@ private struct IntegrationSettingsView: View {
                     showingTrackingAddons = true
                 }
             }
+            }
 
+            if pane == .overview {
             SettingsGroup(
                 title: L10n.string("nav_surprise_me", fallback: "Surprise Me"),
                 subtitle: L10n.string(
@@ -6664,7 +6749,9 @@ private struct IntegrationSettingsView: View {
                     showingAISubtitleOptions = true
                 }
             }
+            }
 
+            if pane == .metadata {
             SettingsGroup(
                 title: L10n.string("tvos_integrations_metadata", fallback: "Metadata Providers"),
                 subtitle: L10n.string(
@@ -6699,7 +6786,9 @@ private struct IntegrationSettingsView: View {
                     showingMdbListOptions = true
                 }
             }
+            }
 
+            if pane == .debrid {
             SettingsGroup(
                 title: L10n.string("tvos_integrations_debrid", fallback: "Debrid"),
                 subtitle: L10n.string(
@@ -6765,7 +6854,9 @@ private struct IntegrationSettingsView: View {
                     debridAccountToConnect = .premiumize
                 }
             }
+            }
 
+            if pane == .overview {
             SettingsGroup(
                 title: L10n.string("tvos_settings_p2p_title", fallback: "P2P BitTorrent"),
                 subtitle: L10n.string("tvos_settings_p2p_subtitle", fallback: "Embedded client for raw torrent streams (Torrentio, TPB+)")
@@ -6807,15 +6898,27 @@ private struct IntegrationSettingsView: View {
                     .task { await refreshTorrentCacheSize() }
                 }
             }
+            }
 
+            if pane == .mediaServers {
             SMBSettingsSection(accentColor: accentColor)
+            }
 
+            if pane == .usenet {
             UsenetSettingsSection(accentColor: accentColor)
+            }
 
+            if pane == .mediaServers {
             JellyfinSettingsSection(accentColor: accentColor)
             PlexSettingsSection(accentColor: accentColor)
+            }
         }
+    }
+
+    var body: some View {
+        integrationsPane(.overview)
         .onAppear {
+            refreshUsenetSummary() // Fork (FlowNet TV)
             let isRepeatAppear = didAppearOnce
             didAppearOnce = true
             refreshDebridCredentials()
@@ -6864,107 +6967,8 @@ private struct IntegrationSettingsView: View {
             RemoteTrackingState.normalizeWatchProgressSource()
             RemoteTrackingState.normalizeLibrarySource()
         }
-        .sheet(item: $debridAccountToConnect, onDismiss: refreshDebridCredentials) { provider in
-            if provider == .premiumize && !PremiumizeOAuthConfiguration.isDeviceOAuthConfigured {
-                PremiumizeApiKeySheet(
-                    isConnected: isConnected(.premiumize),
-                    accentColor: accentColor
-                )
-            } else {
-                DebridDeviceAuthorizationSheet(
-                    provider: provider,
-                    isConnected: isConnected(provider),
-                    viewModel: debridConnection
-                )
-            }
-        }
-        .sheet(isPresented: $showingTraktLogin, onDismiss: {
-            if traktViewModel.mode == .connected {
-                showingTraktSettings = true
-            }
-        }) {
-            TraktDeviceLoginSheet(viewModel: traktViewModel, accentColor: accentColor)
-        }
-        .sheet(isPresented: $showingTraktSettings) {
-            TraktConnectedSettingsSheet(
-                viewModel: traktViewModel,
-                accentColor: accentColor,
-                watchProgressSource: $watchProgressSource
-            )
-                .modifier(ClearPresentationBackgroundIfAvailable())
-        }
-        .sheet(isPresented: $showingSimklLogin, onDismiss: {
-            if simklViewModel.mode == .connected {
-                showingSimklSettings = true
-            }
-        }) {
-            SimklPINLoginSheet(viewModel: simklViewModel, accentColor: accentColor)
-        }
-        .sheet(isPresented: $showingSimklSettings) {
-            SimklConnectedSettingsSheet(
-                viewModel: simklViewModel,
-                accentColor: accentColor,
-                watchProgressSource: $watchProgressSource,
-                onReconnect: {
-                    showingSimklSettings = false
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 350_000_000)
-                        connectSimkl()
-                    }
-                }
-            )
-                .modifier(ClearPresentationBackgroundIfAvailable())
-        }
-        .sheet(isPresented: $showingMdbListLogin, onDismiss: {
-            mdbListViewModel.reload()
-            if mdbListViewModel.mode == .connected {
-                showingMdbListSettings = true
-            }
-        }) {
-            MdbListDeviceLoginSheet(viewModel: mdbListViewModel, accentColor: accentColor)
-        }
-        .sheet(isPresented: $showingMdbListSettings) {
-            MdbListConnectedSettingsSheet(
-                viewModel: mdbListViewModel,
-                accentColor: accentColor,
-                watchProgressSource: $watchProgressSource
-            )
-                .modifier(ClearPresentationBackgroundIfAvailable())
-        }
-        .sheet(isPresented: $showingWeTrakrLogin, onDismiss: {
-            wetrakrViewModel.reload()
-            if wetrakrViewModel.mode == .connected {
-                showingWeTrakrSettings = true
-            }
-        }) {
-            WeTrakrDeviceLoginSheet(viewModel: wetrakrViewModel, accentColor: accentColor)
-        }
-        .sheet(isPresented: $showingWeTrakrSettings) {
-            WeTrakrConnectedSettingsSheet(
-                viewModel: wetrakrViewModel,
-                accentColor: accentColor,
-                watchProgressSource: $watchProgressSource
-            )
-                .modifier(ClearPresentationBackgroundIfAvailable())
-        }
-        .sheet(isPresented: $showingTmdbOptions) {
-            TmdbOptionsSheet(accentColor: accentColor)
-                .modifier(ClearPresentationBackgroundIfAvailable())
-        }
-        .sheet(isPresented: $showingAniListOptions) {
-            AnimeIntegrationsSheet(accentColor: accentColor)
-                .modifier(ClearPresentationBackgroundIfAvailable())
-        }
-        .sheet(isPresented: $showingMdbListOptions) {
-            MdbListOptionsSheet(accentColor: accentColor)
-                .modifier(ClearPresentationBackgroundIfAvailable())
-        }
         .sheet(isPresented: $showingAISubtitleOptions) {
             AISubtitleOptionsSheet(accentColor: accentColor)
-                .modifier(ClearPresentationBackgroundIfAvailable())
-        }
-        .sheet(isPresented: $showingTrackingAddons) {
-            TrackingAddonsManageSheet(accentColor: accentColor)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .sheet(isPresented: $showingSurpriseMeOptions) {
@@ -6994,6 +6998,82 @@ private struct IntegrationSettingsView: View {
                 PluginsSettingsSection(accentColor: accentColor)
             }
             .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        // Fork (FlowNet TV): the submenus of the Usenet-first Integrations page. Each shows its
+        // upstream groups unchanged, with the sheets those groups open. See FORK.md.
+        .fullScreenCover(isPresented: $showingUsenetSettings, onDismiss: refreshUsenetSummary) {
+            SettingsFeatureSettingsSheet(
+                title: L10n.string("usenet_group_title", fallback: "Usenet"),
+                subtitle: L10n.string(
+                    "flownet_usenet_sheet_subtitle",
+                    fallback: "Your Usenet servers, Newznab indexers and streaming options"
+                )
+            ) {
+                integrationsPane(.usenet)
+            }
+            .defaultAppStorage(profileStore)
+            .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        .fullScreenCover(isPresented: $showingTrackingSettings) {
+            trackingPresentations(
+                SettingsFeatureSettingsSheet(
+                    title: L10n.string("flownet_integrations_tracking", fallback: "Tracking"),
+                    subtitle: L10n.string(
+                        "flownet_integrations_tracking_subtitle",
+                        fallback: "Watch progress, Continue Watching, Trakt, Simkl, MDBList, WeTrakr and tracking add-ons"
+                    )
+                ) {
+                    integrationsPane(.tracking)
+                }
+            )
+            .defaultAppStorage(profileStore)
+            .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        .fullScreenCover(isPresented: $showingMetadataSettings) {
+            metadataPresentations(
+                SettingsFeatureSettingsSheet(
+                    title: L10n.string("tvos_integrations_metadata", fallback: "Metadata Providers"),
+                    subtitle: L10n.string(
+                        "tvos_integrations_metadata_subtitle",
+                        fallback: "Optional API keys for richer metadata and rating badges"
+                    )
+                ) {
+                    integrationsPane(.metadata)
+                }
+            )
+            .defaultAppStorage(profileStore)
+            .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        .fullScreenCover(isPresented: $showingDebridSettings, onDismiss: refreshDebridCredentials) {
+            debridPresentations(
+                SettingsFeatureSettingsSheet(
+                    title: L10n.string("tvos_integrations_debrid", fallback: "Debrid"),
+                    subtitle: L10n.string(
+                        "tvos_integrations_debrid_subtitle",
+                        fallback: "Link providers used to resolve torrent streams"
+                    )
+                ) {
+                    integrationsPane(.debrid)
+                }
+            )
+            .defaultAppStorage(profileStore)
+            .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        .fullScreenCover(isPresented: $showingMediaServerSettings) {
+            SettingsFeatureSettingsSheet(
+                title: L10n.string("flownet_integrations_media_servers", fallback: "Media Servers"),
+                subtitle: L10n.string(
+                    "flownet_integrations_media_servers_subtitle",
+                    fallback: "Your own Plex, Jellyfin and SMB servers"
+                )
+            ) {
+                integrationsPane(.mediaServers)
+            }
+            .defaultAppStorage(profileStore)
+            .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .usenetServersChanged).receive(on: RunLoop.main)) { _ in
+            refreshUsenetSummary()
         }
         .onChange(of: traktViewModel.mode) { _, mode in
             if mode == .connected { showingTraktLogin = false }
@@ -7070,6 +7150,131 @@ private struct IntegrationSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.homeContentSyncedNotification).receive(on: RunLoop.main)) { _ in
             refreshAddonSummaryCount()
         }
+    }
+
+    // Fork (FlowNet TV): the sheets of the groups in the Tracking, Metadata Providers and Debrid
+    // submenus, moved unchanged from `body` so they present from those submenus. See FORK.md.
+    private func trackingPresentations<Content: View>(_ content: Content) -> some View {
+        content
+        .sheet(isPresented: $showingTraktLogin, onDismiss: {
+            if traktViewModel.mode == .connected {
+                showingTraktSettings = true
+            }
+        }) {
+            TraktDeviceLoginSheet(viewModel: traktViewModel, accentColor: accentColor)
+        }
+        .sheet(isPresented: $showingTraktSettings) {
+            TraktConnectedSettingsSheet(
+                viewModel: traktViewModel,
+                accentColor: accentColor,
+                watchProgressSource: $watchProgressSource
+            )
+                .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        .sheet(isPresented: $showingSimklLogin, onDismiss: {
+            if simklViewModel.mode == .connected {
+                showingSimklSettings = true
+            }
+        }) {
+            SimklPINLoginSheet(viewModel: simklViewModel, accentColor: accentColor)
+        }
+        .sheet(isPresented: $showingSimklSettings) {
+            SimklConnectedSettingsSheet(
+                viewModel: simklViewModel,
+                accentColor: accentColor,
+                watchProgressSource: $watchProgressSource,
+                onReconnect: {
+                    showingSimklSettings = false
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        connectSimkl()
+                    }
+                }
+            )
+                .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        .sheet(isPresented: $showingMdbListLogin, onDismiss: {
+            mdbListViewModel.reload()
+            if mdbListViewModel.mode == .connected {
+                showingMdbListSettings = true
+            }
+        }) {
+            MdbListDeviceLoginSheet(viewModel: mdbListViewModel, accentColor: accentColor)
+        }
+        .sheet(isPresented: $showingMdbListSettings) {
+            MdbListConnectedSettingsSheet(
+                viewModel: mdbListViewModel,
+                accentColor: accentColor,
+                watchProgressSource: $watchProgressSource
+            )
+                .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        .sheet(isPresented: $showingWeTrakrLogin, onDismiss: {
+            wetrakrViewModel.reload()
+            if wetrakrViewModel.mode == .connected {
+                showingWeTrakrSettings = true
+            }
+        }) {
+            WeTrakrDeviceLoginSheet(viewModel: wetrakrViewModel, accentColor: accentColor)
+        }
+        .sheet(isPresented: $showingWeTrakrSettings) {
+            WeTrakrConnectedSettingsSheet(
+                viewModel: wetrakrViewModel,
+                accentColor: accentColor,
+                watchProgressSource: $watchProgressSource
+            )
+                .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        .sheet(isPresented: $showingTrackingAddons) {
+            TrackingAddonsManageSheet(accentColor: accentColor)
+                .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+    }
+
+    private func metadataPresentations<Content: View>(_ content: Content) -> some View {
+        content
+        .sheet(isPresented: $showingTmdbOptions) {
+            TmdbOptionsSheet(accentColor: accentColor)
+                .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        .sheet(isPresented: $showingAniListOptions) {
+            AnimeIntegrationsSheet(accentColor: accentColor)
+                .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        .sheet(isPresented: $showingMdbListOptions) {
+            MdbListOptionsSheet(accentColor: accentColor)
+                .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+    }
+
+    private func debridPresentations<Content: View>(_ content: Content) -> some View {
+        content
+        .sheet(item: $debridAccountToConnect, onDismiss: refreshDebridCredentials) { provider in
+            if provider == .premiumize && !PremiumizeOAuthConfiguration.isDeviceOAuthConfigured {
+                PremiumizeApiKeySheet(
+                    isConnected: isConnected(.premiumize),
+                    accentColor: accentColor
+                )
+            } else {
+                DebridDeviceAuthorizationSheet(
+                    provider: provider,
+                    isConnected: isConnected(provider),
+                    viewModel: debridConnection
+                )
+            }
+        }
+    }
+
+    /// Fork (FlowNet TV): the Usenet card's status, read once per refresh rather than in `body`.
+    private func refreshUsenetSummary() {
+        usenetServerCount = UsenetSettings.servers(store: profileStore).count
+        newznabIndexersOn = BuiltInUsenetStore.configuration().enabled
+    }
+
+    private var metadataProvidersStatus: String {
+        let on = [tmdbEnabled && tmdbHasApiKey, aniListEnabled || malEnabledSetting, mdbListEnabled && mdbListHasCredential]
+            .filter { $0 }.count
+        return L10n.format("flownet_integrations_metadata_status", fallback: "%d of 3 on", on)
     }
 
     private var hasAnyDebridConnected: Bool {
@@ -25384,7 +25589,8 @@ private struct UsenetSettingsSection: View {
 
             // Fork (Chav1a/NuvioTVOS): built-in Newznab search and sorting profiles. See FORK.md.
             SettingsActionRow(
-                title: L10n.string("fork_usenet_enabled", fallback: "Built-in Usenet"),
+                // Fork (FlowNet TV): the entry's visible name; the feature's types and keys are unchanged.
+                title: L10n.string("flownet_newznab_indexers", fallback: "Newznab Indexers"),
                 subtitle: L10n.string("fork_usenet_entry_subtitle", fallback: "Search your Newznab indexers directly, with provider priorities and sorting profiles"),
                 value: BuiltInUsenetStore.configuration().enabled ? L10n.string("tvos_on", fallback: "On") : "",
                 accentColor: accentColor
