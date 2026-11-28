@@ -81,7 +81,14 @@ jobs:
           if [ -n "$UPSTREAM_REF_INPUT" ]; then
             git fetch --no-tags https://github.com/$UPSTREAM.git "refs/tags/$UPSTREAM_REF_INPUT:refs/tags/$UPSTREAM_REF_INPUT"
             ref="$UPSTREAM_REF_INPUT"
+          else
+            # The newest upstream release this commit contains (fetched for this run only).
+            for t in $(curl -fsSL "https://api.github.com/repos/$UPSTREAM/releases?per_page=30" | jq -r '.[] | select(.draft == false) | .tag_name'); do
+              git fetch -q --no-tags https://github.com/$UPSTREAM.git "refs/tags/$t:refs/tags/$t" 2>/dev/null || continue
+              if git merge-base --is-ancestor "$t" HEAD; then ref="$t"; break; fi
+            done
           fi
+          echo "Settings compared with upstream ${ref:-e461311e}"
           UPSTREAM_REF="$ref" python3 -m unittest discover -s .github/fork/checks -p 'fork_checks.py' -v
       - name: Version for this build
         id: plan
