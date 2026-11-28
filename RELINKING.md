@@ -4,6 +4,8 @@ FlowNet TV builds the regular MPVKit Swift product. The tvOS XCFrameworks contai
 The app source, Tuist project, build scripts and xcconfig in the matching FlowNet TV release commit
 are the application code used for relinking. Use the Package.resolved supplied with the release.
 
+The source input ZIP contains Git snapshots, checksums, gitlink revisions and Rust crate sources. To assemble it from the app checkout, run `python3 .github/fork/collect_mpvkit_sources.py FlowNetTV-MPVKit-source-inputs.zip` with Git and Python 3.11 or newer. Use `sha256sum -c SHA256SUMS` inside the extracted ZIP to verify its contents.
+
 ## Library inputs
 
 - MPVKit 1.0.0: [recipe and patches at 288527df](https://github.com/mpvkit/MPVKit/tree/288527dffbc6d3e63cce147fc7b520c64a791603/Sources/BuildScripts).
@@ -14,6 +16,8 @@ are the application code used for relinking. Use the Package.resolved supplied w
   their source tags, build options and transitive inputs. GnuTLS 3.8.11 uses Nettle 3.10 and GMP
   6.2.1. The libass 0.17.5 build uses FreeType 2.14.3, FriBidi 1.0.16, HarfBuzz 14.2.0 and
   libunibreak 6.1. libbluray 1.4.0 enables bundled udfread. See THIRD_PARTY_NOTICES.md.
+
+The [source input list](.github/fork/mpvkit-source-inputs.tsv) records immutable revisions for the library trees, packaging recipes, shaderc dependencies and MoltenVK external inputs. Git submodules must be initialized at the gitlinks recorded in each tree.
 
 ### Recipe revisions for the regular tvOS product
 
@@ -36,10 +40,11 @@ are the application code used for relinking. Use the Package.resolved supplied w
 **AVS3 decoder source evidence.** The 1.2.1-fix packaging job ran at
 `51f936c182afae3d58da9aa4871ad8a439db4494`. The device archive's version string embeds this
 packaging commit. The recipe sets `pullLatestVersion = true` for uavs3/uavs3d and applies
-`0001-fix-cross-compile.patch`. The decoder repository's historical head at build time was
-`0e20d2c291853f196c68922a264bcd8471d75b68`. The shipped archive does not independently identify
-that revision. Verify the exact input against a publisher build record or equivalent source-to-binary
-comparison before distributing. The [packaging job](https://github.com/mpvkit/libuavs3d-build/actions/runs/30140956213)
+`0001-fix-cross-compile.patch`. The [decoder repository activity](https://api.github.com/repos/uavs3/uavs3d/activity?ref=refs%2Fheads%2Fmaster)
+records the default branch moving to [0e20d2c2](https://github.com/uavs3/uavs3d/tree/0e20d2c291853f196c68922a264bcd8471d75b68)
+on 2025-12-13 with no subsequent branch change before the 2026-07-25 build. The patch preimage
+for CMakeLists.txt matches that tree. This identifies the decoder source from the checkout recipe
+and branch history. The [packaging job](https://github.com/mpvkit/libuavs3d-build/actions/runs/30140956213)
 identifies the reusable workflow at `9a88248ae6e676be167535751d339f929b60e70a`.
 
 ## Relink on macOS

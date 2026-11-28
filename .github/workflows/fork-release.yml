@@ -206,6 +206,11 @@ jobs:
           name: unsigned-ipa
           path: ipa
 
+      - name: Collect matching MPVKit source materials
+        env:
+          VERSION: ${{ needs.ci.outputs.version }}
+        run: python3 .github/fork/collect_mpvkit_sources.py "ipa/FlowNetTV-$VERSION-MPVKit-source-inputs.zip"
+
       - name: Move main to the tested commit (fast-forward only)
         if: needs.prepare.outputs.merged == 'true'
         run: |
@@ -271,7 +276,9 @@ jobs:
           } > notes.md
           resolved="ipa/FlowNetTV-$VERSION-Package.resolved"
           test -s "$resolved" || { echo "::error::No Package.resolved from the build"; exit 1; }
-          gh release create "$TAG" "$ipa" "$resolved" --target "$SHA" --title "FlowNet TV $VERSION" --notes-file notes.md --latest
+          sources="ipa/FlowNetTV-$VERSION-MPVKit-source-inputs.zip"
+          test -s "$sources"
+          gh release create "$TAG" "$ipa" "$resolved" "$sources" --target "$SHA" --title "FlowNet TV $VERSION" --notes-file notes.md --latest
           # Upstream memory.md step 10: the uploaded asset is the verified IPA.
           asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq ".assets[] | select(.name == \"$IPA\") | [.size, .state, (.digest // \"\")] | @tsv")
           remote_size=$(echo "$asset" | cut -f1); state=$(echo "$asset" | cut -f2); digest=$(echo "$asset" | cut -f3)
@@ -281,6 +288,11 @@ jobs:
           curl -fsSL -o downloaded.ipa "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$IPA"
           test "$(stat -c%s downloaded.ipa)" = "$SIZE" && test "$(sha256sum downloaded.ipa | cut -d' ' -f1)" = "$SHA256" ||
             { echo "::error::The public download differs from the verified IPA"; exit 1; }
+          for material in "$resolved" "$sources"; do
+            name=$(basename "$material")
+            curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name" -o "downloaded-$name"
+            cmp "$material" "downloaded-$name"
+          done
           echo "Published FlowNet TV $VERSION ($BUILD) as $TAG with $IPA ($SIZE bytes, SHA-256 $SHA256)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep inherited upstream workflows disabled

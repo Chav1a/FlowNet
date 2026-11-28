@@ -78,10 +78,12 @@ swift-custom-dump, swift-snapshot-testing, swift-syntax, mocker.
 | crypto-js, minified in `PluginLibraries.swift` | [brix/crypto-js](https://github.com/brix/crypto-js) | MIT, Copyright (c) 2009-2013 Jeff Mott, Copyright (c) 2013-2016 Evan Vosberg |
 | Bro IPTV Player (parts ported) | — | MIT, Copyright (c) 2026 Mikhail Demidov ([ThirdParty/BroIPTV-LICENSE.txt](ThirdParty/BroIPTV-LICENSE.txt)) |
 | OpenIPTV (parts ported) | — | MIT, Copyright (c) 2026 Paulo Batista ([ThirdParty/OpenIPTV-LICENSE.txt](ThirdParty/OpenIPTV-LICENSE.txt)) |
-| SFace and YuNet face models | OpenCV Zoo | Apache-2.0 ([SFace](tvosApp/NuvioTV/Resources/SceneModels/SFace-LICENSE.txt), [YuNet](tvosApp/NuvioTV/Resources/SceneModels/YuNet-LICENSE.txt)) |
+| SFace and YuNet face models | OpenCV Zoo | [SFace: Apache-2.0](tvosApp/NuvioTV/Resources/SceneModels/SFace-LICENSE.txt); [YuNet: MIT](tvosApp/NuvioTV/Resources/SceneModels/YuNet-LICENSE.txt) |
 | Inter typeface | [rsms/inter](https://github.com/rsms/inter) | SIL Open Font License 1.1, Copyright (c) 2016 The Inter Project Authors |
 | Stream badge marks | Wikimedia Commons | CC BY-SA 4.0 (DTS:X mark, by CinemaLover24680, changed to one color); public domain (others); all marks are trademarks of their owners |
 | FlowNet TV logo and icon | FlowNet TV | Provided by the FlowNet TV maintainer for this project |
+
+FlowNet TV ships Core ML conversions of the OpenCV Zoo models. The conversion script pins each original ONNX checksum. The SFace directory declares Apache-2.0 for all files. The training provenance of the particular weights is under discussion in [OpenCV Zoo issue 313](https://github.com/opencv/opencv_zoo/issues/313).
 
 Data sources used at run time (TMDB, Trakt, AniList, arm-server / anime-offline-database, TVmaze,
 MDBList and others) are listed with their terms in the app under Settings → About → Licenses &

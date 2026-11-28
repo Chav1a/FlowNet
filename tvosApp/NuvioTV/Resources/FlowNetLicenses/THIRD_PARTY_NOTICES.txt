@@ -40,7 +40,10 @@ Components under the Apache License 2.0 (Apache-2.0.txt):
 - shaderc 2025.5.0 with SPIRV-Tools. https://github.com/google/shaderc
 - swift-http-types. https://github.com/apple/swift-http-types
 - truehd and oamd crates (LibTrueHD), dca crate and LibDTSX: see LibTrueHD-NOTICE.txt and LibDTSX-NOTICE.txt.
-- SFace and YuNet face models (OpenCV Zoo): see SFace-LICENSE.txt and YuNet-LICENSE.txt.
+- SFace face model (OpenCV Zoo), converted to Core ML: see SFace-LICENSE.txt.
+
+YuNet face model (OpenCV Zoo), converted to Core ML: MIT, Copyright (c) 2020 Shiqi Yu.
+See YuNet-LICENSE.txt.
 
 ================================================================================
 dav1d (BSD-2-Clause)

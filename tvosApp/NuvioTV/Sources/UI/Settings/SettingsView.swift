@@ -15795,7 +15795,7 @@ private struct LicensesAttributionsSheet: View {
             id: "fonts-models",
             title: "Inter typeface, face models",
             body: "Inter by The Inter Project Authors; SFace and YuNet models from OpenCV Zoo.",
-            license: "SIL OFL 1.1; Apache-2.0"
+            license: "SIL OFL 1.1 (Inter); Apache-2.0 (SFace); MIT (YuNet)"
         ),
         LicenseEntry(
             id: "license-texts",

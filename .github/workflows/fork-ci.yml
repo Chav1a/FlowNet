@@ -192,8 +192,20 @@ jobs:
           # The layered app icon compiled into the asset catalog.
           test -f "$app/Assets.car" || { echo "::error::No Assets.car"; exit 1; }
           xcrun --sdk appletvos assetutil --info "$app/Assets.car" > "$RUNNER_TEMP/assets.json"
-          grep -q '"Name" : "AppIcon' "$RUNNER_TEMP/assets.json" || grep -q '"AppIcon' "$RUNNER_TEMP/assets.json" ||
-            { echo "::error::The primary app icon is missing from Assets.car"; exit 1; }
+          python3 - "$app/Info.plist" "$RUNNER_TEMP/assets.json" <<'PY'
+          import json, plistlib, sys
+          with open(sys.argv[1], "rb") as handle:
+              primary = plistlib.load(handle)["CFBundleIcons"]["CFBundlePrimaryIcon"]
+          names = {primary} if isinstance(primary, str) else set(primary.get("CFBundleIconFiles", []))
+          if isinstance(primary, dict) and "CFBundleIconName" in primary:
+              names.add(primary["CFBundleIconName"])
+          with open(sys.argv[2]) as handle:
+              catalog = {entry["Name"] for entry in json.load(handle) if "Name" in entry}
+          # The brand asset's device primary-app-icon is "App Icon.imagestack".
+          expected = {"App Icon", "AppIcon"}
+          if not names & expected or not catalog & expected:
+              sys.exit(f"Primary icon {names!r}; compiled icon assets: {sorted(n for n in catalog if 'icon' in n.lower())}")
+          PY
           archs=$(lipo -archs "$app/$(plist "$app" CFBundleExecutable)")
           test "$archs" = "arm64" || { echo "::error::Executable architectures: $archs"; exit 1; }
           # Unsigned for distribution: at most upstream's ad-hoc App Group stamp, never a team identity.
