@@ -60,14 +60,12 @@ Resolved by the build; exact revisions in the release's `Package.resolved`.
 
 | Package | Used for | License |
 |---|---|---|
-| swift-ass-renderer, with swift-libass (libass, FreeType, FriBidi, HarfBuzz, Fontconfig, libpng) and combine-schedulers | ASS/SSA subtitles | MIT; libass ISC; FreeType License; FriBidi LGPL-2.1; HarfBuzz MIT; Fontconfig permissive license; PNG Reference Library License |
-| supabase-swift (only its `Realtime` product), with swift-http-types, swift-clocks, swift-concurrency-extras and xctest-dynamic-overlay | Nuvio Sync realtime updates | MIT; Apache-2.0 (swift-http-types) |
+| swift-ass-renderer, with swift-libass 1.4.0 (libass, FreeType, FriBidi, HarfBuzz, Fontconfig, libpng) and combine-schedulers | ASS/SSA subtitles | MIT; libass ISC; FreeType License; FriBidi LGPL-2.1; HarfBuzz MIT; Fontconfig permissive license; PNG Reference Library License |
+| supabase-swift (only its `Realtime` product), with swift-http-types, swift-clocks, swift-concurrency-extras, xctest-dynamic-overlay and swift-issue-reporting | Nuvio Sync realtime updates | MIT; Apache-2.0 (swift-http-types) |
 | SwiftSoup | HTML parsing for plugins | MIT |
 | SMBClient, LibDovi, LibTrueHD | see the playback table | |
 
-Resolved for the build but **not included in the app** (test-only or used by products FlowNet TV
-doesn't link): swift-crypto, swift-asn1, cryptoswift, swift-secp256k1, opentelemetry-swift-core,
-swift-custom-dump, swift-snapshot-testing, swift-syntax, mocker.
+The build also resolves swift-crypto and swift-asn1 for other products in the package graph.
 
 ## Other bundled material
 

@@ -1425,7 +1425,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-xctest-dynamic-overlay (MIT)
+xctest-dynamic-overlay and swift-issue-reporting 2.1.1 (MIT)
 ================================================================================
 MIT License
 

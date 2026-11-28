@@ -15788,7 +15788,7 @@ private struct LicensesAttributionsSheet: View {
         LicenseEntry(
             id: "swift-packages",
             title: "Swift packages and ported code",
-            body: "supabase-swift Realtime with swift-http-types, swift-clocks, swift-concurrency-extras and xctest-dynamic-overlay; SwiftSoup; SwiftNZB (ported into the Usenet client, Copyright (c) 2026 Valentin Lehmann); crypto-js (Copyright (c) 2009-2013 Jeff Mott, Copyright (c) 2013-2016 Evan Vosberg).",
+            body: "supabase-swift Realtime with swift-http-types, swift-clocks, swift-concurrency-extras, xctest-dynamic-overlay and swift-issue-reporting; SwiftSoup; SwiftNZB (ported into the Usenet client, Copyright (c) 2026 Valentin Lehmann); crypto-js (Copyright (c) 2009-2013 Jeff Mott, Copyright (c) 2013-2016 Evan Vosberg).",
             license: "MIT; Apache-2.0 (swift-http-types)"
         ),
         LicenseEntry(

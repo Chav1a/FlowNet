@@ -64,7 +64,7 @@ def assemble(destination, resolved=None):
         pins = json.loads(resolved.read_bytes())["pins"]
         native_packages = {"libdovi": "caff700968700467c089a3f38c8b4180620518b5",
                            "libtruehd": "12b26e487a2ade918e53380d47f5727883fedafc",
-                           "swift-libass": "59ebafb826f1909c018bc1df10e16af3dc3ea1b7"}
+                           "swift-libass": "6513c488e377a26c06db327fb2acfc2653a041d5"}
         revisions = {pin["identity"]: pin["state"]["revision"] for pin in pins}
         for identity, revision in native_packages.items():
             if revisions.get(identity) != revision:
