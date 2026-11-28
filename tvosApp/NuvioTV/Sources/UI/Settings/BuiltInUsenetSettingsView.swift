@@ -132,33 +132,46 @@ struct BuiltInUsenetSettingsSheet: View {
     @StateObject private var model = BuiltInUsenetSettingsModel()
     @State private var editing: UsenetIndexer?
     @State private var userAgent = ""
+    // The same theme background as upstream's settings panels (UsenetServerEditSheet,
+    // SettingsFeatureSettingsSheet): opaque, so Settings doesn't show through this cover.
+    @AppStorage(SettingsKey.amoled) private var amoled = false
+    @AppStorage(SettingsKey.bodyColor) private var bodyColor = SettingsBackground.charcoal.rawValue
 
     private static let resolutionOptions = [0, 480, 720, 1080, 2160]
     private static let sizeOptions = [0, 2, 5, 10, 20, 40, 60, 100]
     private static let ageOptions = [0, 30, 365, 1000, 3000]
+    /// The phone page's QR code, scrolled into view as soon as it's laid out.
+    static let phoneCodeID = "builtInUsenet.phoneCode"
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                HStack {
-                    Text("Built-in Usenet").font(.appFont(size: 38, weight: .bold)).foregroundColor(.white)
-                    Spacer()
-                    BIButton(title: L10n.string("tvos_done", fallback: "Done"), accentColor: accentColor) { dismiss() }
-                        .frame(width: 220)
+        ZStack {
+            Color.nuvioBackground(amoled: amoled, body: bodyColor).ignoresSafeArea()
+
+            ScrollViewReader { scroller in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        HStack {
+                            // FlowNet TV names this screen after what it configures.
+                            Text(L10n.string("flownet_newznab_indexers", fallback: "Newznab Indexers"))
+                                .font(.appFont(size: 38, weight: .bold)).foregroundColor(.white)
+                            Spacer()
+                            BIButton(title: L10n.string("tvos_done", fallback: "Done"), accentColor: accentColor) { dismiss() }
+                                .frame(width: 220)
+                        }
+                        if let message = model.message {
+                            Text(message).font(.appFont(size: 18, weight: .medium)).foregroundColor(.red)
+                        }
+                        searchGroup
+                        indexersGroup
+                        providersGroup
+                        sortingGroup
+                        filtersGroup
+                        phoneGroup(scroller)
+                    }
+                    .padding(60)
                 }
-                if let message = model.message {
-                    Text(message).font(.appFont(size: 18, weight: .medium)).foregroundColor(.red)
-                }
-                searchGroup
-                indexersGroup
-                providersGroup
-                sortingGroup
-                filtersGroup
-                phoneGroup
             }
-            .padding(60)
         }
-        .background(Color.black.opacity(0.85).ignoresSafeArea())
         .task {
             model.reload()
             userAgent = model.config.searchUserAgent
@@ -330,7 +343,7 @@ struct BuiltInUsenetSettingsSheet: View {
         }
     }
 
-    private var phoneGroup: some View {
+    private func phoneGroup(_ scroller: ScrollViewProxy) -> some View {
         BIGroup(title: L10n.string("fork_usenet_phone", fallback: "Phone Page"),
                 subtitle: L10n.string("fork_usenet_phone_subtitle", fallback: "Open the address on a phone or computer on the same network to add indexers and import or export the sorting profile. It works while this screen is open.")) {
             BIRow(title: { if case .ready = model.page { return "Stop Phone Page" } else { return "Start Phone Page" } }(),
@@ -338,6 +351,16 @@ struct BuiltInUsenetSettingsSheet: View {
             if let code = model.pageCode {
                 Image(uiImage: code).interpolation(.none).resizable().frame(width: 260, height: 260)
                     .padding(12).background(Color.white).cornerRadius(12)
+                    .id(Self.phoneCodeID)
+                    // The code isn't focusable, so the focus engine never scrolls to it: the
+                    // Start row it appears under stays where it was and the code sat partly
+                    // off screen. Once the code is in the layout, bring all of it into view;
+                    // the focused row above it stays visible.
+                    .onAppear {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            scroller.scrollTo(Self.phoneCodeID, anchor: .bottom)
+                        }
+                    }
             }
         }
     }
@@ -361,6 +384,8 @@ private struct BuiltInIndexerEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var indexer: UsenetIndexer
     @State private var error: String?
+    @AppStorage(SettingsKey.amoled) private var amoled = false
+    @AppStorage(SettingsKey.bodyColor) private var bodyColor = SettingsBackground.charcoal.rawValue
 
     init(indexer: UsenetIndexer, accentColor: Color, model: BuiltInUsenetSettingsModel) {
         _indexer = State(initialValue: indexer)
@@ -400,7 +425,7 @@ private struct BuiltInIndexerEditSheet: View {
             }
             .padding(60)
         }
-        .background(Color.black.opacity(0.9).ignoresSafeArea())
+        .background(Color.nuvioBackground(amoled: amoled, body: bodyColor).ignoresSafeArea())
     }
 }
 
