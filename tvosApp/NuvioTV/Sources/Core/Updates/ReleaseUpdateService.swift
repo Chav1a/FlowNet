@@ -54,7 +54,8 @@ struct ReleaseUpdateMetadata: Codable, Equatable, Identifiable {
               components.password == nil,
               components.query == nil,
               components.fragment == nil,
-              components.path == "/bobsupra/NuvioTVOS/releases/tag/\(tagName)" else {
+              // Fork (FlowNet TV): FlowNet TV's own releases, not upstream's. See FORK.md.
+              components.path == "/\(FlowNetRelease.repository)/releases/tag/\(tagName)" else {
             return nil
         }
         self.tagName = tagName
@@ -68,7 +69,8 @@ final class ReleaseUpdateService: ObservableObject {
     static let lastAttemptKey = "releaseUpdatesLastAttempt"
     static let cachedReleaseKey = "releaseUpdatesCachedRelease"
     static let skippedTagKey = "releaseUpdatesSkippedTag"
-    static let latestReleaseEndpoint = URL(string: "https://api.github.com/repos/bobsupra/NuvioTVOS/releases/latest")!
+    // Fork (FlowNet TV): FlowNet TV's own releases, not upstream's. See FORK.md.
+    static let latestReleaseEndpoint = URL(string: "https://api.github.com/repos/\(FlowNetRelease.repository)/releases/latest")!
 
     private struct GitHubRelease: Decodable {
         let tagName: String
