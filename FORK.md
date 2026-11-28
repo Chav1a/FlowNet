@@ -2,7 +2,7 @@
 
 FlowNet TV (`Chav1a/FlowNetTV`) tracks [bobsupra/NuvioTVOS](https://github.com/bobsupra/NuvioTVOS)
 and adds official NuvioTV's **built-in Usenet** search (Newznab indexers and native sorting
-profiles), ported to Swift, plus its own name, icon, Usenet-first Integrations navigation and
+profiles), ported to Swift, plus its own name, icon, simplified Integrations navigation and
 release versions. Everything else is upstream's, unchanged. Licensed GPL-3.0 like upstream and
 official [NuvioMedia/NuvioTV](https://github.com/NuvioMedia/NuvioTV), whose code it ports.
 
@@ -107,8 +107,8 @@ enabled, disabled and deleted; the Search results tab is new.
   are unchanged. About names the app FlowNet TV and lists it under Licenses.
 - **Technical identity is unchanged:** bundle identifier `com.pyksel.nuviotvos`, Top Shelf
   `com.pyksel.nuviotvos.TopShelf`, App Group `group.com.pyksel.nuviotvos`, Keychain items,
-  settings keys, profiles, sync, endpoints and deep links. FlowNet TV installs over a NuvioTVOS app
-  signed with the same identity and keeps its data.
+  settings keys, profiles, sync, endpoints and deep links. FlowNet TV is expected to install over a NuvioTVOS app
+  signed with the same identity and keep its data (not yet verified on a physical Apple TV).
 - **Update check.** `Core/Updates/FlowNetRelease.swift` names this repository; the update check and
   its release links use it, so FlowNet TV never offers upstream builds. A release cached by NuvioTVOS
   is dropped. The optional atvloadly integration is unchanged and updates from whatever source
@@ -151,7 +151,7 @@ page with FlowNet TV's, and blocks the release if one is missing.
 - `.github/workflows/fork-ci.yml` first runs lightweight checks on Linux: the gate's own tests,
   `release_version_test.py`, and `.github/fork/checks/fork_checks.py` (bundle and extension
   identifiers, App Groups, display name, icon sizes and layers, the update repository, every upstream
-  Integrations setting still present, Usenet first, each submenu with its sheets, the Newznab
+  Integrations setting still present, the overview order, each submenu with its sheets, the Newznab
   Indexers background and QR scrolling, no private or signing files tracked, workflow repository
   references). Only then does it build with upstream's `scripts/build-ipa.sh` and test with
   `scripts/test-tvos.sh` on GitHub's hosted `xcode-27` image (free for public repositories).
@@ -187,7 +187,7 @@ FlowNet TV's versions are its own, independent of upstream's:
   versions. Upstream tags are fetched only during a run and never pushed here.
 - From NuvioTVOS 3.5.4 (85.3) to FlowNet TV 1.0.0 (100), the marketing version goes down while the
   build goes up. Installing a development or ad-hoc signed IPA over an app with the same bundle
-  identifier and team replaces it without comparing marketing versions. Tools that offer updates by
+  identifier and team is expected to replace it without comparing marketing versions (to be confirmed on a physical Apple TV). Tools that offer updates by
   comparing versions of a tracked repository won't offer 1.0.0 as an update to 3.5.4: install the
   first FlowNet TV IPA by hand, then track this repository.
 

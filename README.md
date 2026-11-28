@@ -5,7 +5,7 @@
   <h1>FlowNet TV</h1>
 
   <p>
-    A native Apple TV media player with built-in Newznab indexer support and Usenet-first navigation.
+    A native Apple TV media player.
     <br />
     An independent, unofficial fork of <a href="https://github.com/bobsupra/NuvioTVOS">bobsupra/NuvioTVOS</a>.
   </p>
@@ -35,15 +35,15 @@
 
 ## About
 
-FlowNet TV is built on [NuvioTVOS](https://github.com/bobsupra/NuvioTVOS) by **bobsupra** and its
-contributors, a native SwiftUI Nuvio app for Apple TV that builds on the work of the original
-Nuvio developers. NuvioTVOS already plays Usenet releases through its own NNTP engine. FlowNet TV
-adds direct Newznab indexer search, modelled on the official
-[Nuvio Android TV app](https://github.com/NuvioMedia/NuvioTV), and puts Usenet first in Settings.
+FlowNet TV is a native Apple TV media player built on
+[NuvioTVOS](https://github.com/bobsupra/NuvioTVOS) by **bobsupra** and its contributors, a native
+SwiftUI Nuvio app for Apple TV that builds on the work of the original Nuvio developers. NuvioTVOS
+already plays Usenet releases through its own NNTP engine. FlowNet TV adds direct Newznab indexer
+search, modelled on the official [Nuvio Android TV app](https://github.com/NuvioMedia/NuvioTV).
 
-FlowNet TV is Usenet-first, not Usenet-only: every source, integration and setting of NuvioTVOS
-remains. It stays close to upstream and follows its published releases. The existing work belongs
-to bobsupra, the Nuvio developers and the upstream contributors.
+Every source, integration and setting of NuvioTVOS remains. FlowNet TV stays close to upstream and
+follows its published releases. The existing work belongs to bobsupra, the Nuvio developers and the
+upstream contributors.
 
 ## Features
 
@@ -58,8 +58,8 @@ to bobsupra, the Nuvio developers and the upstream contributors.
 - **Independent profile configurations.** Each profile keeps its own indexers, options and sorting.
 - **Native NNTP playback.** Results stream through the app's own Usenet engine with your servers,
   in provider-priority order.
-- **Simplified Integrations.** Usenet comes first; Usenet, Tracking, Metadata Providers, Debrid and
-  Media Servers each open their full settings from a compact overview.
+- **Simplified Integrations.** Usenet, Tracking, Metadata Providers, Debrid and Media Servers each
+  open their full settings from a compact overview.
 
 Open **Settings → Integrations → Usenet → Manage Usenet → Newznab Indexers** to set it up.
 
@@ -83,8 +83,9 @@ For playback formats, audio and video capabilities and everything else, see the
 
 The IPA is unsigned. FlowNet TV builds are published only on this repository's
 [Releases](https://github.com/Chav1a/FlowNetTV/releases) page; each release lists its known issues
-and the upstream release it is built on. FlowNet TV keeps NuvioTVOS's bundle identifier, so it
-replaces an installed NuvioTVOS signed with the same identity and keeps its settings.
+and the upstream release it is built on. FlowNet TV keeps NuvioTVOS's bundle identifier, so,
+signed with the same identity, it is expected to install over an existing NuvioTVOS app and keep
+its settings. This hasn't yet been verified on a physical Apple TV.
 
 ## Credits
 
