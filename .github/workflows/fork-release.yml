@@ -1,11 +1,13 @@
-# Fork-only workflow (Chav1a/NuvioTVOS). Not part of upstream bobsupra/NuvioTVOS.
+# Fork-only workflow (FlowNet TV, Chav1a/FlowNetTV). Not part of upstream bobsupra/NuvioTVOS.
 #
 # Every six hours: if bobsupra/NuvioTVOS published a new release, merge that release's tag into
-# this fork (never its unreleased commits), build and test it with Fork CI, and only when the
-# build and the test gate pass, fast-forward `main` and publish an unsigned IPA release here
-# (tag `<upstream tag>-usenet.<n>`) that ATVLoadly can track. Fork-only changes on `main` are
-# released the same way. Nothing is force-pushed, nothing is deleted, and a failed sync, build or
-# test leaves `main` and the last release as they were. See FORK.md.
+# FlowNet TV (never its unreleased commits), build and test it with Fork CI, and only when the
+# checks, the build and the test gate pass, fast-forward `main` and publish FlowNet TV's next
+# version (`vX.Y.Z`, patch by default) with its unsigned IPA. FlowNet-only changes on `main` are
+# released the same way. FlowNet TV's versions are its own: upstream's tags are tracked in each
+# release's notes, never used as FlowNet TV versions. Nothing is force-pushed, nothing is deleted,
+# and a failed sync, check, build or test leaves `main` and the last release as they were.
+# See FORK.md.
 name: Fork sync and release
 
 on:
@@ -15,6 +17,19 @@ on:
     inputs:
       force:
         description: Build and release main even if nothing changed since the last release
+        type: boolean
+        default: false
+      bump:
+        description: Version increment (patch for routine updates; minor or major only when authorized)
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: Explicit version X.Y.Z (optional; must be above the latest release)
+        type: string
+        default: ""
+      skip_upstream_merge:
+        description: Release main as it is, without merging a newer upstream release
         type: boolean
         default: false
 
@@ -30,7 +45,7 @@ env:
 jobs:
   prepare:
     name: Merge the latest upstream release
-    if: github.repository == 'Chav1a/NuvioTVOS'
+    if: github.repository == 'Chav1a/FlowNetTV'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -41,8 +56,11 @@ jobs:
       merged: ${{ steps.plan.outputs.merged }}
       branch: ${{ steps.plan.outputs.branch }}
       upstream_tag: ${{ steps.plan.outputs.upstream_tag }}
-      fork_tag: ${{ steps.plan.outputs.fork_tag }}
-      fork_number: ${{ steps.plan.outputs.fork_number }}
+      upstream_base: ${{ steps.plan.outputs.upstream_base }}
+      version: ${{ steps.plan.outputs.version }}
+      build_number: ${{ steps.plan.outputs.build_number }}
+      tag: ${{ steps.plan.outputs.tag }}
+      previous_tag: ${{ steps.plan.outputs.previous_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,6 +72,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force || false }}
+          BUMP: ${{ inputs.bump || 'patch' }}
+          EXPLICIT_VERSION: ${{ inputs.version || '' }}
+          SKIP_MERGE: ${{ inputs.skip_upstream_merge || false }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -75,7 +96,8 @@ jobs:
             exit 1
           }
 
-          # Published releases only, never development commits.
+          # Published upstream releases only, never development commits. Upstream tags are fetched
+          # for this run only; they are never pushed here, so they can't be mistaken for FlowNet TV's.
           tag=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
           [ -n "$tag" ] || report "Could not read the latest release of $UPSTREAM." "upstream unreadable"
           git fetch --no-tags https://github.com/$UPSTREAM.git "refs/tags/$tag:refs/tags/$tag"
@@ -83,7 +105,9 @@ jobs:
 
           merged=false
           if ! git merge-base --is-ancestor "$tag" HEAD; then
-            if git merge --no-ff --no-edit -m "Merge upstream release $tag" "$tag"; then
+            if [ "$SKIP_MERGE" = "true" ]; then
+              echo "Upstream $tag not merged (skip_upstream_merge)." >> "$GITHUB_STEP_SUMMARY"
+            elif git merge --no-ff --no-edit -m "Merge upstream release $tag" "$tag"; then
               merged=true
             else
               conflicts=$(git diff --name-only --diff-filter=U | sed 's/^/- /')
@@ -96,14 +120,30 @@ jobs:
           sha=$(git rev-parse HEAD)
           echo "merged=$merged" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          # The upstream release this build contains: the merged tag, or the newest one already in it.
+          if git merge-base --is-ancestor "$tag" HEAD; then base="$tag"; else
+            base=$(gh api "repos/$UPSTREAM/releases?per_page=30" --jq '.[] | select(.draft == false) | .tag_name' |
+              while read -r t; do
+                git fetch -q --no-tags https://github.com/$UPSTREAM.git "refs/tags/$t:refs/tags/$t" 2>/dev/null || continue
+                if git merge-base --is-ancestor "$t" HEAD; then echo "$t"; break; fi
+              done)
+          fi
+          [ -n "$base" ] || report "No upstream release of $UPSTREAM is contained in $sha." "no upstream base"
+          echo "upstream_base=$base" >> "$GITHUB_OUTPUT"
 
-          # Releases of this fork for this upstream release: <tag>-usenet.<n>.
-          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
-            --jq ".[] | select(.tag_name | startswith(\"$tag-usenet.\")) | .tag_name + \" \" + .target_commitish")
-          last_target=$(echo "$releases" | sort -V | tail -1 | cut -d' ' -f2)
-          count=$(echo "$releases" | grep -c . || true)
-          echo "fork_tag=$tag-usenet.$((count + 1))" >> "$GITHUB_OUTPUT"
-          echo "fork_number=$((count + 1))" >> "$GITHUB_OUTPUT"
+          # FlowNet TV's next version and build, from its own published releases and v* tags only.
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[]' | jq -s . > "$RUNNER_TEMP/releases.json"
+          git ls-remote --tags origin 'v*' | sed -E 's|.*refs/tags/||; s|\^\{\}$||' | sort -u > "$RUNNER_TEMP/tags.txt"
+          if ! python3 .github/fork/release_version.py plan "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/tags.txt" "$BUMP" "$EXPLICIT_VERSION" > "$RUNNER_TEMP/plan.txt"; then
+            report "Could not plan the next FlowNet TV version (see the job log). main and the last release are unchanged." "version planning failed"
+          fi
+          cat "$RUNNER_TEMP/plan.txt"
+          version=$(sed -n 's/^version=//p' "$RUNNER_TEMP/plan.txt")
+          next_tag=$(sed -n 's/^tag=//p' "$RUNNER_TEMP/plan.txt")
+          last_target=$(sed -n 's/^previous_source=//p' "$RUNNER_TEMP/plan.txt")
+          { echo "version=$version"; echo "tag=$next_tag"
+            echo "build_number=$(sed -n 's/^build=//p' "$RUNNER_TEMP/plan.txt")"
+            echo "previous_tag=$(sed -n 's/^previous_tag=//p' "$RUNNER_TEMP/plan.txt")"; } >> "$GITHUB_OUTPUT"
 
           if [ "$merged" = "false" ] && [ "$last_target" = "$sha" ] && [ "$FORCE" != "true" ]; then
             echo "Nothing new: $sha is already released." >> "$GITHUB_STEP_SUMMARY"
@@ -132,7 +172,7 @@ jobs:
           fi
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
           echo "build=true" >> "$GITHUB_OUTPUT"
-          echo "Building $sha (upstream $tag, merged: $merged)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Building FlowNet TV $version ($next_tag) from $sha (upstream $base, merged: $merged)." >> "$GITHUB_STEP_SUMMARY"
 
   ci:
     name: Build and test
@@ -143,7 +183,9 @@ jobs:
     uses: ./.github/workflows/fork-ci.yml
     with:
       ref: ${{ needs.prepare.outputs.sha }}
-      fork_build: ${{ needs.prepare.outputs.fork_number }}
+      version: ${{ needs.prepare.outputs.version }}
+      build: ${{ needs.prepare.outputs.build_number }}
+      upstream_ref: ${{ needs.prepare.outputs.upstream_base }}
 
   publish:
     name: Publish release
@@ -175,48 +217,68 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.prepare.outputs.sha }}
-          UPSTREAM_TAG: ${{ needs.prepare.outputs.upstream_tag }}
-          FORK_TAG: ${{ needs.prepare.outputs.fork_tag }}
+          UPSTREAM_TAG: ${{ needs.prepare.outputs.upstream_base }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          PLANNED_VERSION: ${{ needs.prepare.outputs.version }}
+          PLANNED_BUILD: ${{ needs.prepare.outputs.build_number }}
+          PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
           VERSION: ${{ needs.ci.outputs.version }}
           BUILD: ${{ needs.ci.outputs.build }}
           SIZE: ${{ needs.ci.outputs.size }}
           SHA256: ${{ needs.ci.outputs.sha256 }}
+          IPA: ${{ needs.ci.outputs.ipa }}
         run: |
           set -euo pipefail
-          if gh release view "$FORK_TAG" > /dev/null 2>&1; then
-            echo "::notice::$FORK_TAG already exists; nothing published."
-            exit 0
+          # Title, tag, file name and the app's own version must agree.
+          test "$VERSION" = "$PLANNED_VERSION" && test "$BUILD" = "$PLANNED_BUILD" && test "$TAG" = "v$VERSION" &&
+            test "$IPA" = "FlowNetTV-$VERSION-unsigned.ipa" ||
+            { echo "::error::Built $IPA $VERSION ($BUILD), planned $TAG $PLANNED_VERSION ($PLANNED_BUILD)"; exit 1; }
+          if gh release view "$TAG" > /dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "::error::$TAG already exists; nothing published."; exit 1
           fi
-          ipa=$(ls ipa/NuvioTV-*-unsigned-release.ipa | head -1)
+          ipa="ipa/$IPA"
           # The artifact must be the IPA the build job verified.
           test "$(stat -c%s "$ipa")" = "$SIZE" && test "$(sha256sum "$ipa" | cut -d' ' -f1)" = "$SHA256" ||
             { echo "::error::The downloaded IPA differs from the verified build"; exit 1; }
           git fetch --no-tags https://github.com/$UPSTREAM.git "refs/tags/$UPSTREAM_TAG:refs/tags/$UPSTREAM_TAG"
+          upstream_commit=$(git rev-parse "$UPSTREAM_TAG^{commit}")
           {
-            echo "Unsigned tvOS IPA: NuvioTVOS $VERSION ([$UPSTREAM_TAG](https://github.com/$UPSTREAM/releases/tag/$UPSTREAM_TAG)) with this fork's built-in Usenet search (see [FORK.md](https://github.com/$GITHUB_REPOSITORY/blob/$SHA/FORK.md))."
+            # Written for this release (for example the first one), when there is a file for it.
+            if [ -f "release/flownet/$TAG.md" ]; then cat "release/flownet/$TAG.md"; echo; fi
+            echo "### Build"
             echo
-            echo "- Upstream release: \`$UPSTREAM_TAG\` at \`$(git rev-parse --short "$UPSTREAM_TAG^{commit}")\`"
-            echo "- Fork commit: \`${SHA:0:8}\`"
-            echo "- Version: \`$VERSION ($BUILD)\` (build = upstream build.fork release)"
-            echo "- IPA: \`$(basename "$ipa")\`, $SIZE bytes, SHA-256 \`$SHA256\`; arm64, no macOS metadata files, unsigned (no team identity)"
-            echo "- Bundle identifier: \`com.pyksel.nuviotvos\` (unchanged from upstream)"
-            echo "- Built on GitHub's \`xcode-27\` image; the tvOS test gate passed (only upstream's known failing tests ignored)."
+            echo "- Version: \`$VERSION ($BUILD)\`, tag \`$TAG\`"
+            echo "- Source commit: \`$SHA\`"
+            echo "- Upstream: [$UPSTREAM_TAG](https://github.com/$UPSTREAM/releases/tag/$UPSTREAM_TAG) at \`$upstream_commit\` ([bobsupra/NuvioTVOS](https://github.com/$UPSTREAM), GPL-3.0)"
+            echo "- IPA: \`$IPA\`, $SIZE bytes, SHA-256 \`$SHA256\`; arm64, no macOS metadata files, unsigned (no team identity)"
+            echo "- Bundle identifier: \`com.pyksel.nuviotvos\` (unchanged), Top Shelf \`com.pyksel.nuviotvos.TopShelf\`"
+            echo "- Built on GitHub's \`xcode-27\` image; checks and the tvOS test gate passed (only upstream's documented failing tests ignored)."
             echo
             echo "Unsigned: sign it with your own certificate in the sideloading tool of your choice. Not tested on a device by CI: playback, HDR/Dolby Vision, audio passthrough and Top Shelf need a real Apple TV."
+            if [ ! -f "release/flownet/$TAG.md" ]; then
+              echo
+              echo "### FlowNet TV changes in this build"
+              range="$UPSTREAM_TAG..$SHA"
+              if [ -n "$PREVIOUS_TAG" ]; then git fetch -q origin "refs/tags/$PREVIOUS_TAG:refs/tags/$PREVIOUS_TAG" && range="$PREVIOUS_TAG..$SHA"; fi
+              git log --no-merges --format='- %s (%h)' "$range" -- . ':!*.md' | head -40
+              echo
+              echo "### Upstream release notes ($UPSTREAM_TAG)"
+              gh api "repos/$UPSTREAM/releases/tags/$UPSTREAM_TAG" --jq .body
+            fi
             echo
-            echo "### Fork changes in this build"
-            git log --no-merges --format='- %s (%h)' "$UPSTREAM_TAG..$SHA" -- . ':!*.md' | head -40
-            echo
-            echo "### Upstream release notes"
-            gh api "repos/$UPSTREAM/releases/tags/$UPSTREAM_TAG" --jq .body
+            python3 .github/fork/release_version.py marker "$VERSION" "$BUILD" "$UPSTREAM_TAG" "$upstream_commit" "$SHA"
           } > notes.md
-          gh release create "$FORK_TAG" "$ipa" --target "$SHA" --title "NuvioTVOS $VERSION ($BUILD) + Built-in Usenet (${FORK_TAG##*-usenet.})" --notes-file notes.md
+          gh release create "$TAG" "$ipa" --target "$SHA" --title "FlowNet TV $VERSION" --notes-file notes.md --latest
           # Upstream memory.md step 10: the uploaded asset is the verified IPA.
-          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$FORK_TAG" --jq ".assets[] | select(.name == \"$(basename "$ipa")\") | [.size, .state, (.digest // \"\")] | @tsv")
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq ".assets[] | select(.name == \"$IPA\") | [.size, .state, (.digest // \"\")] | @tsv")
           remote_size=$(echo "$asset" | cut -f1); state=$(echo "$asset" | cut -f2); digest=$(echo "$asset" | cut -f3)
           test "$remote_size" = "$SIZE" && test "$state" = "uploaded" || { echo "::error::Uploaded asset: $asset"; exit 1; }
           if [ -n "$digest" ]; then test "$digest" = "sha256:$SHA256" || { echo "::error::Uploaded digest $digest"; exit 1; }; fi
-          echo "Published $FORK_TAG with $(basename "$ipa") ($SIZE bytes, SHA-256 $SHA256)." >> "$GITHUB_STEP_SUMMARY"
+          # The public download is the same file.
+          curl -fsSL -o downloaded.ipa "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$IPA"
+          test "$(stat -c%s downloaded.ipa)" = "$SIZE" && test "$(sha256sum downloaded.ipa | cut -d' ' -f1)" = "$SHA256" ||
+            { echo "::error::The public download differs from the verified IPA"; exit 1; }
+          echo "Published FlowNet TV $VERSION ($BUILD) as $TAG with $IPA ($SIZE bytes, SHA-256 $SHA256)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep inherited upstream workflows disabled
         env:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fork release gate (Chav1a/NuvioTVOS).
+"""Fork release gate (FlowNet TV, Chav1a/FlowNetTV).
 
 Passes when the tvOS test run built, ran, and failed no test beyond upstream's known
 failures, and when every suite the fork requires ran and passed. Usage:
@@ -31,6 +31,8 @@ REQUIRED_SUITES = [
     "UsenetServerTests",
     "UsenetPoolTests",
     "UsenetSettingsSyncTests",
+    # FlowNet TV: the update check follows FlowNet TV's own releases.
+    "FlowNetReleaseTests",
 ]
 
 
