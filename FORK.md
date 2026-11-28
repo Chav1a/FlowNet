@@ -114,12 +114,38 @@ enabled, disabled and deleted; the Search results tab is new.
   is dropped. The optional atvloadly integration is unchanged and updates from whatever source
   atvloadly tracks.
 - **Integrations navigation.** Integrations is a compact overview: Usenet, Add-ons, Plugins,
-  Tracking, Metadata Providers, Debrid, AIOStreams and Media Servers as summary cards, then Surprise
-  Me, AI Subtitles and P2P BitTorrent. Usenet, Tracking, Metadata Providers, Debrid and Media Servers
-  open their unchanged groups in a submenu (`SettingsFeatureSettingsSheet`, as Manage Add-ons does).
-  The groups keep their code and indentation in `IntegrationSettingsView`, wrapped in `if pane == …`
-  of `integrationsPane(_:)`. The sheets they open moved unchanged into `trackingPresentations`,
-  `metadataPresentations` and `debridPresentations`, so they present from the submenu.
+  Tracking, Metadata Providers and Media Servers as summary cards, then Surprise Me and AI
+  Subtitles. Usenet, Tracking, Metadata Providers and Media Servers open their unchanged groups in a
+  submenu (`SettingsFeatureSettingsSheet`, as Manage Add-ons does). The groups keep their code and
+  indentation in `IntegrationSettingsView`, wrapped in `if pane == …` of `integrationsPane(_:)`. The
+  sheets they open moved unchanged into `trackingPresentations` and `metadataPresentations`.
+
+## Removed integrations
+
+Native torrent (P2P) playback, the Real-Debrid, TorBox and Premiumize integrations and the built-in
+AIOStreams are removed. Shared code stays upstream's; the removals sit at narrow chokepoints, so
+shared callers compile unchanged:
+
+- **P2P:** `Vendor/LibTorrent`, `TorrentSession.swift` and the torrent HTTP server are deleted;
+  `TorrentEngineManager` keeps upstream's interface but can't start anything; `TorrentSettings.isEnabled`
+  is always false; the P2P settings group and consent dialogs are gone; the stream picker no longer
+  lists torrent-only sources and says such a source can't play. `TorrentModels.swift` (shared parsing,
+  `OnceGate`, `NetworkIO`) and `TorrentStreamServer.mimeType` (used by Usenet) stay.
+- **Debrid:** the resolver, cache-check, device sign-in and Cloud Library clients are deleted;
+  `DebridProviderKind.hasResolver` is false and `DebridResolver` has no provider, so nothing resolves
+  or checks caches; `CloudLibraryService` has no provider. Stored and synced Debrid values are kept
+  and passed through by the Nuvio account sync unchanged (deleting them would erase them from the
+  account for the user's other Nuvio apps); nothing uses them.
+- **AIOStreams:** `Vendor/NodeMobile`, `AIOInstaller`, `AIOCrashNotes.h` and the AIOStreams settings
+  UI are deleted; `AIOStreamsHost` keeps upstream's interface but never starts or serves anything,
+  and skips a leftover local AIOStreams add-on address; `AIOSettingsSync` passes the account's copy
+  through unchanged. AIOStreams installed as an ordinary add-on from elsewhere still works.
+- **Guards:** `fork_checks.py` (`RemovedIntegrations`, the Project.swift comparison) and the IPA
+  check in `fork-ci.yml` fail when any of this returns: the binaries, their linker or bridging
+  entries, Debrid API hosts, Node or libtorrent symbols, or the gates being reopened. An upstream
+  release that changes these files conflicts or fails those checks, and the sync stops.
+- Copies of the removed binaries remain in the repository's history (inherited from NuvioTVOS).
+  Removing them from current builds doesn't by itself settle questions about those historical copies.
 - **Newznab Indexers screen fixes.** Its cover used 85% black, so Settings showed through; it now
   uses upstream's theme background (`Color.nuvioBackground`), as the Add Server panel does, and so
   does its indexer editor. The phone QR code scrolls fully into view when it appears: it isn't
@@ -142,8 +168,19 @@ Marked `Fork (Chav1a/NuvioTVOS)` (built-in Usenet) or `Fork (FlowNet TV)`:
 - Tests: `ReleaseUpdateServiceTests`, `AppNoticeSelectionTests` and `AtvloadlyServiceTests` build
   release links for this repository.
 
+The integration cleanup also changes these upstream paths. Source paths below are relative to
+`tvosApp/NuvioTV/Sources` unless otherwise specified.
+
+- `Core/AIO/{AIOStreamsHost,AIOSettingsSync}.swift` disables the embedded host and preserves legacy account settings.
+- `Core/Debrid/{DebridProvider,DebridResolver,DebridDeviceAuthorization,LocalDebridService}.swift` disables dedicated providers. PremiumizeResolver, RealDebridResolver and TorboxResolver were removed.
+- `Core/Cloud/CloudLibraryService.swift` drops dedicated cloud providers. PremiumizeCloudLibrary and TorboxCloudLibrary were removed.
+- `Core/Torrent/{TorrentEngineManager,TorrentSettings,TorrentStreamServer}.swift` retains shared interfaces and Usenet utilities. TorrentSession was removed.
+- `UI/Details/DetailsScreen.swift` and `UI/Settings/SettingsView.swift` remove integration entry points and update license information.
+- `tvosApp/Project.swift` and `tvosApp/NuvioTV/NuvioTV-Bridging-Header.h` drop exclusive dependencies. Removed paths include `Vendor/LibTorrent/`, `Vendor/NodeMobile/Package.swift`, `tvosApp/NuvioTV/AIOInstaller/` and `tvosApp/NuvioTV/AIOCrashNotes.h`.
+- Under `tvosApp/NuvioTVTests/`, DebridStreamPresentationTests and TorrentStreamTests change coverage. AIOSettingsSyncTests and AIOStreamsHostTests were removed. The fork adds FlowNetRemovedIntegrationsTests.
+
 When an upstream release changes `IntegrationSettingsView`, keep its change inside the same group
-(its pane wrapper surrounds it). `fork_checks.py` compares every setting of upstream's Integrations
+(its pane wrapper surrounds it). `fork_checks.py` compares each retained setting of upstream's Integrations
 page with FlowNet TV's, and blocks the release if one is missing.
 
 ## Builds, tests and releases
@@ -155,8 +192,7 @@ page with FlowNet TV's, and blocks the release if one is missing.
   Indexers background and QR scrolling, no private or signing files tracked, workflow repository
   references). Only then does it build with upstream's `scripts/build-ipa.sh` and test with
   `scripts/test-tvos.sh` on GitHub's hosted `xcode-27` image (free for public repositories).
-- Builds use `.github/fork/Fork.xcconfig` through `XCODE_XCCONFIG_FILE`, so upstream's
-  `Project.swift` and scripts stay untouched. It sets `SWIFT_ENABLE_BATCH_MODE = NO`, following
+- Builds use `.github/fork/Fork.xcconfig` through `XCODE_XCCONFIG_FILE`, with upstream's build scripts. It sets `SWIFT_ENABLE_BATCH_MODE = NO`, following
   upstream's `memory.md`, and CI appends FlowNet TV's `MARKETING_VERSION` and
   `CURRENT_PROJECT_VERSION`, which the app and its Top Shelf extension share.
 - Before upload the IPA is checked, following upstream's `memory.md`: it unzips cleanly and holds no
@@ -237,6 +273,14 @@ its retry outcome appears in the run's summary. These cases always block, with n
 - any other failing test.
 
 Only add a test to the retry list after seeing it pass and fail on the same commit.
+
+## License compliance and corresponding source
+
+- **Release evidence.** Record the exact app commit, build settings, resolved package revisions and the binaries actually linked or embedded in the unsigned IPA. The MPVKit manifest pins binary downloads. Those checksums identify archives but do not identify all source revisions, patches, build inputs or notices inside them.
+- **Publication hold.** Before publishing, match both playback stacks and their transitive components to accessible corresponding source and build recipes. For each LGPL component record its actual linkage and verify that a recipient can replace the library or rebuild and relink the app with a modified copy, as applicable. Record the instructions and any required build material with the release.
+- **Bundled notices.** Compare the final app resources with the component inventory, including required copyright notices and license texts. Verify the release's Package.resolved against the actual build. Repeat these checks on vendor updates and upstream merges.
+- `NOTICE.md` lists FlowNet TV's modifications with their dates (GPL-3.0 section 5(a)); add a line
+  for each release that changes upstream behaviour.
 
 ## Needs a real Apple TV
 

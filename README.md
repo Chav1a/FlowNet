@@ -35,7 +35,8 @@
 
 ## About
 
-FlowNet TV is a native Apple TV media player built on
+FlowNet TV is a native Apple TV media player for browsing catalogs and playing media from sources
+you configure. It is built on
 [NuvioTVOS](https://github.com/bobsupra/NuvioTVOS) by **bobsupra** and its contributors, a native
 SwiftUI Nuvio app for Apple TV that builds on the work of the original Nuvio developers. NuvioTVOS
 already plays Usenet releases through its own NNTP engine. FlowNet TV adds direct Newznab indexer
@@ -58,19 +59,20 @@ upstream contributors.
 - **Independent profile configurations.** Each profile keeps its own indexers, options and sorting.
 - **Native NNTP playback.** Results stream through the app's own Usenet engine with your servers,
   in provider-priority order.
-- **Simplified Integrations.** Usenet, Tracking, Metadata Providers, Debrid and Media Servers each
-  open their full settings from a compact overview.
+- **Simplified Integrations.** Usenet, Tracking, Metadata Providers and Media Servers each open
+  their full settings from a compact overview.
 
 Open **Settings → Integrations → Usenet → Manage Usenet → Newznab Indexers** to set it up.
 
 ### Inherited from NuvioTVOS
 
 - **Playback:** the AetherEngine player, with MPVKit as its fallback.
-- **Sources:** [Plex](https://plex.tv) · [Jellyfin](https://jellyfin.org) · SMB · Live TV (IPTV / M3U) ·
-  Usenet (NNTP) · [AIOStreams](https://github.com/Viren070/AIOStreams) · [Stremio add-ons](https://stremio.com) ·
-  Debrid services
+- **Sources:** [Plex](https://plex.tv) · [Jellyfin](https://jellyfin.org) · SMB · Live TV (IPTV / M3U) with
+  programme guide · Usenet (NNTP) · [Stremio-compatible add-ons](https://stremio.com) · plugins
+- **Metadata:** [TMDB](https://www.themoviedb.org) · anime integrations · MDBList ratings and badges
 - **Tracking:** [Trakt](https://trakt.tv) · [Simkl](https://simkl.com) · [MDBList](https://mdblist.com) ·
   [WeTrakr](https://wetrakr.com) · [AniList](https://anilist.co) · [MyAnimeList](https://myanimelist.net)
+- **More:** Nuvio Account sync · Watch Party · Top Shelf · Surprise Me · AI Subtitles
 
 For playback formats, audio and video capabilities and everything else, see the
 [NuvioTVOS README](https://github.com/bobsupra/NuvioTVOS#readme) and its
@@ -105,19 +107,16 @@ What FlowNet TV changes is described in [FORK.md](./FORK.md). For development, s
 
 ## License
 
-Licensed under the [GNU General Public License v3.0](./LICENSE), like NuvioTVOS and the official
-Nuvio apps. The complete source of every release is in this repository. The Nuvio name and logo
-belong to their owners and are used only to identify the original software and services.
+FlowNet TV is free software under the [GNU General Public License v3.0](./LICENSE), like NuvioTVOS
+and the official Nuvio apps, and is provided without warranty. Each release's notes name the
+commit it was built from. See [NOTICE.md](./NOTICE.md) for attribution and FlowNet TV's
+modifications, and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for the licenses and sources
+of the components it includes.
 
-## Legal & DMCA
+## Legal and privacy
 
-FlowNet TV, like Nuvio, functions solely as a client-side interface for browsing metadata and
-playing media provided by user-configured sources. It is intended for content the user owns or is
-otherwise authorized to access.
-
-It is not affiliated with any third-party extensions, catalogs, indexers, Usenet providers, sources,
-or content providers. It does not host, store, or distribute any media content, and it provides no
-indexers or servers: you configure your own.
-
-For the original project's full disclaimer, third-party extension policy, and DMCA/Copyright
-information, see the [Nuvio Legal & Disclaimer Page](https://nuvioapp.space/legal).
+FlowNet TV is a client app. It doesn't host or distribute media, and it provides no indexers,
+servers or other sources: media comes only from services you configure, which are independent of
+FlowNet TV. Use it only for content you own or are otherwise authorized to access. FlowNet TV
+collects no analytics. See [LEGAL.md](./LEGAL.md), including how to report a copyright concern,
+and [PRIVACY.md](./PRIVACY.md).

@@ -252,6 +252,7 @@ jobs:
             echo "- Upstream: [$UPSTREAM_TAG](https://github.com/$UPSTREAM/releases/tag/$UPSTREAM_TAG) at \`$upstream_commit\` ([bobsupra/NuvioTVOS](https://github.com/$UPSTREAM), GPL-3.0)"
             echo "- IPA: \`$IPA\`, $SIZE bytes, SHA-256 \`$SHA256\`; arm64, no macOS metadata files, unsigned (no team identity)"
             echo "- Bundle identifier: \`com.pyksel.nuviotvos\` (unchanged), Top Shelf \`com.pyksel.nuviotvos.TopShelf\`"
+            echo "- Source: [complete corresponding source at \`$TAG\`](https://github.com/$GITHUB_REPOSITORY/tree/$TAG), with the build scripts; resolved Swift packages: \`FlowNetTV-$VERSION-Package.resolved\` (attached); third-party components and licenses: [THIRD_PARTY_NOTICES.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/THIRD_PARTY_NOTICES.md), also included in the app"
             echo "- Built on GitHub's \`xcode-27\` image; checks and the tvOS test gate passed (only upstream's documented failing tests ignored)."
             echo
             echo "Unsigned: sign it with your own certificate in the sideloading tool of your choice. Not tested on a device by CI: playback, HDR/Dolby Vision, audio passthrough and Top Shelf need a real Apple TV."
@@ -268,7 +269,9 @@ jobs:
             echo
             python3 .github/fork/release_version.py marker "$VERSION" "$BUILD" "$UPSTREAM_TAG" "$upstream_commit" "$SHA"
           } > notes.md
-          gh release create "$TAG" "$ipa" --target "$SHA" --title "FlowNet TV $VERSION" --notes-file notes.md --latest
+          resolved="ipa/FlowNetTV-$VERSION-Package.resolved"
+          test -s "$resolved" || { echo "::error::No Package.resolved from the build"; exit 1; }
+          gh release create "$TAG" "$ipa" "$resolved" --target "$SHA" --title "FlowNet TV $VERSION" --notes-file notes.md --latest
           # Upstream memory.md step 10: the uploaded asset is the verified IPA.
           asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq ".assets[] | select(.name == \"$IPA\") | [.size, .state, (.digest // \"\")] | @tsv")
           remote_size=$(echo "$asset" | cut -f1); state=$(echo "$asset" | cut -f2); digest=$(echo "$asset" | cut -f3)

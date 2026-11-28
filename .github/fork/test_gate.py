@@ -33,6 +33,10 @@ REQUIRED_SUITES = [
     "UsenetSettingsSyncTests",
     # FlowNet TV: the update check follows FlowNet TV's own releases.
     "FlowNetReleaseTests",
+    # FlowNet TV: the removed integrations stay removed (FORK.md, "Removed integrations").
+    "FlowNetRemovedIntegrationsTests",
+    "DebridStreamPresentationTests",
+    "TorrentStreamTests",
 ]
 
 

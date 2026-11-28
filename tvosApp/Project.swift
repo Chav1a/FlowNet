@@ -143,6 +143,8 @@ let appTarget: Target = .target(
         "NuvioTV/Resources/AppLanguageCatalog.json",
         "NuvioTV/Resources/AppIcon.png",
         "NuvioTV/Resources/AudioLicenses/*.txt",
+        // Fork (FlowNet TV): the license texts and third-party notices shipped in the app. See FORK.md.
+        "NuvioTV/Resources/FlowNetLicenses/*.txt",
         "NuvioTV/Fonts/inter_variable.ttf",
         "NuvioTV/SplashScreen.storyboard",
         "NuvioTV/NuvioLaunchBanner.png",
@@ -150,9 +152,7 @@ let appTarget: Target = .target(
         "NuvioTV/Resources/SceneModels/YuNet.mlpackage",
         "NuvioTV/Resources/SceneModels/SFace-LICENSE.txt",
         "NuvioTV/Resources/SceneModels/YuNet-LICENSE.txt",
-        // AIOStreams in Nuvio (AIOStreamsHost): the installer and starter, as a
-        // folder. AIOStreams itself is downloaded from its official image.
-        .folderReference(path: "NuvioTV/AIOInstaller"),
+        // Fork (FlowNet TV): no AIOStreams installer (built-in AIOStreams removed). See FORK.md.
     ],
     entitlements: .file(path: "NuvioTV/NuvioTV.entitlements"),
     scripts: [
@@ -172,13 +172,12 @@ let appTarget: Target = .target(
         .target(name: "TopShelf"),
         .package(product: "AetherEngine"),
         .package(product: "AetherEngineSMB"),
-        .package(product: "LibTorrent"),
+        // Fork (FlowNet TV): no LibTorrent (native P2P removed) and no NodeMobile (only AIOStreams
+        // used it). See FORK.md.
         .package(product: "MPVKit"),
         .package(product: "SwiftAssRenderer"),
         .package(product: "Realtime"),
         .package(product: "SwiftSoup"),
-        // Node.js 24 for tvOS (nodejs-mobile), for AIOStreams: Vendor/NodeMobile.
-        .package(product: "NodeMobile"),
     ],
     settings: .settings(
         base: [
@@ -186,8 +185,6 @@ let appTarget: Target = .target(
             // Settings > Look > Appearance > App Icon: the six Nuvio icons, used
             // while Nuvio Branding is on (`NuvioAppIcon`).
             "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES": "NuvioIconOriginal NuvioIconArcticBlue NuvioIconEmerald NuvioIconRoseGold NuvioIconCopper NuvioIconGraphite",
-            "FRAMEWORK_SEARCH_PATHS": ["$(inherited)", "$(SRCROOT)/../Vendor/LibTorrent"],
-            "HEADER_SEARCH_PATHS": ["$(inherited)", "$(SRCROOT)/../Vendor/LibTorrent"],
             "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
             "OTHER_LDFLAGS": ["$(inherited)", "-ObjC", "-lc++", "-framework", "SystemConfiguration"],
             "SWIFT_OBJC_BRIDGING_HEADER": "NuvioTV/NuvioTV-Bridging-Header.h",
@@ -304,9 +301,7 @@ let project = Project(
     organizationName: "Nuvio",
     packages: [
         .local(path: "../Vendor/AetherEngine"),
-        .local(path: "../Vendor/LibTorrent"),
         .local(path: "../MPVKit"),
-        .local(path: "../Vendor/NodeMobile"),
         .package(url: "https://github.com/mihai8804858/swift-ass-renderer.git", from: "1.3.1"),
         .package(url: "https://github.com/supabase/supabase-swift.git", .exact("2.55.4")),
         // HTML parsing for plugins' cheerio (jsoup on Android; SwiftSoup is its port).

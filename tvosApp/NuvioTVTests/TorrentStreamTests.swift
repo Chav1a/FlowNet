@@ -57,8 +57,9 @@ final class TorrentStreamTests: XCTestCase {
         TorrentSettings.setEnabled(true, store: testStore)
         XCTAssertFalse(TorrentSettings.isEnabled(store: testStore), "P2P must stay disabled until consent is accepted")
 
+        // Fork (FlowNet TV): native P2P is removed, so even a stored opt-in can't enable it.
         TorrentSettings.setConsentAccepted(true, store: testStore)
-        XCTAssertTrue(TorrentSettings.isEnabled(store: testStore))
+        XCTAssertFalse(TorrentSettings.isEnabled(store: testStore))
 
         TorrentSettings.setHideStats(true, store: testStore)
         XCTAssertTrue(TorrentSettings.hideStats(store: testStore))
@@ -294,7 +295,9 @@ final class TorrentStreamTests: XCTestCase {
         XCTAssertEqual(completeTracker.evaluateWindow(windowSeconds: 30, stats: completeStats), .timeOut)
     }
 
-    func testTorrentIdentityExclusionAndActiveSessionReuse() {
+    // Fork (FlowNet TV): native torrent playback is removed (see FORK.md). The identity model is
+    // shared and still tested; the engine can no longer remember, exclude or reuse a session.
+    func testTorrentIdentityModelAndRemovedEngineIsInert() {
         let hashUpper = "0123456789ABCDEF0123456789ABCDEF01234567"
         let hashLower = hashUpper.lowercased()
         let otherHash = "fedcba9876543210fedcba9876543210fedcba98"
@@ -311,65 +314,13 @@ final class TorrentStreamTests: XCTestCase {
 
         let playbackURL = URL(string: "http://127.0.0.1:8888/stream/\(UUID().uuidString)")!
         TorrentEngineManager.remember(identity: episode1, playbackURL: playbackURL.absoluteString)
-
-        XCTAssertTrue(
-            TorrentEngineManager.isExcluded(
-                infoHash: hashUpper,
-                fileIdx: 0,
-                filename: "Show.S01E01.mkv",
-                excludedPlaybackURLs: [playbackURL.absoluteString]
-            ),
-            "Failed local playback URL must exclude the matching torrent identity on failover"
-        )
-        XCTAssertFalse(
-            TorrentEngineManager.isExcluded(
-                infoHash: hashUpper,
-                fileIdx: 1,
-                filename: "Show.S01E02.mkv",
-                excludedPlaybackURLs: [playbackURL.absoluteString]
-            ),
-            "Excluding one file in a season pack must not exclude another episode in the same torrent"
-        )
-        XCTAssertFalse(
-            TorrentEngineManager.isExcluded(
-                infoHash: otherHash,
-                fileIdx: 0,
-                filename: "Show.S01E01.mkv",
-                excludedPlaybackURLs: [playbackURL.absoluteString]
-            )
-        )
-
-        XCTAssertEqual(
-            TorrentEngineManager.shouldReuseActiveSession(
-                isStreaming: true,
-                hasActiveSession: true,
-                activeIdentity: movieIdentity,
-                activeStreamURL: playbackURL,
-                requestedIdentity: sameMovieNormalized
-            ),
-            playbackURL,
-            "Restarting the exact same active torrent must preserve the existing swarm session"
-        )
-        XCTAssertNil(
-            TorrentEngineManager.shouldReuseActiveSession(
-                isStreaming: true,
-                hasActiveSession: true,
-                activeIdentity: movieIdentity,
-                activeStreamURL: playbackURL,
-                requestedIdentity: otherMovie
-            ),
-            "A different torrent must start a fresh session"
-        )
-        XCTAssertNil(
-            TorrentEngineManager.shouldReuseActiveSession(
-                isStreaming: false,
-                hasActiveSession: true,
-                activeIdentity: movieIdentity,
-                activeStreamURL: playbackURL,
-                requestedIdentity: sameMovieNormalized
-            ),
-            "An inactive manager must not report a reusable URL"
-        )
+        XCTAssertFalse(TorrentEngineManager.isExcluded(
+            infoHash: hashUpper, fileIdx: 0, filename: "Show.S01E01.mkv", excludedPlaybackURLs: [playbackURL.absoluteString]
+        ))
+        XCTAssertNil(TorrentEngineManager.shouldReuseActiveSession(
+            isStreaming: true, hasActiveSession: true, activeIdentity: movieIdentity,
+            activeStreamURL: playbackURL, requestedIdentity: sameMovieNormalized
+        ), "FlowNet TV has no torrent session to reuse")
     }
 
     @MainActor

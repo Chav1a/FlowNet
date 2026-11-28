@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """FlowNet TV's lightweight checks, run before the expensive tvOS build and tests.
 
-They need no Mac: they read the repository (and, for the settings comparison, the upstream
+They need no Mac: they read the repository (and, for the comparisons with upstream, the upstream
 release being built on, `UPSTREAM_REF`, default the fork's base e461311e). Run from the
 repository root:
 
@@ -117,21 +117,40 @@ class AppIcon(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(ROOT, ".github/fork/branding/flownet-logo-source.png")))
 
 
+# The localization keys of the Debrid and P2P BitTorrent groups, removed with those integrations
+# (FORK.md, "Removed integrations"). Every other upstream Integrations setting must stay.
+REMOVED_INTEGRATION_KEYS = {
+    "tvos_integrations_debrid", "tvos_integrations_debrid_subtitle",
+    "debrid_cloud_library", "debrid_cloud_library_description",
+    "debrid_enable_title", "debrid_enable_subtitle",
+    "debrid_resolve_with", "debrid_resolve_with_description", "debrid_connected",
+    "tvos_settings_real_debrid", "tvos_settings_real_debrid_qr_subtitle",
+    "tvos_settings_torbox", "tvos_settings_link_your_torbox_account_in_the_browser",
+    "tvos_settings_premiumize",
+    "tvos_settings_p2p_title", "tvos_settings_p2p_subtitle",
+    "tvos_settings_p2p_enabled_title", "tvos_settings_p2p_enabled_subtitle",
+    "tvos_settings_p2p_hide_stats_title", "tvos_settings_p2p_hide_stats_subtitle",
+    "tvos_settings_p2p_cache_limit_title", "tvos_settings_p2p_cache_limit_subtitle",
+    "tvos_settings_p2p_clear_cache_title", "tvos_settings_p2p_clear_cache_subtitle",
+    "tvos_settings_p2p_consent_title", "tvos_settings_p2p_consent_enable",
+    "tvos_settings_p2p_consent_cancel", "tvos_settings_p2p_consent_message",
+}
+
+
 class IntegrationsNavigation(unittest.TestCase):
     def setUp(self):
         self.text = read(SETTINGS)
         self.view = region(self.text, "private struct IntegrationSettingsView: View {")
 
-    def test_every_upstream_setting_is_still_reachable(self):
+    def test_every_retained_upstream_setting_is_still_reachable(self):
         upstream_text = git("show", f"{UPSTREAM_REF}:{SETTINGS}")
         upstream_view = region(upstream_text, "private struct IntegrationSettingsView: View {")
         missing = settings_identifiers(upstream_view) - settings_identifiers(self.view)
-        self.assertEqual(missing, set(), "Integrations settings missing after the reorganization")
+        self.assertEqual(missing - REMOVED_INTEGRATION_KEYS, set(),
+                         "Integrations settings missing beyond the removed integrations")
         # Every group upstream's page hosts is still hosted.
         for section in re.findall(r"\b(\w+SettingsSection)\(accentColor", upstream_view):
             self.assertIn(f"{section}(accentColor", self.view, section)
-        for card in ("AIOStreamsHostSummaryCard(accentColor: accentColor)",):
-            self.assertIn(card, self.view)
 
     def test_usenet_comes_first_and_takes_the_entry_focus(self):
         overview = self.view[self.view.index("private func integrationsPane"):]
@@ -141,24 +160,22 @@ class IntegrationsNavigation(unittest.TestCase):
         self.assertIn("isEntryAnchor: true", first_card)
         self.assertEqual(self.view.count("isEntryAnchor: true"), 1)
         order = ["showingUsenetSettings = true", "showingAddonsSettings = true", "showingPluginsSettings = true",
-                 "showingTrackingSettings = true", "showingMetadataSettings = true", "showingDebridSettings = true",
-                 "AIOStreamsHostSummaryCard(accentColor: accentColor)", "showingMediaServerSettings = true",
-                 "showingSurpriseMeOptions = true", "showingAISubtitleOptions = true"]
+                 "showingTrackingSettings = true", "showingMetadataSettings = true",
+                 "showingMediaServerSettings = true", "showingSurpriseMeOptions = true",
+                 "showingAISubtitleOptions = true"]
         positions = [self.view.index(marker) for marker in order]
         self.assertEqual(positions, sorted(positions), "Integrations overview order")
 
     def test_each_submenu_shows_its_pane_with_its_sheets(self):
         for pane, flag in (("usenet", "showingUsenetSettings"), ("tracking", "showingTrackingSettings"),
-                           ("metadata", "showingMetadataSettings"), ("debrid", "showingDebridSettings"),
-                           ("mediaServers", "showingMediaServerSettings")):
+                           ("metadata", "showingMetadataSettings"), ("mediaServers", "showingMediaServerSettings")):
             self.assertIn(f".fullScreenCover(isPresented: ${flag}", self.view, pane)
             self.assertEqual(self.view.count(f"integrationsPane(.{pane})"), 1, pane)
         # Each sheet is attached exactly once, inside the submenu whose rows open it.
         helpers = {"trackingPresentations": ["showingTraktLogin", "showingTraktSettings", "showingSimklLogin",
                                              "showingSimklSettings", "showingMdbListLogin", "showingMdbListSettings",
                                              "showingWeTrakrLogin", "showingWeTrakrSettings", "showingTrackingAddons"],
-                   "metadataPresentations": ["showingTmdbOptions", "showingAniListOptions", "showingMdbListOptions"],
-                   "debridPresentations": ["debridAccountToConnect"]}
+                   "metadataPresentations": ["showingTmdbOptions", "showingAniListOptions", "showingMdbListOptions"]}
         for helper, flags in helpers.items():
             body = region(self.view, f"private func {helper}", "\n    }\n")
             for flag in flags:
@@ -219,11 +236,138 @@ class Workflows(unittest.TestCase):
         rules = [line for line in read(".gitattributes").splitlines() if line and not line.startswith("#")]
         self.assertEqual(rules, ["/README.md merge=fork-readme"])
 
-    def test_build_settings_stay_out_of_project_swift(self):
+    def test_project_swift_differs_from_upstream_only_by_the_documented_changes(self):
         xcconfig = read(".github/fork/Fork.xcconfig")
         self.assertIn("SWIFT_ENABLE_BATCH_MODE = NO", xcconfig)
-        upstream_project = git("show", f"{UPSTREAM_REF}:tvosApp/Project.swift")
-        self.assertEqual(read("tvosApp/Project.swift"), upstream_project)
+        upstream = git("show", f"{UPSTREAM_REF}:tvosApp/Project.swift").splitlines()
+        ours = read("tvosApp/Project.swift").splitlines()
+        # Upstream lines FlowNet TV removes: LibTorrent, NodeMobile and the AIOStreams installer
+        # with their comments (FORK.md, "Removed integrations").
+        removed = {
+            '        // AIOStreams in Nuvio (AIOStreamsHost): the installer and starter, as a',
+            '        // folder. AIOStreams itself is downloaded from its official image.',
+            '        .folderReference(path: "NuvioTV/AIOInstaller"),',
+            '        .package(product: "LibTorrent"),',
+            '        // Node.js 24 for tvOS (nodejs-mobile), for AIOStreams: Vendor/NodeMobile.',
+            '        .package(product: "NodeMobile"),',
+            '            "FRAMEWORK_SEARCH_PATHS": ["$(inherited)", "$(SRCROOT)/../Vendor/LibTorrent"],',
+            '            "HEADER_SEARCH_PATHS": ["$(inherited)", "$(SRCROOT)/../Vendor/LibTorrent"],',
+            '        .local(path: "../Vendor/LibTorrent"),',
+            '        .local(path: "../Vendor/NodeMobile"),',
+        }
+        added = {
+            '        // Fork (FlowNet TV): no AIOStreams installer (built-in AIOStreams removed). See FORK.md.',
+            '        // Fork (FlowNet TV): no LibTorrent (native P2P removed) and no NodeMobile (only AIOStreams',
+            '        // used it). See FORK.md.',
+            '        // Fork (FlowNet TV): the license texts and third-party notices shipped in the app. See FORK.md.',
+            '        "NuvioTV/Resources/FlowNetLicenses/*.txt",',
+        }
+        self.assertEqual({line for line in upstream if line in removed}, removed,
+                         "Upstream changed the lines FlowNet TV removes; review Project.swift (FORK.md)")
+        self.assertEqual([line for line in upstream if line not in removed],
+                         [line for line in ours if line not in added],
+                         "Project.swift differs from upstream beyond the documented changes")
+
+
+class RemovedIntegrations(unittest.TestCase):
+    """Native P2P, Real-Debrid, TorBox, Premiumize and the built-in AIOStreams stay removed.
+
+    These check the actual gates, files and build inputs, not generic words: "torrent",
+    "magnet" and "debrid" remain in shared stream models, add-on metadata and attribution."""
+
+    def test_removed_binaries_and_runtimes_are_absent(self):
+        tracked = git("ls-files").splitlines()
+        for prefix in ("Vendor/LibTorrent/", "Vendor/NodeMobile/", "tvosApp/NuvioTV/AIOInstaller/"):
+            self.assertFalse([p for p in tracked if p.startswith(prefix)], prefix)
+        for path in ("tvosApp/NuvioTV/AIOCrashNotes.h",
+                     "tvosApp/NuvioTV/Sources/Core/Torrent/TorrentSession.swift",
+                     "tvosApp/NuvioTV/Sources/Core/Debrid/RealDebridResolver.swift",
+                     "tvosApp/NuvioTV/Sources/Core/Debrid/TorboxResolver.swift",
+                     "tvosApp/NuvioTV/Sources/Core/Debrid/PremiumizeResolver.swift",
+                     "tvosApp/NuvioTV/Sources/Core/Cloud/TorboxCloudLibrary.swift",
+                     "tvosApp/NuvioTV/Sources/Core/Cloud/PremiumizeCloudLibrary.swift"):
+            self.assertNotIn(path, tracked, path)
+        self.assertFalse([p for p in tracked if re.search(r"(?i)libtorrent|TorrentEngine\.(a|h)$|\.xcframework/.*torrent", p)])
+        project = read("tvosApp/Project.swift")
+        for needle in ('product: "LibTorrent"', "Vendor/LibTorrent", 'product: "NodeMobile"',
+                       "Vendor/NodeMobile", "NuvioTV/AIOInstaller"):
+            self.assertNotIn(needle, project, needle)
+        bridging = read("tvosApp/NuvioTV/NuvioTV-Bridging-Header.h")
+        self.assertNotIn('#import "TorrentEngine.h"', bridging)
+        self.assertNotIn('#import "AIOCrashNotes.h"', bridging)
+
+    def test_no_source_reaches_a_torrent_engine_or_node(self):
+        for path in git("ls-files", "tvosApp/*.swift", "tvosApp/*.h", "tvosApp/*.m").splitlines():
+            text = read(path)
+            self.assertNotRegex(text, r"\bTK(Session|Torrent|File|Stats)[A-Za-z]*\b", path)
+            self.assertNotRegex(text, r"import\s+(NodeMobile|LibTorrent)\b", path)
+            self.assertNotRegex(text, r"\bnode_start\b|NodeMobile\.", path)
+
+    def test_no_source_calls_a_removed_debrid_api(self):
+        hosts = r"api\.real-debrid\.com|api\.torbox\.app|premiumize\.me/(api|token)|www\.premiumize\.me"
+        for path in git("ls-files", "tvosApp/*.swift").splitlines():
+            self.assertNotRegex(read(path), hosts, path)
+
+    def test_gates_keep_the_integrations_off(self):
+        torrent = read("tvosApp/NuvioTV/Sources/Core/Torrent/TorrentSettings.swift")
+        self.assertRegex(torrent, r"static func isEnabled\(store: UserDefaults = ProfileSettings\.current\) -> Bool \{\s*false\s*\}")
+        engine = read("tvosApp/NuvioTV/Sources/Core/Torrent/TorrentEngineManager.swift")
+        self.assertRegex(engine, r"\) async throws -> URL \{\s*throw TorrentEngineError\.failedToStart\s*\}")
+        provider = read("tvosApp/NuvioTV/Sources/Core/Debrid/DebridProvider.swift")
+        self.assertRegex(provider, r"var hasResolver: Bool \{\s*false\s*\}")
+        resolver = read("tvosApp/NuvioTV/Sources/Core/Debrid/DebridResolver.swift")
+        self.assertRegex(resolver, r"private func provider\(for kind: DebridProviderKind\) -> DebridProvider\? \{\s*nil\s*\}")
+        cloud = read("tvosApp/NuvioTV/Sources/Core/Cloud/CloudLibraryService.swift")
+        self.assertIn("var isAvailable: Bool { false }", cloud)
+        self.assertIn("var connectedProviders: [ConnectedCloudProvider] { [] }", cloud)
+        cache = read("tvosApp/NuvioTV/Sources/Core/Debrid/LocalDebridService.swift")
+        self.assertNotIn("URLRequest", cache)
+        aio = read("tvosApp/NuvioTV/Sources/Core/AIO/AIOStreamsHost.swift")
+        self.assertIn("func startIfWanted() {}", aio)
+        self.assertIn("static var isServingAddon: Bool { false }", aio)
+        for forbidden in ("Process(", "URLSession", "posix_spawn", "dlopen", "NWListener"):
+            self.assertNotIn(forbidden, aio, forbidden)
+        sync = read("tvosApp/NuvioTV/Sources/Core/AIO/AIOSettingsSync.swift")
+        self.assertRegex(sync, r"backup: \[String: Any\]\?\n    \) -> \[String: Any\]\? \{\s*existing\s*\}")
+
+    def test_removed_settings_and_tiles_are_absent(self):
+        settings = read(SETTINGS)
+        view = region(settings, "private struct IntegrationSettingsView: View {")
+        for needle in ("AIOStreamsHostSummaryCard", "showingDebridSettings", "DebridDeviceAuthorizationSheet",
+                       "PremiumizeApiKeySheet", "p2pToggleBinding", "tvos_settings_p2p_title"):
+            self.assertNotIn(needle, view, needle)
+        for needle in ("struct AIOStreamsHostSheet", "struct AIOStreamsHostSummaryCard",
+                       "struct DebridDeviceAuthorizationSheet", "struct PremiumizeApiKeySheet",
+                       'title: "Through AIOStreams"', "tvos_settings_p2p_consent_enable"):
+            self.assertNotIn(needle, settings, needle)
+        details = read("tvosApp/NuvioTV/Sources/UI/Details/DetailsScreen.swift")
+        self.assertNotIn("tvos_settings_p2p_consent_enable", details)
+        self.assertNotIn("TorrentSettings.setEnabled(true)", details)
+        self.assertIn('"flownet_torrent_source_unsupported"', details)
+
+
+class LegalNotices(unittest.TestCase):
+    def test_license_is_upstreams(self):
+        self.assertEqual(read("LICENSE"), git("show", f"{UPSTREAM_REF}:LICENSE"))
+
+    def test_public_legal_documents_exist(self):
+        for path in ("NOTICE.md", "THIRD_PARTY_NOTICES.md", "LEGAL.md", "PRIVACY.md"):
+            self.assertTrue(os.path.exists(os.path.join(ROOT, path)), path)
+        readme = read("README.md")
+        for path in ("LEGAL.md", "PRIVACY.md", "NOTICE.md", "THIRD_PARTY_NOTICES.md"):
+            self.assertIn(path, readme, path)
+
+    def test_license_texts_ship_in_the_app(self):
+        folder = os.path.join(APP, "NuvioTV/Resources/FlowNetLicenses")
+        for name in ("GPL-3.0.txt", "LGPL-3.0.txt", "LGPL-2.1.txt", "Apache-2.0.txt",
+                     "AetherEngine-LICENSE.txt", "THIRD_PARTY_NOTICES.txt"):
+            self.assertTrue(os.path.exists(os.path.join(folder, name)), name)
+        self.assertEqual(read("tvosApp/NuvioTV/Resources/FlowNetLicenses/GPL-3.0.txt"), read("LICENSE"))
+        self.assertIn('"NuvioTV/Resources/FlowNetLicenses/*.txt"', read("tvosApp/Project.swift"))
+        notices = read("tvosApp/NuvioTV/Resources/FlowNetLicenses/THIRD_PARTY_NOTICES.txt")
+        for component in ("AetherEngine", "FFmpeg", "libmpv", "OpenSSL", "MoltenVK", "FreeType",
+                          "HarfBuzz", "libass", "dav1d", "uavs3d", "SwiftSoup", "supabase-swift", "Inter"):
+            self.assertIn(component, notices, component)
 
 
 if __name__ == "__main__":

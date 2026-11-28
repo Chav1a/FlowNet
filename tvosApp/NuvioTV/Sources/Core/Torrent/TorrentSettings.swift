@@ -4,9 +4,10 @@ enum TorrentSettings {
     static let defaultCacheLimitGB: Double = 4.0
     static let defaultMaxPeers: Int = 80
 
+    /// Fork (FlowNet TV): native torrent playback is removed, so P2P is never enabled, whatever
+    /// a profile stored or an account sync brings. See FORK.md.
     static func isEnabled(store: UserDefaults = ProfileSettings.current) -> Bool {
-        let enabled = store.object(forKey: SettingsKey.p2pEnabled) as? Bool ?? false
-        return enabled && hasConsent(store: store)
+        false
     }
 
     static func setEnabled(_ enabled: Bool, store: UserDefaults = ProfileSettings.current) {

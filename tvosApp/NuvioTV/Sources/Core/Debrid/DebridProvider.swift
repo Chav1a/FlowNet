@@ -25,11 +25,10 @@ enum DebridProviderKind: String, CaseIterable {
     }
 
     /// Providers that can resolve torrent streams today.
+    /// Fork (FlowNet TV): none. The Real-Debrid, TorBox and Premiumize integrations are removed,
+    /// so no stored or synced provider turns on resolving or cache checks. See FORK.md.
     var hasResolver: Bool {
-        switch self {
-        case .realDebrid, .premiumize, .torbox: return true
-        case .none, .allDebrid, .debridLink: return false
-        }
+        false
     }
 
     /// Short 2-letter provider badge matching Android TV / iOS ("TB", "RD", "PM").

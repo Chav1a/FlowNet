@@ -201,6 +201,28 @@ jobs:
           if echo "$signature" | grep -q 'TeamIdentifier=' && ! echo "$signature" | grep -q 'TeamIdentifier=not set'; then
             echo "::error::The app is signed with a team identity"; exit 1
           fi
+          # FlowNet TV removed native P2P (LibTorrentEngine) and the built-in AIOStreams (Node.js):
+          # neither may be linked, embedded or bundled (FORK.md, "Removed integrations").
+          if ls "$app/Frameworks" 2>/dev/null | grep -iE 'node|torrent'; then
+            echo "::error::A removed runtime is embedded"; exit 1
+          fi
+          test ! -e "$app/AIOInstaller" || { echo "::error::The AIOStreams installer is bundled"; exit 1; }
+          for binary in "$app/$(plist "$app" CFBundleExecutable)" "$app"/Frameworks/*.framework/*; do
+            [ -f "$binary" ] && file "$binary" | grep -q Mach-O || continue
+            if nm -m "$binary" 2>/dev/null | grep -E '10libtorrent|_OBJC_CLASS_\$_TK(Session|Torrent|File|Stats)|node::Start|uv_loop_init' | head -3 | grep -q .; then
+              echo "::error::$(basename "$binary") contains torrent-engine or Node.js code"; exit 1
+            fi
+          done
+          # The license texts and notices ship in the app.
+          for name in GPL-3.0.txt LGPL-3.0.txt LGPL-2.1.txt Apache-2.0.txt AetherEngine-LICENSE.txt THIRD_PARTY_NOTICES.txt; do
+            test -s "$app/$name" || { echo "::error::$name is missing from the app"; exit 1; }
+          done
+          # The Swift packages this build resolved: recorded with the release, and each one
+          # accounted for in THIRD_PARTY_NOTICES.md.
+          resolved=tvosApp/NuvioTV.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          test -f "$resolved" || { echo "::error::No Package.resolved at $resolved"; exit 1; }
+          cp "$resolved" "$RUNNER_TEMP/flownet/FlowNetTV-$version-Package.resolved"
+          python3 .github/fork/check_package_notices.py "$resolved" THIRD_PARTY_NOTICES.md | tee -a "$GITHUB_STEP_SUMMARY"
           size=$(stat -f%z "$ipa"); sha=$(shasum -a 256 "$ipa" | cut -d' ' -f1)
           { echo "version=$version"; echo "build=$build"; echo "size=$size"; echo "sha256=$sha"; echo "ipa=$(basename "$ipa")"; } >> "$GITHUB_OUTPUT"
           echo "### IPA" >> "$GITHUB_STEP_SUMMARY"
@@ -208,7 +230,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: unsigned-ipa
-          path: ${{ runner.temp }}/flownet/FlowNetTV-*-unsigned.ipa
+          path: |
+            ${{ runner.temp }}/flownet/FlowNetTV-*-unsigned.ipa
+            ${{ runner.temp }}/flownet/FlowNetTV-*-Package.resolved
           if-no-files-found: error
           retention-days: 14
 

@@ -47,13 +47,9 @@ struct DebridResolver {
 
     /// Maps a provider kind to its implementation. Unimplemented kinds
     /// (AllDebrid, Debrid-Link) and None return `nil`.
+    /// Fork (FlowNet TV): no provider has an implementation; the Real-Debrid, TorBox and
+    /// Premiumize clients are removed. See FORK.md.
     private func provider(for kind: DebridProviderKind) -> DebridProvider? {
-        guard kind.hasResolver else { return nil }
-        switch kind {
-        case .realDebrid: return RealDebridResolver()
-        case .premiumize: return PremiumizeResolver()
-        case .torbox: return TorboxResolver()
-        case .none, .allDebrid, .debridLink: return nil
-        }
+        nil
     }
 }

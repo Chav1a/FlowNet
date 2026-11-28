@@ -6200,11 +6200,12 @@ private func layoutVisibleHomeCatalogRows() -> [TVHomeCatalogOrder.SnapshotRow] 
     return merged
 }
 
-/// Fork (FlowNet TV): Integrations is a compact, Usenet-first overview. Usenet, Tracking, Metadata
-/// Providers, Debrid and Media Servers open their unchanged groups in a submenu, as Add-ons and
-/// Plugins do. Each pane shows only its own groups. See FORK.md.
+/// Fork (FlowNet TV): Integrations is a compact overview with Usenet first. Usenet, Tracking,
+/// Metadata Providers and Media Servers open their unchanged groups in a submenu, as Add-ons and
+/// Plugins do. Each pane shows only its own groups. The Debrid, P2P BitTorrent and AIOStreams
+/// groups are removed with those integrations. See FORK.md.
 private enum IntegrationsPane {
-    case overview, usenet, tracking, metadata, debrid, mediaServers
+    case overview, usenet, tracking, metadata, mediaServers
 }
 
 private struct IntegrationSettingsView: View {
@@ -6233,21 +6234,7 @@ private struct IntegrationSettingsView: View {
     @State private var tmdbApiKey = ""
     @AppStorage(SettingsKey.mdbListEnabled) private var mdbListEnabled = false
     @State private var mdbListApiKey = ""
-    @AppStorage(SettingsKey.debridProvider) private var debridProvider = "None"
-    @State private var debridApiKey = ""
-    @AppStorage(SettingsKey.debridEnabled) private var debridEnabled = true
-    @AppStorage(SettingsKey.cloudLibraryEnabled) private var cloudLibraryEnabled = true
-    @State private var torboxAccessToken = ""
-    @State private var premiumizeAccessToken = ""
-    @State private var realDebridAccessToken = ""
     @AppStorage(SettingsKey.aiSubtitlesEnabled) private var aiSubtitlesEnabled = false
-    @AppStorage private var p2pEnabled: Bool
-    @AppStorage private var p2pConsentAccepted: Bool
-    @AppStorage private var p2pHideTorrentStats: Bool
-    @AppStorage private var p2pCacheLimitGB: Int
-    @State private var currentCacheSizeText: String?
-    @State private var isRefreshingTorrentCache = false
-    @State private var debridAccountToConnect: DebridAccountProvider?
     @State private var showingTraktLogin = false
     @State private var showingTraktSettings = false
     @State private var showingSimklLogin = false
@@ -6265,7 +6252,6 @@ private struct IntegrationSettingsView: View {
     @State private var showingSurpriseMeOptions = false
     @State private var showingTrackingAddons = false
     @AppStorage(SettingsKey.showSurpriseMeTab) private var showSurpriseMeTab = false
-    @State private var showingP2PConsent = false
     @State private var showingAddonsSettings = false
     @State private var showingPluginsSettings = false
     @State private var pluginSummaryCount = 0
@@ -6276,11 +6262,9 @@ private struct IntegrationSettingsView: View {
     @State private var showingUsenetSettings = false
     @State private var showingTrackingSettings = false
     @State private var showingMetadataSettings = false
-    @State private var showingDebridSettings = false
     @State private var showingMediaServerSettings = false
     @State private var usenetServerCount = 0
     @State private var newznabIndexersOn = false
-    @StateObject private var debridConnection = DebridAccountConnectionViewModel()
 
     init(accentColor: Color, profileID: String?) {
         self.accentColor = accentColor
@@ -6352,26 +6336,6 @@ private struct IntegrationSettingsView: View {
             SettingsKey.nuvioSyncScrobbleEnabled,
             store: profileStore
         )
-        _p2pEnabled = AppStorage(
-            wrappedValue: false,
-            SettingsKey.p2pEnabled,
-            store: profileStore
-        )
-        _p2pConsentAccepted = AppStorage(
-            wrappedValue: false,
-            SettingsKey.p2pConsentAccepted,
-            store: profileStore
-        )
-        _p2pHideTorrentStats = AppStorage(
-            wrappedValue: false,
-            SettingsKey.p2pHideTorrentStats,
-            store: profileStore
-        )
-        _p2pCacheLimitGB = AppStorage(
-            wrappedValue: 10,
-            SettingsKey.p2pCacheLimitGB,
-            store: profileStore
-        )
     }
 
     // Fork (FlowNet TV): `body` shows the `.overview` pane; the submenus show the others. Upstream's
@@ -6440,21 +6404,6 @@ private struct IntegrationSettingsView: View {
             ) {
                 showingMetadataSettings = true
             }
-
-            SettingsFeatureSummaryCard(
-                featureName: L10n.string("tvos_integrations_debrid", fallback: "Debrid"),
-                status: settingsCountSummary(connectedProviders.count, singular: "account connected", plural: "accounts connected"),
-                actionSubtitle: L10n.string(
-                    "tvos_integrations_debrid_subtitle",
-                    fallback: "Link providers used to resolve torrent streams"
-                ),
-                accentColor: accentColor
-            ) {
-                showingDebridSettings = true
-            }
-
-            // The original AIOStreams running inside Nuvio (AIOStreamsHost).
-            AIOStreamsHostSummaryCard(accentColor: accentColor)
 
             SettingsFeatureSummaryCard(
                 featureName: L10n.string("flownet_integrations_media_servers", fallback: "Media Servers"),
@@ -6788,118 +6737,6 @@ private struct IntegrationSettingsView: View {
             }
             }
 
-            if pane == .debrid {
-            SettingsGroup(
-                title: L10n.string("tvos_integrations_debrid", fallback: "Debrid"),
-                subtitle: L10n.string(
-                    "tvos_integrations_debrid_subtitle",
-                    fallback: "Link providers used to resolve torrent streams"
-                )
-            ) {
-                SettingsToggleRow(
-                    title: L10n.string("debrid_cloud_library", fallback: "Cloud library"),
-                    subtitle: L10n.string("debrid_cloud_library_description", fallback: "Browse and play files already in your connected accounts."),
-                    isOn: $cloudLibraryEnabled,
-                    accentColor: accentColor,
-                    isAvailable: hasAnyDebridConnected
-                )
-
-                SettingsToggleRow(
-                    title: L10n.string("debrid_enable_title", fallback: "Resolve playable links"),
-                    subtitle: L10n.string("debrid_enable_subtitle", fallback: "Ask a connected service for playable links when a result needs it. This may add the item to that service."),
-                    isOn: $debridEnabled,
-                    accentColor: accentColor,
-                    isAvailable: hasAnyDebridConnected
-                )
-
-                if debridEnabled && connectedProviders.count > 1 {
-                    SettingsChoiceRow(
-                        title: L10n.string("debrid_resolve_with", fallback: "Resolve with"),
-                        subtitle: L10n.string("debrid_resolve_with_description", fallback: "Choose which connected account handles playable links."),
-                        selection: $debridProvider,
-                        options: connectedProviders.map { $0.debridKind.rawValue },
-                        accentColor: accentColor
-                    )
-                }
-
-                SettingsActionRow(
-                    title: L10n.string("tvos_settings_real_debrid", fallback: "Real-Debrid"),
-                    subtitle: L10n.string(
-                        "tvos_settings_real_debrid_qr_subtitle",
-                        fallback: "Scan the QR and approve on real-debrid.com"
-                    ),
-                    value: isConnected(.realDebrid) ? L10n.string("debrid_connected", fallback: "Connected") : L10n.string("debrid_not_set", fallback: "Not set"),
-                    accentColor: accentColor
-                ) {
-                    debridAccountToConnect = .realDebrid
-                }
-
-                SettingsActionRow(
-                    title: L10n.string("tvos_settings_torbox", fallback: "TorBox"),
-                    subtitle: L10n.string("tvos_settings_link_your_torbox_account_in_the_browser", fallback: "Link your TorBox account in the browser"),
-                    value: isConnected(.torbox) ? L10n.string("debrid_connected", fallback: "Connected") : L10n.string("debrid_not_set", fallback: "Not set"),
-                    accentColor: accentColor
-                ) {
-                    debridAccountToConnect = .torbox
-                }
-
-                SettingsActionRow(
-                    title: L10n.string("tvos_settings_premiumize", fallback: "Premiumize"),
-                    subtitle: PremiumizeOAuthConfiguration.isDeviceOAuthConfigured
-                        ? "Link with QR when a client ID is configured"
-                        : "Paste API key from premiumize.me/account",
-                    value: isConnected(.premiumize) ? L10n.string("debrid_connected", fallback: "Connected") : L10n.string("debrid_not_set", fallback: "Not set"),
-                    accentColor: accentColor
-                ) {
-                    debridAccountToConnect = .premiumize
-                }
-            }
-            }
-
-            if pane == .overview {
-            SettingsGroup(
-                title: L10n.string("tvos_settings_p2p_title", fallback: "P2P BitTorrent"),
-                subtitle: L10n.string("tvos_settings_p2p_subtitle", fallback: "Embedded client for raw torrent streams (Torrentio, TPB+)")
-            ) {
-                SettingsToggleRow(
-                    title: L10n.string("tvos_settings_p2p_enabled_title", fallback: "P2P Torrent Streaming"),
-                    subtitle: L10n.string("tvos_settings_p2p_enabled_subtitle", fallback: "Stream raw torrents directly on Apple TV without an external server or Debrid."),
-                    isOn: p2pToggleBinding,
-                    accentColor: accentColor
-                )
-
-                if p2pIsEnabled {
-                    SettingsToggleRow(
-                        title: L10n.string("tvos_settings_p2p_hide_stats_title", fallback: "Hide Swarm Stats"),
-                        subtitle: L10n.string("tvos_settings_p2p_hide_stats_subtitle", fallback: "Hide live peer/seed count and download speeds during buffering and playback."),
-                        isOn: $p2pHideTorrentStats,
-                        accentColor: accentColor
-                    )
-
-                    SettingsStepperRow(
-                        title: L10n.string("tvos_settings_p2p_cache_limit_title", fallback: "Cache Storage Limit"),
-                        subtitle: L10n.string("tvos_settings_p2p_cache_limit_subtitle", fallback: "Maximum disk storage allocated for buffering and cached torrent chunks."),
-                        value: $p2pCacheLimitGB,
-                        range: 2...40,
-                        step: 2,
-                        suffix: " GB",
-                        accentColor: accentColor
-                    )
-
-                    SettingsActionRow(
-                        title: L10n.string("tvos_settings_p2p_clear_cache_title", fallback: "Clear Torrent Cache"),
-                        subtitle: L10n.string("tvos_settings_p2p_clear_cache_subtitle", fallback: "Delete cached torrent chunks from disk."),
-                        value: currentCacheSizeText ?? "—",
-                        accentColor: accentColor
-                    ) {
-                        Task { await refreshTorrentCacheSize(clearing: true) }
-                    }
-                    .disabled(isRefreshingTorrentCache)
-                    .task { await refreshTorrentCacheSize() }
-                }
-            }
-            }
-
             if pane == .mediaServers {
             SMBSettingsSection(accentColor: accentColor)
             }
@@ -6945,23 +6782,6 @@ private struct IntegrationSettingsView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: ProfileSettings.settingsChangedNotification).receive(on: RunLoop.main)) { _ in
             refreshDebridCredentials()
-        }
-        .alert(
-            L10n.string("tvos_settings_p2p_consent_title", fallback: "P2P Torrent Streaming"),
-            isPresented: $showingP2PConsent
-        ) {
-            Button(L10n.string("tvos_settings_p2p_consent_enable", fallback: "Enable P2P")) {
-                p2pConsentAccepted = true
-                p2pEnabled = true
-            }
-            Button(L10n.string("tvos_settings_p2p_consent_cancel", fallback: "Cancel"), role: .cancel) {
-                p2pEnabled = false
-            }
-        } message: {
-            Text(L10n.string(
-                "tvos_settings_p2p_consent_message",
-                fallback: "P2P connects directly to other peers. Your public IP address may be visible to them, and your device may upload data. Enable this only for content you have the legal right to access."
-            ))
         }
         .onChange(of: mdbListApiKey) { _, _ in
             RemoteTrackingState.normalizeWatchProgressSource()
@@ -7044,21 +6864,6 @@ private struct IntegrationSettingsView: View {
             .defaultAppStorage(profileStore)
             .modifier(ClearPresentationBackgroundIfAvailable())
         }
-        .fullScreenCover(isPresented: $showingDebridSettings, onDismiss: refreshDebridCredentials) {
-            debridPresentations(
-                SettingsFeatureSettingsSheet(
-                    title: L10n.string("tvos_integrations_debrid", fallback: "Debrid"),
-                    subtitle: L10n.string(
-                        "tvos_integrations_debrid_subtitle",
-                        fallback: "Link providers used to resolve torrent streams"
-                    )
-                ) {
-                    integrationsPane(.debrid)
-                }
-            )
-            .defaultAppStorage(profileStore)
-            .modifier(ClearPresentationBackgroundIfAvailable())
-        }
         .fullScreenCover(isPresented: $showingMediaServerSettings) {
             SettingsFeatureSettingsSheet(
                 title: L10n.string("flownet_integrations_media_servers", fallback: "Media Servers"),
@@ -7086,25 +6891,6 @@ private struct IntegrationSettingsView: View {
         }
         .onChange(of: wetrakrViewModel.mode) { _, mode in
             if mode == .connected { showingWeTrakrLogin = false }
-        }
-        .onChange(of: debridConnection.state) { _, state in
-            if state == .connected {
-                refreshDebridCredentials()
-                debridAccountToConnect = nil
-            }
-        }
-        .onChange(of: debridProvider) { _, newKind in
-            guard let kind = DebridProviderKind(rawValue: newKind) else { return }
-            switch kind {
-            case .torbox:
-                if !torboxAccessToken.isEmpty { debridApiKey = torboxAccessToken }
-            case .realDebrid:
-                if !realDebridAccessToken.isEmpty { debridApiKey = realDebridAccessToken }
-            case .premiumize:
-                if !premiumizeAccessToken.isEmpty { debridApiKey = premiumizeAccessToken }
-            default:
-                break
-            }
         }
         .onChange(of: traktClientIDDraft) { _, newValue in
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -7152,7 +6938,7 @@ private struct IntegrationSettingsView: View {
         }
     }
 
-    // Fork (FlowNet TV): the sheets of the groups in the Tracking, Metadata Providers and Debrid
+    // Fork (FlowNet TV): the sheets of the groups in the Tracking and Metadata Providers
     // submenus, moved unchanged from `body` so they present from those submenus. See FORK.md.
     private func trackingPresentations<Content: View>(_ content: Content) -> some View {
         content
@@ -7247,24 +7033,6 @@ private struct IntegrationSettingsView: View {
         }
     }
 
-    private func debridPresentations<Content: View>(_ content: Content) -> some View {
-        content
-        .sheet(item: $debridAccountToConnect, onDismiss: refreshDebridCredentials) { provider in
-            if provider == .premiumize && !PremiumizeOAuthConfiguration.isDeviceOAuthConfigured {
-                PremiumizeApiKeySheet(
-                    isConnected: isConnected(.premiumize),
-                    accentColor: accentColor
-                )
-            } else {
-                DebridDeviceAuthorizationSheet(
-                    provider: provider,
-                    isConnected: isConnected(provider),
-                    viewModel: debridConnection
-                )
-            }
-        }
-    }
-
     /// Fork (FlowNet TV): the Usenet card's status, read once per refresh rather than in `body`.
     private func refreshUsenetSummary() {
         usenetServerCount = UsenetSettings.servers(store: profileStore).count
@@ -7277,50 +7045,8 @@ private struct IntegrationSettingsView: View {
         return L10n.format("flownet_integrations_metadata_status", fallback: "%d of 3 on", on)
     }
 
-    private var hasAnyDebridConnected: Bool {
-        !connectedProviders.isEmpty
-    }
-
-    private var p2pIsEnabled: Bool {
-        p2pEnabled && p2pConsentAccepted
-    }
-
-    @MainActor
-    private func refreshTorrentCacheSize(clearing: Bool = false) async {
-        guard (clearing || (p2pIsEnabled && currentCacheSizeText == nil)), !isRefreshingTorrentCache else { return }
-        isRefreshingTorrentCache = true
-        let sizeText = await Task.detached(priority: .utility) {
-            if clearing {
-                TorrentSettings.clearCache()
-            }
-            return TorrentSettings.cacheSizeFormatted()
-        }.value
-        currentCacheSizeText = sizeText
-        isRefreshingTorrentCache = false
-    }
-
-    private var p2pToggleBinding: Binding<Bool> {
-        Binding(
-            get: { p2pIsEnabled },
-            set: { enabled in
-                if enabled {
-                    if p2pConsentAccepted {
-                        p2pEnabled = true
-                    } else {
-                        p2pEnabled = false
-                        showingP2PConsent = true
-                    }
-                } else {
-                    p2pEnabled = false
-                }
-            }
-        )
-    }
-
-    private var connectedProviders: [DebridAccountProvider] {
-        DebridAccountProvider.allCases.filter { isConnected($0) }
-    }
-
+    /// The TMDB and MDBList keys behind the Metadata Providers status. Fork (FlowNet TV): the
+    /// Debrid credentials it also read are gone with that integration. See FORK.md.
     private func refreshDebridCredentials() {
         let store = ProfileSettings.current
         let profileScope = ProfileSettings.activeProfileScope
@@ -7328,16 +7054,6 @@ private struct IntegrationSettingsView: View {
         if tmdbApiKey != nextTmdbApiKey { tmdbApiKey = nextTmdbApiKey }
         let nextMdbListApiKey = ProviderCredentialStore.string(forKey: SettingsKey.mdbListApiKey, in: store, profileScope: profileScope) ?? ""
         if mdbListApiKey != nextMdbListApiKey { mdbListApiKey = nextMdbListApiKey }
-        let nextTorboxAccessToken = ProviderCredentialStore.string(forKey: SettingsKey.torboxAccessToken, in: store, profileScope: profileScope) ?? ""
-        if torboxAccessToken != nextTorboxAccessToken { torboxAccessToken = nextTorboxAccessToken }
-        let nextPremiumizeAccessToken = ProviderCredentialStore.string(forKey: SettingsKey.premiumizeAccessToken, in: store, profileScope: profileScope) ?? ""
-        if premiumizeAccessToken != nextPremiumizeAccessToken { premiumizeAccessToken = nextPremiumizeAccessToken }
-        let nextRealDebridAccessToken = ProviderCredentialStore.string(forKey: SettingsKey.realDebridAccessToken, in: store, profileScope: profileScope) ?? ""
-        if realDebridAccessToken != nextRealDebridAccessToken { realDebridAccessToken = nextRealDebridAccessToken }
-        let nextDebridApiKey = ProviderCredentialStore.string(forKey: SettingsKey.debridApiKey, in: store, profileScope: profileScope) ?? ""
-        if debridApiKey != nextDebridApiKey { debridApiKey = nextDebridApiKey }
-        let nextDebridProvider = store.string(forKey: SettingsKey.debridProvider) ?? "None"
-        if debridProvider != nextDebridProvider { debridProvider = nextDebridProvider }
     }
 
     private func receiveSyncedAddonSummary(_ syncedAddons: [SyncedAddon]) {
@@ -7371,19 +7087,6 @@ private struct IntegrationSettingsView: View {
 
     private var aiSubtitlesHasApiKey: Bool {
         !AISubtitleTranslationSettings.current().apiKey.isEmpty
-    }
-
-    private func isConnected(_ provider: DebridAccountProvider) -> Bool {
-        switch provider {
-        case .torbox:
-            if !torboxAccessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
-        case .premiumize:
-            if !premiumizeAccessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
-        case .realDebrid:
-            if !realDebridAccessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
-        }
-        return debridProvider == provider.debridKind.rawValue &&
-            !debridApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var traktCredentialsReady: Bool {
@@ -10570,280 +10273,6 @@ private struct AISubtitleOptionsSheet: View {
 
     private func normalizeOpenRouterModel() {
         openRouterModel = AISubtitleTranslationSettings.normalizedOpenRouterModel(openRouterModel)
-    }
-}
-
-/// Premiumize has no public open-source device OAuth — paste the account API key.
-private struct PremiumizeApiKeySheet: View {
-    let isConnected: Bool
-    let accentColor: Color
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var apiKey = ""
-    @State private var statusMessage: String?
-    @State private var isValidating = false
-    @State private var validationFailed = false
-
-    var body: some View {
-        VStack(spacing: 28) {
-            Text(isConnected ? L10n.string("tvos_settings_premiumize_connected", fallback: "Premiumize Connected") : L10n.string("tvos_settings_connect_premiumize", fallback: "Connect Premiumize"))
-                .font(.system(size: 42, weight: .regular))
-                .foregroundColor(.white)
-
-            if isConnected {
-                Text(L10n.string("tvos_settings_this_apple_tv_is_linked_with_your_premiu_0e52cefa", fallback: "This Apple TV is linked with your Premiumize API key."))
-                    .font(.system(size: 23, weight: .medium))
-                    .foregroundColor(.white.opacity(0.66))
-                    .multilineTextAlignment(.center)
-
-                HStack(spacing: 18) {
-                    dialogButton(title: L10n.string("debrid_disconnect", fallback: "Disconnect"), isPrimary: true) {
-                        DebridCredentials.remove(provider: .premiumize, store: ProfileSettings.current)
-                        dismiss()
-                    }
-                }
-            } else {
-                Text(L10n.string("tvos_settings_premiumize_does_not_offer_public_qr_devi_f6f201eb", fallback: "Premiumize does not offer public QR/device OAuth for open-source apps. Paste the API key from your account page."))
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundColor(.white.opacity(0.68))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text("premiumize.me/account")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(accentColor)
-
-                SettingsSearchStyleField(
-                    text: $apiKey,
-                    placeholder: L10n.string("tvos_settings_api_key", fallback: "API key"),
-                    autoFocus: true,
-                    showsMagnifier: false,
-                    height: 64,
-                    fontSize: 22,
-                    horizontalPadding: 24
-                )
-                .frame(maxWidth: 720)
-
-                if let statusMessage {
-                    Text(statusMessage)
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundColor(validationFailed
-                            ? Color(red: 1.0, green: 0.43, blue: 0.43)
-                            : .white.opacity(0.64))
-                        .multilineTextAlignment(.center)
-                }
-
-                HStack(spacing: 18) {
-                    dialogButton(
-                        title: isValidating ? L10n.string("tvos_settings_checking", fallback: "Checking…") : L10n.string("action_save", fallback: "Save"),
-                        isPrimary: true
-                    ) {
-                        Task { await save() }
-                    }
-                }
-            }
-        }
-        .frame(width: 960)
-        .padding(.horizontal, 88)
-        .padding(.vertical, 64)
-        .background(Color(red: 0.11, green: 0.11, blue: 0.11))
-    }
-
-    @MainActor
-    private func save() async {
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else {
-            validationFailed = true
-            statusMessage = "Paste your Premiumize API key first."
-            return
-        }
-
-        isValidating = true
-        validationFailed = false
-        statusMessage = "Checking key…"
-        defer { isValidating = false }
-
-        var request = URLRequest(url: URL(string: "https://www.premiumize.me/api/account/info")!)
-        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                validationFailed = true
-                statusMessage = "Could not reach Premiumize."
-                return
-            }
-            if http.statusCode == 401 || http.statusCode == 403 {
-                validationFailed = true
-                statusMessage = "Invalid API key."
-                return
-            }
-            guard (200...299).contains(http.statusCode) else {
-                validationFailed = true
-                statusMessage = "Premiumize returned HTTP \(http.statusCode)."
-                return
-            }
-            // Soft-check status field when present.
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let status = (json["status"] as? String)?.lowercased(),
-               status == "error" {
-                validationFailed = true
-                statusMessage = (json["message"] as? String) ?? "Premiumize rejected this key."
-                return
-            }
-
-            guard DebridCredentials.save(key, for: .premiumize, store: ProfileSettings.current) else {
-                validationFailed = true
-                statusMessage = "This Apple TV could not save the key securely."
-                return
-            }
-            validationFailed = false
-            statusMessage = "Premiumize connected."
-            dismiss()
-        } catch {
-            validationFailed = true
-            statusMessage = error.localizedDescription
-        }
-    }
-
-    @ViewBuilder
-    private func dialogButton(title: String, isPrimary: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundColor(isPrimary ? .black : .white)
-                .padding(.horizontal, 34)
-                .padding(.vertical, 16)
-                .background(
-                    isPrimary ? Color.white : Color.white.opacity(0.14),
-                    in: Capsule()
-                )
-        }
-        .buttonStyle(PosterCardButtonStyle())
-        .focusEffectDisabledIfAvailable()
-        .disabled(isValidating && isPrimary)
-    }
-}
-
-/// QR / device-code dialog for Real-Debrid, TorBox, and Premiumize when OAuth client id is set.
-private struct DebridDeviceAuthorizationSheet: View {
-    let provider: DebridAccountProvider
-    let isConnected: Bool
-    @ObservedObject var viewModel: DebridAccountConnectionViewModel
-
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        VStack(spacing: 28) {
-            Text(
-                isConnected
-                    ? L10n.format(
-                        "tvos_settings_provider_connected",
-                        fallback: "%@ Connected",
-                        provider.displayName
-                    )
-                    : L10n.format(
-                        "tvos_settings_connect_provider",
-                        fallback: "Connect %@",
-                        provider.displayName
-                    )
-            )
-                .font(.system(size: 42, weight: .regular))
-                .foregroundColor(.white)
-
-            if isConnected {
-                Text(
-                    L10n.format(
-                        "tvos_settings_linked_to_provider_account",
-                        fallback: "This Apple TV is linked to your %@ account.",
-                        provider.displayName
-                    )
-                )
-                    .font(.system(size: 23, weight: .medium))
-                    .foregroundColor(.white.opacity(0.66))
-                    .multilineTextAlignment(.center)
-
-                HStack(spacing: 18) {
-                    dialogButton(title: L10n.string("debrid_disconnect", fallback: "Disconnect"), isPrimary: true) {
-                        DebridCredentials.remove(provider: provider, store: ProfileSettings.current)
-                        dismiss()
-                    }
-                }
-            } else if viewModel.state == .starting {
-                ProgressView()
-                    .controlSize(.large)
-                    .tint(.white)
-                    .frame(height: 380)
-                statusText
-            } else if let authorization = viewModel.authorization {
-                Text(L10n.string("debrid_device_auth_instructions", fallback: "Scan the QR and enter this code to approve Nuvio."))
-                    .font(.system(size: 25, weight: .medium))
-                    .foregroundColor(.white.opacity(0.68))
-                    .multilineTextAlignment(.center)
-
-                if let image = QRCode.image(from: authorization.friendlyVerificationURL, scale: 10) {
-                    Image(uiImage: image)
-                        .interpolation(.none)
-                        .resizable()
-                        .frame(width: 300, height: 300)
-                        .padding(16)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                }
-
-                VStack(spacing: 12) {
-                    Text(authorization.userCode)
-                        .font(.system(size: 54, weight: .bold, design: .rounded))
-                        .tracking(4)
-                        .foregroundColor(.white)
-                    Text(authorization.friendlyVerificationURL)
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundColor(.white.opacity(0.54))
-                        .lineLimit(1)
-                }
-
-                statusText
-            } else {
-                Text(viewModel.statusMessage ?? L10n.string("tvos_settings_unable_to_start_account_linking", fallback: "Unable to start account linking."))
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundColor(Color(red: 1.0, green: 0.43, blue: 0.43))
-                    .multilineTextAlignment(.center)
-                HStack(spacing: 18) {
-                    dialogButton(title: L10n.string("action_retry", fallback: "Retry"), isPrimary: true) { viewModel.connect(provider) }
-                }
-            }
-        }
-        .frame(width: 960)
-        .padding(.horizontal, 88)
-        .padding(.vertical, 64)
-        .task(id: provider.id) {
-            if !isConnected { viewModel.connect(provider) }
-        }
-        .onDisappear { viewModel.cancel() }
-    }
-
-    private var statusText: some View {
-        HStack(spacing: 10) {
-            if viewModel.isPolling { ProgressView().tint(.white) }
-            Text(viewModel.statusMessage ?? L10n.string("trakt_waiting_approval", fallback: "Waiting for approval…"))
-                .font(.system(size: 20, weight: .medium))
-                .foregroundColor(.white.opacity(0.64))
-        }
-    }
-
-    @ViewBuilder
-    private func dialogButton(title: String, isPrimary: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundColor(isPrimary ? .black : .white)
-                .padding(.horizontal, 34)
-                .padding(.vertical, 16)
-                .background(
-                    isPrimary ? Color.white : Color.white.opacity(0.14),
-                    in: Capsule()
-                )
-        }
-        .buttonStyle(PosterCardButtonStyle())
-        .focusEffectDisabledIfAvailable()
     }
 }
 
@@ -16285,18 +15714,6 @@ private struct LicensesAttributionsSheet: View {
             license: "Stremio add-on protocol"
         ),
         LicenseEntry(
-            id: "premiumize",
-            title: L10n.string("tvos_settings_premiumize", fallback: "Premiumize"),
-            body: "Optional debrid resolution and Cloud Library when an account is linked.",
-            license: "Premiumize Terms"
-        ),
-        LicenseEntry(
-            id: "torbox",
-            title: L10n.string("tvos_settings_torbox", fallback: "TorBox"),
-            body: "Optional debrid resolution and Cloud Library when an account is linked.",
-            license: "TorBox Terms"
-        ),
-        LicenseEntry(
             id: "mdblist",
             title: L10n.string("tvos_settings_mdblist", fallback: "MDBList"),
             body: "Optional multi-source rating badges when an API key is configured.",
@@ -16328,36 +15745,63 @@ private struct LicensesAttributionsSheet: View {
         )
     ]
 
+    // Fork (FlowNet TV): versions and licenses of the components FlowNet TV ships, verified
+    // against its source; full texts and notices are in the app (THIRD_PARTY_NOTICES.txt and the
+    // license files beside it). See THIRD_PARTY_NOTICES.md.
     private let playbackEntries: [LicenseEntry] = [
         LicenseEntry(
             id: "aetherengine",
-            title: "AetherEngine 6.72.0",
-            body: "Primary playback engine. Complete corresponding source and Nuvio's pinned changes: github.com/superuser404notfound/AetherEngine/tree/6.72.0 and the Vendor/AetherEngine directory in the NuvioTV source distribution.",
+            title: "AetherEngine 7.66.0",
+            body: "Primary playback engine, Copyright (C) 2026 Vincent Herbst. Source: github.com/superuser404notfound/AetherEngine/tree/7.66.0; the patched copy FlowNet TV builds is Vendor/AetherEngine in its source (github.com/Chav1a/FlowNetTV).",
             license: "LGPL-3.0 + App Store exception"
         ),
         LicenseEntry(
             id: "aether-ffmpeg",
-            title: "FFmpegBuild 3.0.0 (AetherLib*)",
-            body: "Dynamically linked, namespaced FFmpeg 8.1 libraries used by AetherEngine. Relinkable frameworks, license texts, build recipe, and exact source are available at github.com/superuser404notfound/FFmpegBuild/tree/3.0.0 and Vendor/FFmpegBuild.",
+            title: "FFmpegBuild 3.15.0 (AetherLib*)",
+            body: "Dynamically linked, relinkable FFmpeg n8.1.3 libraries used by AetherEngine, built without GPL or nonfree components, with dav1d, zimg and libzvbi. Build script, patches and record: Vendor/FFmpegBuild in FlowNet TV's source; github.com/superuser404notfound/FFmpegBuild/tree/3.15.0.",
             license: "LGPL-2.1-or-later; dav1d BSD-2; zimg WTFPL"
         ),
         LicenseEntry(
             id: "swift-ass-renderer",
-            title: "SwiftAssRenderer 1.3.1",
-            body: "Renders authored ASS/SSA subtitles during AetherEngine playback. Source: github.com/mihai8804858/swift-ass-renderer.",
-            license: "MIT (renderer); libass ISC"
+            title: "SwiftAssRenderer",
+            body: "Renders authored ASS/SSA subtitles during AetherEngine playback, with libass, FreeType, HarfBuzz and FriBidi. Portions of this software are copyright (C) The FreeType Project (www.freetype.org). All rights reserved. Source: github.com/mihai8804858/swift-ass-renderer.",
+            license: "MIT; libass ISC; FreeType License; HarfBuzz MIT; FriBidi LGPL-2.1"
         ),
         LicenseEntry(
             id: "mpvkit",
             title: L10n.string("tvos_settings_mpvkit_libmpv", fallback: "MPVKit / libmpv"),
-            body: "One-way compatibility fallback for dual-URL media, audio controls, ASS Scale, and streams AetherEngine cannot open.",
-            license: "GPL-2.0-or-later (libmpv) / project licenses"
+            body: "One-way compatibility fallback for dual-URL media, audio controls, ASS Scale, and streams AetherEngine cannot open. MPVKit 0.41.0-n8.1.2, LGPL build (not MPVKit-GPL), with mpv 0.41.0 built without its GPL parts. Source: github.com/mpvkit/MPVKit.",
+            license: "LGPL-2.1-or-later (libmpv); LGPL-3.0 (MPVKit)"
         ),
         LicenseEntry(
             id: "ffmpeg",
             title: L10n.string("tvos_settings_ffmpeg_via_mpvkit", fallback: "FFmpeg (via MPVKit)"),
-            body: "Demuxing, decoding helpers, and related libraries bundled with the MPVKit build.",
-            license: "LGPL / GPL components per FFmpeg build"
+            body: "FFmpeg n8.1.2 (LGPL build) and the libraries of MPVKit's build: OpenSSL 3.3.5, GnuTLS, Nettle, GMP, libass, FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo, MoltenVK, shaderc, Little CMS, libdovi, dav1d, uavs3d, libbluray and uchardet. Build recipes: github.com/mpvkit.",
+            license: "LGPL-2.1-or-later / LGPL-3.0-or-later; Apache-2.0; MIT, BSD, ISC, zlib, FreeType"
+        ),
+        LicenseEntry(
+            id: "audio-decoders",
+            title: "LibDovi, LibTrueHD, SMBClient",
+            body: "Dolby Vision metadata (dovi_tool), Dolby TrueHD / Atmos decoding (truehdd) and SMB access used by AetherEngine. Sources: github.com/superuser404notfound/LibDovi, github.com/superuser404notfound/LibTrueHD, github.com/kishikawakatsumi/SMBClient.",
+            license: "MIT; Apache-2.0 (truehd, oamd)"
+        ),
+        LicenseEntry(
+            id: "swift-packages",
+            title: "Swift packages and ported code",
+            body: "supabase-swift Realtime with swift-http-types, swift-clocks, swift-concurrency-extras and xctest-dynamic-overlay; SwiftSoup; SwiftNZB (ported into the Usenet client, Copyright (c) 2026 Valentin Lehmann); crypto-js (Copyright (c) 2009-2013 Jeff Mott, Copyright (c) 2013-2016 Evan Vosberg).",
+            license: "MIT; Apache-2.0 (swift-http-types)"
+        ),
+        LicenseEntry(
+            id: "fonts-models",
+            title: "Inter typeface, face models",
+            body: "Inter by The Inter Project Authors; SFace and YuNet models from OpenCV Zoo.",
+            license: "SIL OFL 1.1; Apache-2.0"
+        ),
+        LicenseEntry(
+            id: "license-texts",
+            title: "License texts and source",
+            body: "Full license texts and every component's notices are included in this app (GPL-3.0.txt, LGPL-3.0.txt, LGPL-2.1.txt, Apache-2.0.txt, AetherEngine-LICENSE.txt, THIRD_PARTY_NOTICES.txt). The complete source of each release, its build scripts and NOTICE.md, THIRD_PARTY_NOTICES.md, LEGAL.md and PRIVACY.md: github.com/Chav1a/FlowNetTV.",
+            license: "GPL-3.0"
         ),
         LicenseEntry(
             id: "apple-media",
@@ -19534,9 +18978,6 @@ private struct PluginScraperSettingsRow: View {
         if scraper.uploadedCode == true {
             parts.append(L10n.string("tvos_settings_plugin_uploaded_code", fallback: "Uploaded code"))
         }
-        if scraper.throughAIO == true {
-            parts.insert("Through AIOStreams", at: 0)
-        }
         return parts.joined(separator: " · ")
     }
 
@@ -19591,17 +19032,8 @@ private struct PluginScraperSettingsSheet: View {
             )
         ) {
             VStack(alignment: .leading, spacing: 18) {
-                // The plugin as an add-on in AIOStreams (PluginAIOBridge).
-                SettingsToggleRow(
-                    title: "Through AIOStreams",
-                    subtitle: "In AIOStreams' list with your other add-ons (add the \"Nuvio plugins\" card on its configuration page), and only there while AIOStreams runs: its streams, subtitles, catalogs and details are not shown here as well. Results come when it has finished. Its ratings stay here.",
-                    isOn: Binding(
-                        get: { store.state.scrapers.first { $0.id == scraper.id }?.throughAIO == true },
-                        set: { store.setScraperThroughAIO(scraper.id, enabled: $0) }
-                    ),
-                    accentColor: accentColor
-                )
-
+                // Fork (FlowNet TV): no "Through AIOStreams" switch; the built-in AIOStreams it
+                // served is removed, and plugins always show their results here. See FORK.md.
                 if isLoading {
                     SettingsInfoRow(
                         title: L10n.string("tvos_settings_plugin_settings_loading", fallback: "Loading the provider's settings…"),
@@ -25924,344 +25356,5 @@ private struct UsenetServerEditSheet: View {
             isEnabled: isEnabled
         )
         UsenetSettings.upsert(saved, password: password)
-    }
-}
-
-/// AIOStreams' card in Integrations (under Plugins): the original AIOStreams
-/// in Node.js on this Apple TV (AIOStreamsHost). Its sheet starts it (once per
-/// app run) and shows the configuration page's address, the addon it added,
-/// the start times, memory and its log.
-private struct AIOStreamsHostSummaryCard: View {
-    let accentColor: Color
-
-    @ObservedObject private var aio = AIOStreamsHost.shared
-    @State private var showingSheet = false
-
-    var body: some View {
-        SettingsFeatureSummaryCard(
-            featureName: "AIOStreams",
-            status: status,
-            actionSubtitle: "The original AIOStreams in Node.js on this Apple TV: start it, open its configuration page, update it and see how it runs",
-            accentColor: accentColor
-        ) {
-            showingSheet = true
-        }
-        .sheet(isPresented: $showingSheet) {
-            AIOStreamsHostSheet(accentColor: accentColor)
-                .modifier(ClearPresentationBackgroundIfAvailable())
-        }
-    }
-
-    private var status: String {
-        let version = aio.packageVersion.isEmpty ? "" : " · AIOStreams \(aio.packageVersion)"
-        switch aio.phase {
-        case .running: return "Running" + version
-        case .starting: return "Starting…"
-        case .stopped: return "Not running"
-        case .notAnswering: return "Started, but not answering"
-        case .exited: return "Node.js stopped"
-        case .unavailable(let reason): return reason
-        }
-    }
-}
-
-private struct AIOStreamsHostSheet: View {
-    let accentColor: Color
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
-    @ObservedObject private var aio = AIOStreamsHost.shared
-    @State private var sourceDraft = ""
-
-    var body: some View {
-        SettingsFeatureSettingsSheet(
-            title: "AIOStreams",
-            subtitle: "Node.js \(aio.packageVersion.isEmpty ? "" : "· AIOStreams \(aio.packageVersion)")"
-        ) {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack(alignment: .center, spacing: 36) {
-                    qrCode
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(statusText)
-                            .font(.system(size: 26, weight: .bold))
-                            .foregroundColor(statusColor)
-                        if let page = aio.configurationPageURL, aio.phase == .running {
-                            Text(aio.manifestURL == nil
-                                ? "Configuration page — open it in a browser on your computer (it is not an add-on address):"
-                                : "Configuration page — scan or open in a browser to edit your configuration (it is not an add-on address):")
-                                .font(.system(size: 18, weight: .medium))
-                                .foregroundColor(.white.opacity(0.65))
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(page)
-                                .font(.system(size: 24, weight: .semibold, design: .monospaced))
-                                .foregroundColor(.white)
-                                .lineLimit(5)
-                                .minimumScaleFactor(0.5)
-                        }
-                        Text(details)
-                            .font(.system(size: 19, weight: .medium))
-                            .foregroundColor(.white.opacity(0.65))
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let profile = aio.startupProfile {
-                            Text(profile)
-                                .font(.system(size: 17, weight: .medium))
-                                .foregroundColor(.white.opacity(0.55))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-
-                if let notice = aio.notice {
-                    Text(notice)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(.yellow)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if aio.phase == .stopped {
-                    SettingsActionRow(
-                        title: "Start AIOStreams",
-                        subtitle: "The first start unpacks AIOStreams, which takes a while. It then runs until Nuvio is closed.",
-                        value: "Start",
-                        accentColor: accentColor
-                    ) {
-                        aio.start()
-                    }
-                    SettingsActionRow(
-                        title: "Test Node.js only",
-                        subtitle: "Runs only Node.js with a short test, without AIOStreams. Close and reopen Nuvio afterwards to start AIOStreams.",
-                        value: "Test",
-                        accentColor: accentColor
-                    ) {
-                        aio.testNodeOnly()
-                    }
-                }
-
-                SettingsToggleRow(
-                    title: "Start with Nuvio",
-                    subtitle: "Run AIOStreams whenever Nuvio runs",
-                    isOn: Binding(get: { aio.autoStart }, set: { aio.setAutoStart($0) }),
-                    accentColor: accentColor
-                )
-
-                Text("Version")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundColor(.white)
-
-                SettingsActionRow(
-                    title: "Check for updates",
-                    subtitle: versionLine,
-                    value: "Check",
-                    accentColor: accentColor
-                ) {
-                    Task { await aio.checkForUpdates() }
-                }
-
-                if aio.phase == .running {
-                    SettingsActionRow(
-                        title: "Update AIOStreams",
-                        subtitle: aio.updateStatus ?? "Installs the newest version from the source while this one keeps running; it starts with the next start of Nuvio",
-                        value: aio.updating ? "…" : "Update",
-                        accentColor: accentColor
-                    ) {
-                        Task { await aio.update() }
-                    }
-                }
-
-                if let previous = aio.previousVersion, !aio.usePreviousAtNextStart {
-                    SettingsActionRow(
-                        title: "Use the previous version",
-                        subtitle: "\(previous), from the next start of Nuvio",
-                        value: "Use",
-                        accentColor: accentColor
-                    ) {
-                        aio.usePreviousVersion()
-                    }
-                }
-
-                SettingsTextFieldRow(
-                    title: "Source",
-                    subtitle: "AIOStreams' official image, another image or the address of a package (aio.tar.gz) — from the next start",
-                    placeholder: AIOStreamsHost.defaultSource,
-                    text: $sourceDraft,
-                    fieldWidth: 560,
-                    onCommit: { aio.setSource(sourceDraft) }
-                )
-
-                if aio.source != AIOStreamsHost.defaultSource {
-                    SettingsActionRow(
-                        title: "Restore the default source",
-                        subtitle: AIOStreamsHost.defaultSource,
-                        value: "Restore",
-                        accentColor: accentColor
-                    ) {
-                        aio.resetSource()
-                        sourceDraft = aio.source
-                    }
-                }
-
-                SettingsToggleRow(
-                    title: "Detailed AIOStreams log",
-                    subtitle: "Every request in the log, not only warnings and errors (from the next start)",
-                    isOn: Binding(get: { aio.detailedLog }, set: { aio.setDetailedLog($0) }),
-                    accentColor: accentColor
-                )
-
-                SettingsToggleRow(
-                    title: "Use the AIOStreams Addon",
-                    subtitle: aio.manifestURL == nil
-                        ? "Save a configuration on the page and Nuvio adds the addon (on this Apple TV only)"
-                        : "Its streams and catalogs next to your add-ons, on this Apple TV only",
-                    isOn: Binding(get: { aio.addonEnabled }, set: { aio.setAddonEnabled($0) }),
-                    accentColor: accentColor
-                )
-
-                // Written only from here: an Apple TV that never chose leaves the
-                // account's copy alone (see AIOSettingsSync).
-                SettingsToggleRow(
-                    title: "Save to Nuvio Account",
-                    subtitle: "Keep these settings and your configuration with its password in this profile of your Nuvio account, so a reinstall or another Apple TV gets them back (each runs its own AIOStreams). Stored like debrid keys. Turning it off removes them from the account.",
-                    isOn: Binding(get: { aio.syncToAccount }, set: { aio.setSyncToAccount($0) }),
-                    accentColor: accentColor
-                )
-
-                SettingsActionRow(
-                    title: "Anime searches",
-                    subtitle: "With the AniList integration, an AniList title: \(aio.animeRequest.explanation)"
-                        + (aio.lastAnimeSearch.map { "\nLast: \($0)" } ?? ""),
-                    value: aio.animeRequest.label,
-                    accentColor: accentColor
-                ) {
-                    aio.cycleAnimeRequest()
-                }
-
-                SettingsActionRow(
-                    title: "Node.js memory limit",
-                    subtitle: "How far AIOStreams' memory may grow before Node.js frees it, from the next start. tvOS closes Nuvio when Nuvio and AIOStreams together pass its own limit. By Apple TV: half of what tvOS allows Nuvio more when AIOStreams starts (384–1024 MB)."
-                        + (aio.appliedNodeMemoryLimit.map { "\nNow: \($0) MB" } ?? ""),
-                    value: aio.nodeMemoryLimit == 0 ? "By Apple TV" : "\(aio.nodeMemoryLimit) MB",
-                    accentColor: accentColor
-                ) {
-                    aio.cycleNodeMemoryLimit()
-                }
-
-                if let previous = aio.previousRun, aio.phase == .stopped || previous.unexpected {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Last run" + (previous.date.map { " · " + $0.formatted(date: .abbreviated, time: .shortened) } ?? ""))
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundColor(.white)
-                        Text(previous.summary)
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundColor(previous.unexpected ? .red : .white.opacity(0.8))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .focusable()
-                        ForEach(Array(previous.lines.enumerated()), id: \.offset) { _, line in
-                            logLine(line)
-                        }
-                    }
-                }
-
-                if !aio.logLines.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Log")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundColor(.white)
-                        ForEach(Array(aio.logLines.suffix(80).enumerated()), id: \.offset) { _, line in
-                            logLine(line)
-                        }
-                    }
-                }
-
-                SettingsActionRow(
-                    title: "Done",
-                    subtitle: "AIOStreams keeps running",
-                    value: "Close",
-                    accentColor: accentColor
-                ) {
-                    dismiss()
-                }
-            }
-            .settingsEntryAnchor()
-        }
-        .onAppear {
-            aio.setLogVisible(true)
-            aio.setConfigurationSheetVisible(true)
-            sourceDraft = aio.source
-        }
-        .onDisappear {
-            aio.setLogVisible(false)
-            aio.setConfigurationSheetVisible(false)
-        }
-        .onChange(of: scenePhase) { _, phase in
-            aio.configurationSheetSceneChanged(isActive: phase == .active)
-        }
-    }
-
-    private func logLine(_ line: String) -> some View {
-        Text(line)
-            .font(.system(size: 15, weight: .regular, design: .monospaced))
-            .foregroundColor(line.contains("CRASH") || line.hasPrefix("✕") || line.contains("FAILED") ? .red
-                : line.hasPrefix("!") ? .yellow : .white.opacity(0.8))
-            .lineLimit(3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .focusable()
-    }
-
-    @ViewBuilder
-    private var qrCode: some View {
-        if aio.phase == .running, let page = aio.configurationPageURL, let image = SettingsQRCode.image(for: page) {
-            Image(decorative: image, scale: 1, orientation: .up)
-                .interpolation(.none)
-                .resizable()
-                .frame(width: 220, height: 220)
-                .padding(12)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        } else {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.white.opacity(0.08))
-                .frame(width: 244, height: 244)
-                .overlay(ProgressView().opacity(aio.phase == .starting || aio.phase == .running ? 1 : 0))
-        }
-    }
-
-    private var statusText: String {
-        switch aio.phase {
-        case .stopped: return "Not running"
-        case .starting: return aio.runKind == .nodeTest ? "Testing Node.js…" : (aio.installProgress ?? "Starting…")
-        case .running: return "Running"
-        case .notAnswering: return "Started, but not answering"
-        case .exited(let code) where aio.runKind == .nodeTest:
-            return "Node.js test finished (\(code)) — close and reopen Nuvio to start AIOStreams"
-        case .exited(let code): return "Node.js stopped (\(code)) — restart Nuvio to try again"
-        case .unavailable(let reason): return reason
-        }
-    }
-
-    private var statusColor: Color {
-        switch aio.phase {
-        case .running: return .green
-        case .exited(0) where aio.runKind == .nodeTest: return .green
-        case .starting, .stopped: return .white
-        default: return .red
-        }
-    }
-
-    private var versionLine: String {
-        var parts = ["Installed: \(aio.packageVersion.isEmpty ? "none yet" : aio.packageVersion)"]
-        if let pending = aio.pendingVersion { parts.append("\(pending) after a restart") }
-        if let latest = aio.latestVersion { parts.append("newest: \(latest)") }
-        if let status = aio.updateStatus, aio.phase != .running { parts.append(status) }
-        return parts.joined(separator: " · ")
-    }
-
-    private var details: String {
-        var parts: [String] = []
-        if let seconds = aio.startupSeconds { parts.append(String(format: "Ready in %.1f s", seconds)) }
-        if let node = aio.nodeMemoryMB { parts.append("Node.js \(node) MB") }
-        if let app = aio.appMemoryMB { parts.append("Nuvio in total \(app) MB") }
-        parts.append(aio.manifestURL == nil ? "No configuration saved yet" : "Addon added")
-        parts.append(aio.hasBackup ? "Configuration backed up" : "No backup yet")
-        if let warmUp = aio.lastWarmUp { parts.append("Warm-up: \(warmUp)") }
-        return parts.joined(separator: " · ")
     }
 }

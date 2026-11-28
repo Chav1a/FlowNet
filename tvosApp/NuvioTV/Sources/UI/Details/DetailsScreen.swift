@@ -466,7 +466,9 @@ struct DetailsScreen: View {
                     streamsRevision: viewModel.uiState.streamsRevision,
                     isLoading: viewModel.uiState.isLoadingStreams,
                     emptyReason: viewModel.uiState.streamsEmptyReason,
-                    includeDebrid: true,
+                    // Fork (FlowNet TV): torrent-only sources aren't listed; FlowNet TV can't play
+                    // them (no torrent engine, no Debrid resolving). See FORK.md.
+                    includeDebrid: false,
                     isResolvingDebrid: isResolvingDebrid,
                     initialAvailabilityMessage: streamPickerAvailabilityMessage,
                     onSelect: { stream, player in
@@ -12827,8 +12829,6 @@ private struct TvStreamPickerOverlay: View {
     @State private var didPresentInitialAvailabilityMessage = false
     @State private var episodeRatings: [NuvioExternalRating] = []
     @State private var ratingOrderRevision: UInt64 = 0
-    @State private var showingP2PConsent = false
-    @State private var pendingTorrentSelection: (stream: NuvioStream, player: ExternalPlayer?)? = nil
 
 
     private let filterAllKey = "filter::all"
@@ -13055,27 +13055,6 @@ private struct TvStreamPickerOverlay: View {
         } message: {
             Text(unavailableAlertMessage ?? "")
         }
-        .alert(
-            L10n.string("tvos_settings_p2p_consent_title", fallback: "P2P Torrent Streaming"),
-            isPresented: $showingP2PConsent
-        ) {
-            Button(L10n.string("tvos_settings_p2p_consent_enable", fallback: "Enable P2P")) {
-                TorrentSettings.setConsentAccepted(true)
-                TorrentSettings.setEnabled(true)
-                if let pending = pendingTorrentSelection {
-                    pendingTorrentSelection = nil
-                    onSelect(pending.stream, pending.player)
-                }
-            }
-            Button(L10n.string("tvos_settings_p2p_consent_cancel", fallback: "Cancel"), role: .cancel) {
-                pendingTorrentSelection = nil
-            }
-        } message: {
-            Text(L10n.string(
-                "tvos_settings_p2p_consent_message",
-                fallback: "P2P connects directly to other peers. Your public IP address may be visible to them, and your device may upload data. Enable this only for content you have the legal right to access."
-            ))
-        }
     }
 
     /// Rendering always uses the cached list. A progressive source revision may
@@ -13140,8 +13119,12 @@ private struct TvStreamPickerOverlay: View {
             let hasDebrid = DebridResolver(store: ProfileSettings.current).isEnabled
             let hasP2P = TorrentSettings.isEnabled()
             if stream.isTorrentStream && !hasDebrid && !hasP2P {
-                pendingTorrentSelection = (stream, player)
-                showingP2PConsent = true
+                // Fork (FlowNet TV): no torrent playback, so a torrent-only source can't play.
+                // Said with the picker's own unavailable alert. See FORK.md.
+                unavailableAlertMessage = L10n.string(
+                    "flownet_torrent_source_unsupported",
+                    fallback: "This source is a torrent without a direct link. FlowNet TV doesn't play torrents; choose another source."
+                )
                 return
             }
             onSelect(stream, player)

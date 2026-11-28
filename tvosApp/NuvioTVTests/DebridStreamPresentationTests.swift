@@ -94,112 +94,71 @@ final class DebridStreamPresentationTests: XCTestCase {
         XCTAssertEqual(results.first?.name, "Direct HTTP")
     }
 
-    func testFailedRealDebridCheckKeepsTorrentAndPreservesAddonCacheClaim() async throws {
-        configureRealDebrid()
+    // Fork (FlowNet TV): the Real-Debrid, TorBox and Premiumize integrations are removed (see
+    // FORK.md). Upstream's tests of their cache checks, resolving and Cloud Library are replaced by
+    // these, which prove that stored or synced credentials can't bring them back.
+
+    func testStoredCredentialsNeverTriggerCacheChecksOrRequests() async throws {
+        var requests = 0
         LocalDebridTestURLProtocol.handler = { request in
-            try Self.response(
-                for: request,
-                status: 403,
-                json: ["error": "disabled_endpoint", "error_code": 37]
+            requests += 1
+            return try Self.response(for: request, status: 200, json: [String: Any]())
+        }
+        for (kind, key) in [(DebridProviderKind.realDebrid, SettingsKey.realDebridAccessToken),
+                            (.torbox, SettingsKey.torboxAccessToken),
+                            (.premiumize, SettingsKey.premiumizeAccessToken)] {
+            testStore.set(true, forKey: SettingsKey.debridEnabled)
+            testStore.set(kind.rawValue, forKey: SettingsKey.debridProvider)
+            testStore.set("legacy-token", forKey: key)
+
+            let presentation = DebridStreamPresentation(
+                store: testStore,
+                localDebridService: LocalDebridService(session: Self.mockSession())
             )
-        }
-        let service = LocalDebridService(session: Self.mockSession())
-        let presentation = DebridStreamPresentation(store: testStore, localDebridService: service)
-        let stream = NuvioStream(
-            url: nil,
-            name: "Torrentio 1080p",
-            description: "1080p | 2 GB",
-            addonName: "Torrentio",
-            infoHash: Self.uniqueHash(),
-            isCached: true
-        )
-
-        let results = await presentation.present(streams: [stream])
-
-        XCTAssertEqual(results.count, 1)
-        XCTAssertEqual(results[0].name, "Torrentio 1080p")
-        XCTAssertTrue(results[0].isCached == true)
-        XCTAssertTrue(results[0].debridCacheStatusUnavailable == true)
-        XCTAssertTrue(results[0].isDebridResolvable)
-        XCTAssertFalse(results[0].isNotPlayable)
-    }
-
-    func testPartialRealDebridResultsKeepOmittedAndFailedHashesUnknown() async throws {
-        configureRealDebrid()
-        LocalDebridTestURLProtocol.handler = { request in
-            let requestedHashes = request.url?.path.split(separator: "/").filter { $0.count == 40 } ?? []
-            guard requestedHashes.count == 50 else {
-                return try Self.response(for: request, status: 503, json: [String: Any]())
-            }
-            let body: [String: Any] = [
-                String(requestedHashes[0]): ["rd": [["1": ["filename": "cached.mkv", "filesize": 1_000]]]],
-                String(requestedHashes[1]): ["rd": []]
-            ]
-            return try Self.response(for: request, status: 200, json: body)
-        }
-        let service = LocalDebridService(session: Self.mockSession())
-        let presentation = DebridStreamPresentation(store: testStore, localDebridService: service)
-        let streams = (0..<51).map { index in
-            NuvioStream(
+            XCTAssertFalse(presentation.isDebridEnabled, "\(kind.rawValue) must stay disconnected")
+            let stream = NuvioStream(
                 url: nil,
                 name: "Torrentio 1080p",
                 description: nil,
                 addonName: "Torrentio",
-                infoHash: Self.uniqueHash(seed: index),
-                isCached: false
+                infoHash: Self.uniqueHash()
             )
+            let results = await presentation.present(streams: [stream])
+            XCTAssertEqual(results.map(\.name), ["Torrentio 1080p"])
+            XCTAssertFalse(results[0].isCached == true)
         }
-
-        let results = await presentation.present(streams: streams)
-        let resultByHash = Dictionary(uniqueKeysWithValues: results.compactMap { stream in
-            stream.effectiveInfoHash.map { ($0, stream) }
-        })
-        let firstBatchHashes = LocalDebridTestURLProtocol.firstBatchHashes
-        XCTAssertEqual(firstBatchHashes.count, 50)
-        let cachedHash = firstBatchHashes[0]
-        let uncachedHash = firstBatchHashes[1]
-        let omittedHash = firstBatchHashes[2]
-        let failedBatchHash = streams.first { !firstBatchHashes.contains($0.effectiveInfoHash ?? "") }?.effectiveInfoHash
-
-        XCTAssertEqual(resultByHash[cachedHash]?.name, "1080p RD Instant")
-        XCTAssertNil(resultByHash[uncachedHash])
-        XCTAssertEqual(resultByHash[omittedHash]?.name, "Torrentio 1080p")
-        XCTAssertTrue(resultByHash[omittedHash]?.debridCacheStatusUnavailable == true)
-        XCTAssertEqual(resultByHash[failedBatchHash ?? ""]?.name, "Torrentio 1080p")
-        XCTAssertTrue(resultByHash[failedBatchHash ?? ""]?.debridCacheStatusUnavailable == true)
-        XCTAssertTrue(resultByHash[omittedHash]?.isCached == false)
+        XCTAssertEqual(requests, 0)
     }
 
-    func testDebridResolverRespectsDebridEnabledSetting() {
-        testStore.set(false, forKey: SettingsKey.debridEnabled)
-        testStore.set(DebridProviderKind.torbox.rawValue, forKey: SettingsKey.debridProvider)
-        testStore.set("test-token", forKey: SettingsKey.torboxAccessToken)
-
-        let resolver = DebridResolver(store: testStore)
-        XCTAssertFalse(resolver.isEnabled)
-
-        testStore.set(true, forKey: SettingsKey.debridEnabled)
-        let resolverEnabled = DebridResolver(store: testStore)
-        XCTAssertTrue(resolverEnabled.isEnabled)
+    func testDebridResolverIsNeverEnabledAndResolvesNothing() async {
+        for (kind, key) in [(DebridProviderKind.realDebrid, SettingsKey.realDebridAccessToken),
+                            (.torbox, SettingsKey.torboxAccessToken),
+                            (.premiumize, SettingsKey.premiumizeAccessToken)] {
+            XCTAssertFalse(kind.hasResolver)
+            testStore.set(true, forKey: SettingsKey.debridEnabled)
+            testStore.set(kind.rawValue, forKey: SettingsKey.debridProvider)
+            testStore.set("legacy-token", forKey: key)
+            let resolver = DebridResolver(store: testStore)
+            XCTAssertFalse(resolver.isEnabled)
+            let stream = NuvioStream(url: nil, name: "T", description: nil, addonName: "A", infoHash: Self.uniqueHash())
+            let result = await resolver.resolvedURL(for: stream, season: nil, episode: nil)
+            XCTAssertNil(result)
+        }
     }
 
-    func testCloudLibraryServiceRespectsCloudLibraryEnabledSetting() {
-        testStore.set(false, forKey: SettingsKey.cloudLibraryEnabled)
+    func testCloudLibraryIsNeverAvailable() async {
+        testStore.set(true, forKey: SettingsKey.cloudLibraryEnabled)
         testStore.set(DebridProviderKind.torbox.rawValue, forKey: SettingsKey.debridProvider)
-        testStore.set("test-token", forKey: SettingsKey.torboxAccessToken)
+        testStore.set("legacy-token", forKey: SettingsKey.torboxAccessToken)
+        testStore.set("legacy-token", forKey: SettingsKey.premiumizeAccessToken)
 
         let service = CloudLibraryService(store: testStore)
         XCTAssertFalse(service.isAvailable)
-
-        testStore.set(true, forKey: SettingsKey.cloudLibraryEnabled)
-        let serviceEnabled = CloudLibraryService(store: testStore)
-        XCTAssertTrue(serviceEnabled.isAvailable)
-    }
-
-    private func configureRealDebrid() {
-        testStore.set(true, forKey: SettingsKey.debridEnabled)
-        testStore.set(DebridProviderKind.realDebrid.rawValue, forKey: SettingsKey.debridProvider)
-        testStore.set("test-token", forKey: SettingsKey.realDebridAccessToken)
+        XCTAssertTrue(service.connectedProviders.isEmpty)
+        do {
+            _ = try await service.loadItems()
+            XCTFail("The removed Cloud Library must not load")
+        } catch {}
     }
 
     private static func mockSession() -> URLSession {
