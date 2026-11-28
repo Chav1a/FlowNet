@@ -274,6 +274,10 @@ its retry outcome appears in the run's summary. These cases always block, with n
 
 Only add a test to the retry list after seeing it pass and fail on the same commit.
 
+## MPVKit divergence
+
+FlowNet TV selects the regular product from official MPVKit 1.0.0 (288527df). Upstream currently pins 0.41.0-n8.1.2, whose tvOS FFmpeg reports a nonredistributable configuration. Preserve the official manifest, binary checksums and matching build recipes across upstream merges. See [RELINKING.md](RELINKING.md). Changes to the approved manifest require a fresh binary and source review.
+
 ## License compliance and corresponding source
 
 - **Release evidence.** Record the exact app commit, build settings, resolved package revisions and the binaries actually linked or embedded in the unsigned IPA. The MPVKit manifest pins binary downloads. Those checksums identify archives but do not identify all source revisions, patches, build inputs or notices inside them.

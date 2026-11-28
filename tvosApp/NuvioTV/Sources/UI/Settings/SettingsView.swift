@@ -15770,13 +15770,13 @@ private struct LicensesAttributionsSheet: View {
         LicenseEntry(
             id: "mpvkit",
             title: L10n.string("tvos_settings_mpvkit_libmpv", fallback: "MPVKit / libmpv"),
-            body: "One-way compatibility fallback for dual-URL media, audio controls, ASS Scale, and streams AetherEngine cannot open. MPVKit 0.41.0-n8.1.2, LGPL build (not MPVKit-GPL), with mpv 0.41.0 built without its GPL parts. Source: github.com/mpvkit/MPVKit.",
+            body: "One-way compatibility fallback for dual-URL media, audio controls, ASS Scale, and streams AetherEngine cannot open. MPVKit 1.0.0, LGPL build (not MPVKit-GPL), with mpv 0.41.0 built without its GPL parts. Source: github.com/mpvkit/MPVKit.",
             license: "LGPL-2.1-or-later (libmpv); LGPL-3.0 (MPVKit)"
         ),
         LicenseEntry(
             id: "ffmpeg",
             title: L10n.string("tvos_settings_ffmpeg_via_mpvkit", fallback: "FFmpeg (via MPVKit)"),
-            body: "FFmpeg n8.1.2 (LGPL build) and the libraries of MPVKit's build: OpenSSL 3.3.5, GnuTLS, Nettle, GMP, libass, FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo, MoltenVK, shaderc, Little CMS, libdovi, dav1d, uavs3d, libbluray and uchardet. Build recipes: github.com/mpvkit.",
+            body: "FFmpeg n8.1.2 (LGPL-3.0-or-later) and the libraries of MPVKit's build: OpenSSL 3.3.5, GnuTLS, Nettle, GMP, libass, FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo, MoltenVK, shaderc, Little CMS, libdovi, dav1d, uavs3d, libbluray and uchardet. Build recipes: github.com/mpvkit.",
             license: "LGPL-2.1-or-later / LGPL-3.0-or-later; Apache-2.0; MIT, BSD, ISC, zlib, FreeType"
         ),
         LicenseEntry(
@@ -15800,7 +15800,7 @@ private struct LicensesAttributionsSheet: View {
         LicenseEntry(
             id: "license-texts",
             title: "License texts and source",
-            body: "Full license texts and every component's notices are included in this app (GPL-3.0.txt, LGPL-3.0.txt, LGPL-2.1.txt, Apache-2.0.txt, AetherEngine-LICENSE.txt, THIRD_PARTY_NOTICES.txt). The complete source of each release, its build scripts and NOTICE.md, THIRD_PARTY_NOTICES.md, LEGAL.md and PRIVACY.md: github.com/Chav1a/FlowNetTV.",
+            body: "Full license texts and every component's notices are included in this app (GPL-3.0.txt, LGPL-3.0.txt, LGPL-2.1.txt, Apache-2.0.txt, AetherEngine-LICENSE.txt, THIRD_PARTY_NOTICES.txt). Source records, RELINKING.md, build scripts and NOTICE.md, THIRD_PARTY_NOTICES.md, LEGAL.md and PRIVACY.md: github.com/Chav1a/FlowNetTV.",
             license: "GPL-3.0"
         ),
         LicenseEntry(

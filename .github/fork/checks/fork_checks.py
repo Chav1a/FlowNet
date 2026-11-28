@@ -7,6 +7,7 @@ repository root:
 
     UPSTREAM_REF=<ref> python3 -m unittest discover -s .github/fork/checks -p 'fork_checks.py' -v
 """
+import hashlib
 import json
 import os
 import plistlib
@@ -235,6 +236,11 @@ class Workflows(unittest.TestCase):
     def test_readme_merge_protection_stays_narrow(self):
         rules = [line for line in read(".gitattributes").splitlines() if line and not line.startswith("#")]
         self.assertEqual(rules, ["/README.md merge=fork-readme"])
+
+    def test_approved_mpvkit_manifest(self):
+        manifest = read("MPVKit/Package.swift").encode()
+        self.assertEqual(hashlib.sha256(manifest).hexdigest(),
+                         "36f629e68ec8ed0d8c7963e726b40edb6beffc261b196cfba86789cf399f130c")
 
     def test_project_swift_differs_from_upstream_only_by_the_documented_changes(self):
         xcconfig = read(".github/fork/Fork.xcconfig")

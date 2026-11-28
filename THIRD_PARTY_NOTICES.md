@@ -34,14 +34,14 @@ and build recipes are linked below.
 
 FlowNet TV links MPVKit's **LGPL** product (`MPVKit`), not `MPVKit-GPL`. These are prebuilt
 binaries that the build downloads from the MPVKit project's releases, pinned by URL and SHA-256 in
-[MPVKit/Package.swift](MPVKit/Package.swift). Their sources and build recipes are in the linked
+[MPVKit/Package.swift](MPVKit/Package.swift). The [relinking instructions](RELINKING.md) identify the tagged inputs. Their sources and build recipes are in the linked
 repositories; FlowNet TV does not modify them.
 
 | Component | Version | Source / build recipe | License |
 |---|---|---|---|
-| MPVKit | 0.41.0-n8.1.2 | [mpvkit/MPVKit](https://github.com/mpvkit/MPVKit) | LGPL-3.0 |
+| MPVKit | 1.0.0 | [mpvkit/MPVKit](https://github.com/mpvkit/MPVKit) | LGPL-3.0 |
 | libmpv (built without mpv's GPL parts) | mpv 0.41.0 | [mpv-player/mpv](https://github.com/mpv-player/mpv) | LGPL-2.1-or-later |
-| FFmpeg (LGPL build) | n8.1.2 | [mpvkit/MPVKit](https://github.com/mpvkit/MPVKit) | LGPL-2.1-or-later |
+| FFmpeg (LGPL build) | n8.1.2 | [FFmpeg source](https://github.com/FFmpeg/FFmpeg/tree/38b88335f99e76ed89ff3c93f877fdefce736c13) | LGPL-3.0-or-later |
 | OpenSSL | 3.3.5 | [mpvkit/openssl-build](https://github.com/mpvkit/openssl-build) | Apache-2.0 |
 | GnuTLS; Nettle, GMP | 3.8.11 build | [mpvkit/gnutls-build](https://github.com/mpvkit/gnutls-build) | LGPL-2.1-or-later; LGPL-3.0-or-later (used under the LGPL) |
 | libass, FreeType, FriBidi, HarfBuzz, libunibreak | libass 0.17.5 build | [mpvkit/libass-build](https://github.com/mpvkit/libass-build) | ISC; FreeType License; LGPL-2.1-or-later; MIT; zlib |
@@ -50,8 +50,8 @@ repositories; FlowNet TV does not modify them.
 | shaderc (glslang, SPIRV-Tools) | 2025.5.0 | [mpvkit/libshaderc-build](https://github.com/mpvkit/libshaderc-build) | Apache-2.0; glslang BSD-3-Clause, MIT and others |
 | Little CMS 2 | 2.17.0 | [mpvkit/lcms2-build](https://github.com/mpvkit/lcms2-build) | MIT |
 | libdovi | 3.3.2 | [mpvkit/libdovi-build](https://github.com/mpvkit/libdovi-build) | MIT |
-| dav1d | 1.5.2 | [mpvkit/libdav1d-build](https://github.com/mpvkit/libdav1d-build) | BSD-2-Clause |
-| uavs3d | 1.2.1 | [mpvkit/libuavs3d-build](https://github.com/mpvkit/libuavs3d-build), [uavs3/uavs3d](https://github.com/uavs3/uavs3d) | BSD-3-Clause-style |
+| dav1d | 1.5.3 | [mpvkit/libdav1d-build](https://github.com/mpvkit/libdav1d-build) | BSD-2-Clause |
+| uavs3d | 1.2.1-fix (build tag) | [mpvkit/libuavs3d-build](https://github.com/mpvkit/libuavs3d-build), [uavs3/uavs3d](https://github.com/uavs3/uavs3d) | BSD-3-Clause-style |
 | libbluray | 1.4.0 | [mpvkit/libbluray-build](https://github.com/mpvkit/libbluray-build) | LGPL-2.1-or-later |
 | uchardet | 0.0.8 | [mpvkit/libuchardet-build](https://github.com/mpvkit/libuchardet-build) | MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later (used under the LGPL) |
 

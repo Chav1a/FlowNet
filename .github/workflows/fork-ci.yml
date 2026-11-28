@@ -227,7 +227,20 @@ jobs:
           { echo "version=$version"; echo "build=$build"; echo "size=$size"; echo "sha256=$sha"; echo "ipa=$(basename "$ipa")"; } >> "$GITHUB_OUTPUT"
           echo "### IPA" >> "$GITHUB_STEP_SUMMARY"
           echo "$(basename "$ipa"): FlowNet TV $version ($build), $bundle, arm64, $size bytes, SHA-256 $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify recipient-side static relinking
+        env:
+          XCODE_XCCONFIG_FILE: ${{ runner.temp }}/fork.xcconfig
+          NUVIO_IPA_OUTPUT_DIR: ${{ runner.temp }}/relinked
+        run: |
+          set -euo pipefail
+          python3 .github/fork/prepare_relink_test.py
+          bash scripts/build-ipa.sh
+          unzip -q "$NUVIO_IPA_OUTPUT_DIR"/*.ipa -d "$RUNNER_TEMP/relink-inspect"
+          app=$(find "$RUNNER_TEMP/relink-inspect/Payload" -maxdepth 1 -name '*.app')
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
+          LC_ALL=C grep -aF 'mpv RELINK-TEST!!' "$app/$executable" >/dev/null
       - uses: actions/upload-artifact@v4
+        if: inputs.version != ''
         with:
           name: unsigned-ipa
           path: |
