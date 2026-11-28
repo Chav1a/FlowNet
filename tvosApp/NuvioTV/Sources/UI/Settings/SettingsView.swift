@@ -15732,7 +15732,8 @@ private struct AboutSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            SettingsGroup(title: L10n.string("tvos_settings_nuviotv", fallback: "NuvioTV"), subtitle: L10n.string("tvos_settings_build_and_runtime_information", fallback: "Build and runtime information")) {
+            // Fork (FlowNet TV): the app's own name. See FORK.md.
+            SettingsGroup(title: L10n.string("flownet_app_name", fallback: "FlowNet TV"), subtitle: L10n.string("tvos_settings_build_and_runtime_information", fallback: "Build and runtime information")) {
                 SettingsInfoRow(title: L10n.string("tvos_settings_app_version", fallback: "App Version"), value: appVersion)
                 SettingsInfoRow(
                     title: L10n.string("release_update_latest_version", fallback: "Latest Version"),
@@ -15756,7 +15757,7 @@ private struct AboutSettingsView: View {
                 }
                 SettingsToggleRow(
                     title: L10n.string("release_update_check_toggle", fallback: "Check for Updates"),
-                    subtitle: L10n.string("release_update_check_toggle_subtitle", fallback: "Check GitHub for a newer NuvioTV release"),
+                    subtitle: L10n.string("flownet_release_update_check_toggle_subtitle", fallback: "Check GitHub for a newer FlowNet TV release"), // Fork (FlowNet TV)
                     isOn: Binding(
                         get: { releaseUpdateService.isEnabled },
                         set: {
@@ -16026,6 +16027,13 @@ private struct LicensesAttributionsSheet: View {
     }
 
     private let appEntries: [LicenseEntry] = [
+        // Fork (FlowNet TV): this fork's own entry; upstream's follows unchanged. See FORK.md.
+        LicenseEntry(
+            id: "flownet",
+            title: "FlowNet TV",
+            body: "An independent, unofficial fork of NuvioTVOS (github.com/bobsupra/NuvioTVOS) with built-in Newznab indexer support. Not affiliated with Nuvio. Source code: github.com/Chav1a/FlowNetTV",
+            license: "GPL-3.0"
+        ),
         LicenseEntry(
             id: "nuvio",
             title: L10n.string("tvos_settings_nuviotv", fallback: "NuvioTV"),
