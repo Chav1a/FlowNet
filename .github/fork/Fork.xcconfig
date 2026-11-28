@@ -1,0 +1,7 @@
+// Fork-only build settings (Chav1a/NuvioTVOS), applied by Fork CI through XCODE_XCCONFIG_FILE so
+// upstream's Project.swift and scripts/build-ipa.sh stay untouched. See FORK.md.
+
+// upstream memory.md, "Beta release workflow" step 6: Xcode 27 has crashed in Release optimization without it.
+SWIFT_ENABLE_BATCH_MODE = NO
+
+// Fork CI appends CURRENT_PROJECT_VERSION = <upstream build>.<fork release> for releases.

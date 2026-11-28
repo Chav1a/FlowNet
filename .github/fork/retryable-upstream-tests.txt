@@ -1,0 +1,9 @@
+# Upstream bobsupra/NuvioTVOS tests verified as timing-sensitive on GitHub's xcode-27 image.
+# Each passed and failed on the same commit (a8aa9f65) in different runs; neither is fork code.
+# The gate retries a test listed here once, on its own, when it is the only kind of unexpected
+# failure. A second failure blocks the release. Never list a fork test or a Usenet suite here.
+#
+# Auto-install countdown polled with Task.yield() against a shared URLProtocol stub.
+AtvloadlyServiceTests.testCountdownInstallsOncePerVersion()
+# Throughput check of the playback stream cache under a cold sustained read.
+PlaybackStreamCacheTests.testSustainedColdReadUsesSharedBatches()

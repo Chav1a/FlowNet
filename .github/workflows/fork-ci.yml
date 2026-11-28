@@ -1,0 +1,201 @@
+# Fork-only workflow (Chav1a/NuvioTVOS). Not part of upstream bobsupra/NuvioTVOS.
+# Builds the unsigned tvOS IPA with upstream's own scripts/build-ipa.sh and runs
+# upstream's scripts/test-tvos.sh on GitHub's hosted `xcode-27` image (free for
+# public repositories), then applies the fork's test gate (.github/fork/test_gate.py).
+# See FORK.md.
+name: Fork CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feature/**"]
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build
+        required: false
+        type: string
+        default: ""
+      fork_build:
+        description: Fork release number; the build becomes <upstream build>.<fork_build>
+        required: false
+        type: string
+        default: ""
+    outputs:
+      version:
+        description: CFBundleShortVersionString of the built app
+        value: ${{ jobs.build.outputs.version }}
+      build:
+        description: CFBundleVersion of the built app
+        value: ${{ jobs.build.outputs.build }}
+      size:
+        description: IPA size in bytes
+        value: ${{ jobs.build.outputs.size }}
+      sha256:
+        description: IPA SHA-256
+        value: ${{ jobs.build.outputs.sha256 }}
+
+permissions:
+  contents: read
+
+jobs:
+  gate-logic:
+    name: Release gate logic tests
+    if: github.repository == 'Chav1a/NuvioTVOS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Test the gate (retry passes, retry fails, unlisted and required-suite failures)
+        run: python3 -m unittest discover -s .github/fork -p 'test_gate_test.py' -v
+
+  build:
+    name: Build unsigned IPA
+    if: github.repository == 'Chav1a/NuvioTVOS'
+    runs-on: xcode-27
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+      size: ${{ steps.version.outputs.size }}
+      sha256: ${{ steps.version.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          submodules: recursive
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk appletvos --show-sdk-version
+
+      - name: Install pinned Tuist (mise.toml)
+        uses: jdx/mise-action@v2
+
+      - name: Fork build settings (.github/fork/Fork.xcconfig, upstream files untouched)
+        env:
+          FORK_BUILD: ${{ inputs.fork_build }}
+        run: |
+          set -euo pipefail
+          cp .github/fork/Fork.xcconfig "$RUNNER_TEMP/fork.xcconfig"
+          upstream=$(sed -nE 's/^let projectVersion = "([0-9]+)".*/\1/p' tvosApp/Project.swift)
+          [ -n "$upstream" ] || { echo "::error::No projectVersion in tvosApp/Project.swift"; exit 1; }
+          build="$upstream"
+          if [ -n "$FORK_BUILD" ]; then
+            # Above upstream's build, below its next one: 85.3 is fork release 3 of upstream build 85.
+            build="$upstream.$FORK_BUILD"
+            echo "CURRENT_PROJECT_VERSION = $build" >> "$RUNNER_TEMP/fork.xcconfig"
+          fi
+          echo "FORK_EXPECTED_BUILD=$build" >> "$GITHUB_ENV"
+          cat "$RUNNER_TEMP/fork.xcconfig"
+
+      - name: Build unsigned IPA (upstream scripts/build-ipa.sh)
+        env:
+          NUVIO_IPA_OUTPUT_DIR: ${{ runner.temp }}/ipa
+          XCODE_XCCONFIG_FILE: ${{ runner.temp }}/fork.xcconfig
+        run: bash scripts/build-ipa.sh
+
+      - name: Verify the IPA (upstream memory.md, "Package and verify the IPA")
+        id: version
+        run: |
+          set -euo pipefail
+          ipa=$(ls "$RUNNER_TEMP"/ipa/NuvioTV-*-unsigned-release.ipa | head -1)
+          version=$(basename "$ipa" | sed -E 's/^NuvioTV-(.*)-unsigned-release\.ipa$/\1/')
+          unzip -tq "$ipa"
+          if unzip -Z1 "$ipa" | grep -E '(^|/)\._|__MACOSX/'; then
+            echo "::error::The IPA holds macOS metadata files (._*), which make installd refuse it"; exit 1
+          fi
+          check="$RUNNER_TEMP/check"; rm -rf "$check"; mkdir -p "$check"; unzip -q "$ipa" -d "$check"
+          app="$check/Payload/NuvioTV.app"; plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist"; }
+          bundle=$(plist "$app" CFBundleIdentifier)
+          # Same identifier as upstream's releases, so updates install over the signed app and keep its data.
+          test "$bundle" = "com.pyksel.nuviotvos" || { echo "::error::Unexpected bundle identifier $bundle"; exit 1; }
+          build=$(plist "$app" CFBundleVersion)
+          test "$build" = "$FORK_EXPECTED_BUILD" || { echo "::error::Build $build, expected $FORK_EXPECTED_BUILD"; exit 1; }
+          for extension in "$app"/PlugIns/*.appex; do
+            [ -d "$extension" ] || continue
+            test "$(plist "$extension" CFBundleShortVersionString) ($(plist "$extension" CFBundleVersion))" = "$version ($build)" ||
+              { echo "::error::$(basename "$extension") version differs from the app"; exit 1; }
+          done
+          archs=$(lipo -archs "$app/$(plist "$app" CFBundleExecutable)")
+          test "$archs" = "arm64" || { echo "::error::Executable architectures: $archs"; exit 1; }
+          # Unsigned for distribution: at most upstream's ad-hoc App Group stamp, never a team identity.
+          signature=$(codesign -dv "$app" 2>&1 || true)
+          if echo "$signature" | grep -q 'TeamIdentifier=' && ! echo "$signature" | grep -q 'TeamIdentifier=not set'; then
+            echo "::error::The app is signed with a team identity"; exit 1
+          fi
+          size=$(stat -f%z "$ipa"); sha=$(shasum -a 256 "$ipa" | cut -d' ' -f1)
+          { echo "version=$version"; echo "build=$build"; echo "size=$size"; echo "sha256=$sha"; } >> "$GITHUB_OUTPUT"
+          echo "### IPA" >> "$GITHUB_STEP_SUMMARY"
+          echo "$(basename "$ipa"): $version ($build), $bundle, arm64, $size bytes, SHA-256 $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-ipa
+          path: ${{ runner.temp }}/ipa/NuvioTV-*-unsigned-release.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+  test:
+    name: tvOS unit tests
+    if: github.repository == 'Chav1a/NuvioTVOS'
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          submodules: recursive
+
+      - name: Install pinned Tuist (mise.toml)
+        uses: jdx/mise-action@v2
+
+      - name: Generate Xcode project
+        run: tuist generate --path tvosApp --no-open
+
+      - name: Run tvOS unit tests (upstream scripts/test-tvos.sh)
+        env:
+          NUVIO_TEST_ARTIFACTS: ${{ runner.temp }}/nuvio-tests
+          NUVIO_DERIVED_DATA: ${{ runner.temp }}/NuvioTVDerivedData
+        run: |
+          set +e
+          bash scripts/test-tvos.sh
+          echo "$?" > "$RUNNER_TEMP/test-status"
+          exit 0
+
+      - name: Test gate (no failures beyond known upstream ones; fork suites pass)
+        env:
+          NUVIO_DERIVED_DATA: ${{ runner.temp }}/NuvioTVDerivedData
+        run: |
+          set +e
+          python3 .github/fork/test_gate.py first "$RUNNER_TEMP/nuvio-tests/xcodebuild.log" \
+            "$RUNNER_TEMP/nuvio-tests/Tests.xcresult" .github/fork/known-upstream-test-failures.txt \
+            "$(cat "$RUNNER_TEMP/test-status")" .github/fork/retryable-upstream-tests.txt "$RUNNER_TEMP/retry-list"
+          gate=$?
+          set -e
+          [ "$gate" = "3" ] || exit "$gate"
+          # One retry of only the verified timing-sensitive upstream tests that failed, nothing else.
+          args=()
+          while read -r name; do
+            [ -n "$name" ] || continue
+            args+=("-only-testing:NuvioTVTests/${name%%.*}/$(echo "${name#*.}" | sed 's/()$//')")
+          done < "$RUNNER_TEMP/retry-list"
+          set +e
+          NUVIO_TEST_ARTIFACTS="$RUNNER_TEMP/nuvio-retry" bash scripts/test-tvos.sh "${args[@]}"
+          status=$?
+          set -e
+          python3 .github/fork/test_gate.py retry "$RUNNER_TEMP/nuvio-retry/xcodebuild.log" \
+            "$RUNNER_TEMP/nuvio-retry/Tests.xcresult" "$status" "$RUNNER_TEMP/retry-list"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvos-test-results
+          path: |
+            ${{ runner.temp }}/nuvio-tests
+            ${{ runner.temp }}/nuvio-retry
+          if-no-files-found: ignore
+          retention-days: 14

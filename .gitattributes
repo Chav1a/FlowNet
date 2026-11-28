@@ -1,0 +1,4 @@
+# Fork (Chav1a/NuvioTVOS): the root README is the fork's own. When an upstream release also
+# changes it, merges keep the fork's version (driver "fork-readme", defined by the sync workflow:
+# git config merge.fork-readme.driver true). Only this one file; see FORK.md.
+/README.md merge=fork-readme
