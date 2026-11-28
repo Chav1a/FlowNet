@@ -1,140 +1,122 @@
-<p align="center"><a href="https://discord.gg/2YnNr2xmnJ"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white&style=for-the-badge" alt="Join the NuvioTVOS Discord" /></a><br />Chat, get help, report bugs, and share feature ideas.</p>
-
 <div align="center">
 
-  <img src="https://github.com/tapframe/NuvioTV/blob/main/assets/brand/app_logo_wordmark.png" alt="Nuvio" width="300" />
-  <br />
-  <br />
+  <img src=".github/fork/branding/flownet-logo.png" alt="FlowNet TV" width="220" />
 
-  <h1>Nuvio TV for tvOS</h1>
+  <h1>FlowNet TV</h1>
 
   <p>
-    A modern Apple TV media player for browsing catalogs and playing user-configured sources.
+    A native Apple TV media player with built-in Newznab indexer support and Usenet-first navigation.
     <br />
-    SwiftUI tvOS shell - catalog browsing - AetherEngine / MPVKit playback
+    An independent, unofficial fork of <a href="https://github.com/bobsupra/NuvioTVOS">bobsupra/NuvioTVOS</a>.
   </p>
 
   <p>
-    <a href="https://github.com/bobsupra/NuvioTVOS/releases/latest">
-      <img src="https://img.shields.io/github/v/release/bobsupra/NuvioTVOS?include_prereleases&sort=date&label=Download%20.ipa&logo=apple&logoColor=white&color=0A84FF&style=for-the-badge" alt="Download the latest tvOS .ipa" />
+    <a href="https://github.com/Chav1a/FlowNetTV/releases/latest">
+      <img src="https://img.shields.io/github/v/release/Chav1a/FlowNetTV?sort=semver&label=Download%20.ipa&logo=apple&logoColor=white&color=F4511E&style=for-the-badge" alt="Download the latest FlowNet TV .ipa" />
     </a>
   </p>
 
   <p>
-    <a href="https://github.com/bobsupra/NuvioTVOS/graphs/contributors">
-      <img src="https://img.shields.io/github/contributors/bobsupra/NuvioTVOS?style=for-the-badge&color=44CC11" alt="Contributors" />
+    <a href="https://github.com/Chav1a/FlowNetTV/releases">
+      <img src="https://img.shields.io/github/release-date/Chav1a/FlowNetTV?style=for-the-badge&label=Released&color=F4511E" alt="Latest release date" />
     </a>
-    <a href="https://github.com/bobsupra/NuvioTVOS/forks">
-      <img src="https://img.shields.io/github/forks/bobsupra/NuvioTVOS?style=for-the-badge&color=0A84FF" alt="Forks" />
+    <a href="https://github.com/Chav1a/FlowNetTV/releases">
+      <img src="https://img.shields.io/github/downloads/Chav1a/FlowNetTV/total?style=for-the-badge&label=Downloads&color=F47732" alt="Downloads" />
     </a>
-    <a href="https://github.com/bobsupra/NuvioTVOS/stargazers">
-      <img src="https://img.shields.io/github/stars/bobsupra/NuvioTVOS?style=for-the-badge&color=0A84FF" alt="Stars" />
+    <a href="https://github.com/Chav1a/FlowNetTV">
+      <img src="https://img.shields.io/github/stars/Chav1a/FlowNetTV?style=for-the-badge&color=F4511E" alt="Stars" />
     </a>
-    <a href="https://github.com/bobsupra/NuvioTVOS/issues">
-      <img src="https://img.shields.io/github/issues/bobsupra/NuvioTVOS?style=for-the-badge&color=E5C100" alt="Open issues" />
-    </a>
-    <a href="https://github.com/bobsupra/NuvioTVOS/releases">
-      <img src="https://img.shields.io/github/downloads/bobsupra/NuvioTVOS/total?style=for-the-badge&label=Total%20downloads&color=F47732" alt="Total downloads" />
+    <a href="https://github.com/Chav1a/FlowNetTV/blob/main/LICENSE">
+      <img src="https://img.shields.io/github/license/Chav1a/FlowNetTV?style=for-the-badge&color=44CC11" alt="License" />
     </a>
   </p>
 
 </div>
 
-
-Download the latest Apple TV `.ipa` from [Releases](https://github.com/bobsupra/NuvioTVOS/releases), then sideload it with Xcode, Apple Configurator, or your preferred tool. See the release notes for known issues.
-
-> **AltStore / SideStore / Feather Source:** Add `https://raw.githubusercontent.com/bobsupra/NuvioTVOS/main/apps.json` · [Add to AltStore](altstore://source?url=https://raw.githubusercontent.com/bobsupra/NuvioTVOS/main/apps.json) · [Add to SideStore](sidestore://source?url=https://raw.githubusercontent.com/bobsupra/NuvioTVOS/main/apps.json)
-
-> **New beta alerts:** [Manage notifications](https://github.com/bobsupra/NuvioTVOS/subscription) → choose **Custom → Releases**.
-
-## Latest tvOS Beta
-
-<!-- BEGIN LATEST_BETA -->
-**Beta 3.5.3** is the latest tvOS release.
-
-[Quick download (.ipa)](https://github.com/bobsupra/NuvioTVOS/releases/download/tvos-beta-3.5.3/NuvioTV-3.5.3-unsigned-release.ipa) · [Read the release notes](https://github.com/bobsupra/NuvioTVOS/releases/tag/tvos-beta-3.5.3) · [Report a bug or suggest an idea](https://github.com/bobsupra/NuvioTVOS/issues/new/choose)
-<!-- END LATEST_BETA -->
-
-The IPA requires a compatible tvOS development or sideloading signing workflow before installation.
-
-### New in Beta 3.5.3
-
-- **Native IPTV & Programme Guide (EPG):** Full browsable live TV guide grid, multi-feed XMLTV merging, and per-source channel preferences.
-- **Plex Multi-Library Scalability:** Shared 150k-item server limit preventing high memory usage, isolated per-library saves on serial background queues, and connection timeout retries.
-- **Anime & Metadata Discovery (AniList, MAL & Kitsu):** User reviews in anime details, long-press card menu ("Find on AniList / MAL / Kitsu"), native metadata for Kitsu and MAL, voice actor pages, and clean season chains.
-- **Core Animation Smoothness:** Details, catalog rows, Home rows, and episode strips migrated to Core Animation with locked title alignment; focus outline restoration and tab switch memory leak fix.
-- **Playback, Usenet & Subtitles:** Usenet read-ahead disk cache for zero-stall forward skipping, dynamic add-on subtitle upgrade, MPVKit cache-accurate bar and Siri/Control Center overlay retention, and official stream badges.
-- **AIOStreams & Plugins (r2):** Removed 15-addon limit, preserved plugin Usenet streams, configurable Node.js memory limits, and ARMv8.0 V8 snapshot.
-- **Authentication & Profiles:** Sign in with short device code, sign-out confirmation dialog, restored sidebar profile switcher, and diagnostic URL redaction.
-
-### Built-in Player
-
-Nuvio's free built-in **AetherEngine** is the default in Auto mode. **MPVKit** is the one-way fallback, and either engine can be selected in Settings.
-
-- **Playback:** Native tvOS and Siri Remote controls, precise seeking and resume, saved audio and subtitle tracks, audio delay, frame-rate and dynamic-range matching, direct HTTPS and HLS streams, and custom HTTP headers.
-- **Video:** HDR10, HDR10+, HLG, Dolby Vision P5/P8, experimental full Dolby Vision P7 FEL, and optional MetalFX upscaling of sub-1080p SDR toward the display's resolution, with VideoToolbox/Neural Engine super-resolution when supported on compatible devices running tvOS 27.1+.
-- **Audio:** Dolby Atmos passthrough (E-AC3+JOC), channel fold-down, night-mode compression, and up to +12 dB dialogue lift with peak limiting. The optional lossless audio bridge converts supported non-streamable surround audio (TrueHD, DTS-HD MA, Opus) to up to 7.1-channel LPCM (24-bit for lossless sources; lossy inputs may be 16-bit) for compatible AVRs and eARC soundbars. When disabled, multichannel audio is bridged to Dolby Digital Plus with up to 5.1 channels for ARC compatibility.
-- **Subtitles and seeking:** Embedded and add-on text/PGS subtitles, authored ASS/SSA through AetherEngine's custom renderer, and thumbnail previews while scrubbing. Optional Seekr storyboards provide extra preview frames when configured. MPVKit handles separate audio/video URLs, audio amplification, and complex ASS/SSA typesetting.
-
-For supported 48 kHz TrueHD Atmos and DTS:X VOD, **Settings → Playback → Player → Atmos & DTS:X Spatial Audio (Beta)** opts into a fixed 9.1.6 render on tvOS 26+. It is off by default. The engine delivers 24-bit PCM to the system for HDMI and AirPods Spatial Audio, or lossy APAC for AirPlay; this is not TrueHD or DTS-HD bitstream passthrough. See [the spatial audio notes](docs/truehd-spatial-audio.md) for supported sources and fallback behavior.
-
-### Supported Media Servers & Sources
-
-[Plex](https://plex.tv) · [Jellyfin](https://jellyfin.org) · Live TV (IPTV / M3U) · SMB (NAS / Network Shares) · [Usenet (NNTP)](https://en.wikipedia.org/wiki/Usenet) · [AIOStreams](https://github.com/Viren070/AIOStreams) · [Stremio Add-ons](https://stremio.com)
-
-### Supported Tracking Services
-
-[Trakt](https://trakt.tv) · [Simkl](https://simkl.com) · [AniList](https://anilist.co) · [MyAnimeList](https://myanimelist.net) · [WeTrakr](https://wetrakr.com) · [MDBList](https://mdblist.com)
-
-### Notes
-
-- Content availability depends on your configured sources and their upstream services.
-- The Apple TV Simulator cannot play AV1.
-
 ## About
 
-This project began with the Nuvio mobile app as its foundation. Since then, the tvOS version has grown into one of the best user-configured media players for Apple TV: a native SwiftUI app with catalog browsing, profiles, search, library and watchlist features, and playback controls designed for the Siri Remote.
+FlowNet TV is built on [NuvioTVOS](https://github.com/bobsupra/NuvioTVOS) by **bobsupra** and its
+contributors, a native SwiftUI Nuvio app for Apple TV that builds on the work of the original
+Nuvio developers. NuvioTVOS already plays Usenet releases through its own NNTP engine. FlowNet TV
+adds direct Newznab indexer search, modelled on the official
+[Nuvio Android TV app](https://github.com/NuvioMedia/NuvioTV), and puts Usenet first in Settings.
 
-The shared mobile code remains in [composeApp](./composeApp), alongside the iOS app in [iosApp](./iosApp). Active tvOS development happens in [tvosApp/NuvioTV](./tvosApp/NuvioTV).
+FlowNet TV is Usenet-first, not Usenet-only: every source, integration and setting of NuvioTVOS
+remains. It stays close to upstream and follows its published releases. The existing work belongs
+to bobsupra, the Nuvio developers and the upstream contributors.
 
-## Current tvOS App
+## Features
 
-Native SwiftUI Apple TV app with configurable catalogs; profile-scoped Nuvio libraries, Plex servers, Jellyfin libraries, and SMB shares; Calendar and follows; and Watch Party. Top Shelf supports configurable content in carousel, landscape, and poster layouts. Optional Seekr seek previews show frames near the playhead. Playback uses AetherEngine, with MPVKit for demanding cases; the app also supports native Usenet/NNTP playback. See the [tvOS source](./tvosApp/NuvioTV) and [Tuist project](./tvosApp/Project.swift).
+- **Native Newznab indexers.** Search your own indexers by IMDb, TVDB or TMDB id, with a title
+  fallback, name and year checks, season packs, per-indexer priorities and fetch limits, and
+  automatic pauses when an indexer's API limit is reached.
+- **QR configuration.** Scan the code on the TV to set up indexers, search options and sorting
+  from your phone. API keys are never sent back to the phone.
+- **Advanced stream sorting and filtering.** Official Nuvio sorting presets and custom profiles
+  (quality tiers, scoring rules, preferred languages and sizes), filters by size, age, resolution
+  and release type, and import/export of Nuvio Android TV profiles (`nuvio.stream-ranking`).
+- **Independent profile configurations.** Each profile keeps its own indexers, options and sorting.
+- **Native NNTP playback.** Results stream through the app's own Usenet engine with your servers,
+  in provider-priority order.
+- **Simplified Integrations.** Usenet comes first; Usenet, Tracking, Metadata Providers, Debrid and
+  Media Servers each open their full settings from a compact overview.
 
-## Contributing
+Open **Settings → Integrations → Usenet → Manage Usenet → Newznab Indexers** to set it up.
 
-Contributions are welcome; see [CONTRIBUTING.md](./CONTRIBUTING.md).
+### Inherited from NuvioTVOS
 
-## Development
+- **Playback:** the AetherEngine player, with MPVKit as its fallback.
+- **Sources:** [Plex](https://plex.tv) · [Jellyfin](https://jellyfin.org) · SMB · Live TV (IPTV / M3U) ·
+  Usenet (NNTP) · [AIOStreams](https://github.com/Viren070/AIOStreams) · [Stremio add-ons](https://stremio.com) ·
+  Debrid services
+- **Tracking:** [Trakt](https://trakt.tv) · [Simkl](https://simkl.com) · [MDBList](https://mdblist.com) ·
+  [WeTrakr](https://wetrakr.com) · [AniList](https://anilist.co) · [MyAnimeList](https://myanimelist.net)
 
-Requires macOS, Xcode with an Apple TV simulator runtime, tvOS 18 or later, [mise](https://mise.jdx.dev) (tool version pinned in `mise.toml`), [Tuist](https://tuist.dev), and network access. The Xcode project is generated from [tvosApp/Project.swift](./tvosApp/Project.swift).
+For playback formats, audio and video capabilities and everything else, see the
+[NuvioTVOS README](https://github.com/bobsupra/NuvioTVOS#readme) and its
+[documentation](https://github.com/bobsupra/NuvioTVOS/tree/main/docs).
 
-Clone with submodules and generate the workspace:
+## Download and installation
 
-```bash
-git clone --recurse-submodules <repository-url> NuvioTVOS
-cd NuvioTVOS
-mise install
-(cd tvosApp && tuist generate)
-```
+1. Download the `.ipa` from the [latest release](https://github.com/Chav1a/FlowNetTV/releases/latest).
+2. Sign it and install it on your Apple TV with the tvOS signing and installation method of your choice.
 
-With an Apple TV simulator booted, run `./scripts/run-mobile.sh tvos s` or build the `NuvioTV` scheme in Xcode.
+The IPA is unsigned. FlowNet TV builds are published only on this repository's
+[Releases](https://github.com/Chav1a/FlowNetTV/releases) page; each release lists its known issues
+and the upstream release it is built on. FlowNet TV keeps NuvioTVOS's bundle identifier, so it
+replaces an installed NuvioTVOS signed with the same identity and keeps its settings.
 
-## Configuration & Tests
+## Credits
 
-Login is optional during development; the default Nuvio backend is configured for QR and email login. Unit tests are in [NuvioTVTests](./tvosApp/NuvioTVTests) and run with `scripts/test-tvos.sh`; UI tests use the separate `NuvioTV-UI` scheme. See the [UI validation notes](./tvosApp/NuvioTVUITests/README.md).
+- **[bobsupra/NuvioTVOS](https://github.com/bobsupra/NuvioTVOS):** the original Apple TV app, by
+  bobsupra and contributors.
+- **[NuvioMedia/NuvioTV](https://github.com/NuvioMedia/NuvioTV):** the official Nuvio Android TV
+  app, which the built-in Newznab search is modelled on.
+- **[NuvioMedia/NuvioMobile](https://github.com/NuvioMedia/NuvioMobile):** the official Nuvio mobile app.
 
-## Built With
+Nuvio Account and Nuvio Sync are services of the Nuvio project, used as the original app uses them.
+FlowNet TV doesn't operate them. The NuvioTVOS documentation, community and issue tracker belong to
+that project, and its developers don't support FlowNet TV: please don't report FlowNet TV problems
+to them.
 
-- SwiftUI and UIKit focus/input bridging for tvOS
-- AetherEngine and MPVKit playback engines
-- Configurable catalog, source, and subtitle APIs
-- Kotlin Multiplatform / Compose Multiplatform code from the original mobile app
+What FlowNet TV changes is described in [FORK.md](./FORK.md). For development, see
+[CONTRIBUTING.md](./CONTRIBUTING.md).
+
+## License
+
+Licensed under the [GNU General Public License v3.0](./LICENSE), like NuvioTVOS and the official
+Nuvio apps. The complete source of every release is in this repository. The Nuvio name and logo
+belong to their owners and are used only to identify the original software and services.
 
 ## Legal & DMCA
 
-Nuvio functions solely as a client-side interface for browsing metadata and playing media provided by user-configured sources. It is intended for content the user owns or is otherwise authorized to access.
+FlowNet TV, like Nuvio, functions solely as a client-side interface for browsing metadata and
+playing media provided by user-configured sources. It is intended for content the user owns or is
+otherwise authorized to access.
 
-Nuvio is not affiliated with any third-party extensions, catalogs, sources, or content providers. It does not host, store, or distribute any media content.
+It is not affiliated with any third-party extensions, catalogs, indexers, Usenet providers, sources,
+or content providers. It does not host, store, or distribute any media content, and it provides no
+indexers or servers: you configure your own.
 
-For comprehensive legal information, including the full disclaimer, third-party extension policy, and DMCA/Copyright information, visit the [Legal & Disclaimer Page](https://nuvioapp.space/legal).
+For the original project's full disclaimer, third-party extension policy, and DMCA/Copyright
+information, see the [Nuvio Legal & Disclaimer Page](https://nuvioapp.space/legal).
