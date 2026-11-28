@@ -21,6 +21,7 @@ REQUIRED_SUITES = [
     "BuiltInUsenetProtocolTests",
     "BuiltInUsenetPhoneAPITests",
     "BuiltInUsenetProfileBindingTests",
+    "BuiltInUsenetProfileCleanupTests",
     "StreamRankingTests",
     # Upstream's Swift NNTP engine (UsenetTests.swift), which built-in Usenet streams through.
     "UsenetCoreTests",

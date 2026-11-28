@@ -31,8 +31,9 @@ The repository holds upstream's real history (base `e461311e`, 7 commits after
 
 Changed upstream files are marked `Fork (FlowNet TV)` or `Fork (Chav1a/NuvioTVOS)`. The main ones
 are `SettingsView.swift`, `DetailsScreen.swift`, `StreamsRepository.swift`, `UsenetSettings.swift`,
-`ReleaseUpdateService.swift`, `Core/Torrent/`, `Core/Debrid/`, `Core/Cloud/CloudLibraryService.swift`,
-`Core/AIO/`, `Project.swift` and the bridging header. [NOTICE.md](NOTICE.md) lists dated changes.
+`DomainModels.swift` (a deleted profile's Newznab settings go with it), `ReleaseUpdateService.swift`,
+`Core/Torrent/`, `Core/Debrid/`, `Core/Cloud/CloudLibraryService.swift`, `Core/AIO/`, `Project.swift`
+and the bridging header. [NOTICE.md](NOTICE.md) lists dated changes.
 
 ## CI
 

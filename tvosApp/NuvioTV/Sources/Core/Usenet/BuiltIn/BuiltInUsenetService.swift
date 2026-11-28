@@ -237,14 +237,11 @@ enum BuiltInUsenetService {
         return nil
     }
 
+    /// [task]'s value when it is ready within [limit], nil otherwise. A task group can't do this: it
+    /// waits for its children, and a child awaiting [task] ignores cancellation. Upstream's helper can.
     private static func value<T: Sendable>(of task: Task<T?, Never>, within limit: Duration) async -> T? {
-        await withTaskGroup(of: T?.self) { group in
-            group.addTask { await task.value }
-            group.addTask { try? await Task.sleep(for: limit); return nil }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
+        let (seconds, attoseconds) = limit.components
+        return await CinemetaCatalogRepository.value(of: task, within: Double(seconds) + Double(attoseconds) / 1e18) ?? nil
     }
 
     /// Series checks, deduplication, filters, sorting and the result limit.

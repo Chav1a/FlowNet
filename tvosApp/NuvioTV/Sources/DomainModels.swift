@@ -227,6 +227,8 @@ public class ProfileManager {
         try? ProfilePinStore.removePin(for: id)
         ProfileAccountLogins.remove(for: id)
         IPTVSourceStore.removeProfile(id)
+        // Fork (FlowNet TV): profile ids are reused; its Newznab indexers and API keys go with it.
+        BuiltInUsenetStore.removeProfile(id)
     }
 
     public func updateProfileAvatar(id: String, avatarId: String) throws {
@@ -306,6 +308,8 @@ public class ProfileManager {
             // any login still waiting for it.
             ProfileAccountLogins.remove(for: removedId)
             IPTVSourceStore.removeProfile(removedId)
+            // Fork (FlowNet TV): profile ids are reused; its Newznab indexers and API keys go with it.
+            BuiltInUsenetStore.removeProfile(removedId)
         }
         if let activeId = UserDefaults.standard.string(forKey: Self.activePinKey),
            profiles.contains(where: { $0.id == activeId }) {

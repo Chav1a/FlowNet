@@ -17,6 +17,8 @@ struct BuiltInUsenetMetadata: Sendable {
     static func lookup(_ request: UsenetSearchRequest, apiKey: String?) async -> BuiltInUsenetMetadata? {
         guard let key = apiKey, !key.isEmpty else { return nil }
         let session = URLSession(configuration: .ephemeral)
+        // A session lives until it is invalidated; one is made for every search.
+        defer { session.finishTasksAndInvalidate() }
         func get(_ path: String, _ query: [String: String] = [:]) async -> [String: Any]? {
             var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
             components.queryItems = [URLQueryItem(name: "api_key", value: key)] + query.map { URLQueryItem(name: $0.key, value: $0.value) }

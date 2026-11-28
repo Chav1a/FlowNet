@@ -25,6 +25,7 @@ carry a `Fork (FlowNet TV)` or `Fork (Chav1a/NuvioTVOS)` comment.
 | 2026-11-28 | FlowNet TV name, icon and artwork; update check follows this repository; Integrations reorganized; Newznab Indexers screen fixes |
 | 2026-11-28 | Removed native torrent playback, the Real-Debrid, TorBox and Premiumize integrations and the built-in AIOStreams |
 | 2026-11-28 | Official MPVKit 1.0.0 for the compatibility player; license texts and notices bundled in the app; build and release automation |
+| 2026-11-28 | A deleted profile's Newznab settings are removed with it; Newznab search timing fixes |
 
 ## Third-party components and trademarks
 
