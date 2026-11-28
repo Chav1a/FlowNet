@@ -1425,7 +1425,7 @@ final class MPVPlayerViewController: UIViewController, PlaybackEngineControlling
             mpv = nil
             if let failedContext {
                 // No observers or wakeup callback have been registered yet.
-                eventQueue.async { mpv_destroy(failedContext) }
+                eventQueue.async { [metalLayer] in withExtendedLifetime(metalLayer) { mpv_destroy(failedContext) } }
             }
             isPlayerLoading = false
             setPlaybackError("MPV could not start: \(message)")
@@ -2766,8 +2766,8 @@ final class MPVPlayerViewController: UIViewController, PlaybackEngineControlling
         // Xcode's "AVAudioSession Hang Risk" warning and can stall dismissal.
         // Use the existing serial event queue so teardown does not race the
         // event pump; the nil assignment above makes all later calls no-op.
-        eventQueue.async {
-            mpv_terminate_destroy(ctx)
+        eventQueue.async { [metalLayer] in
+            withExtendedLifetime(metalLayer) { mpv_terminate_destroy(ctx) }
         }
     }
 
@@ -2781,8 +2781,8 @@ final class MPVPlayerViewController: UIViewController, PlaybackEngineControlling
         if let ctx = mpv {
             mpv = nil
             mpv_set_wakeup_callback(ctx, nil, nil)
-            eventQueue.async {
-                mpv_terminate_destroy(ctx)
+            eventQueue.async { [metalLayer] in
+                withExtendedLifetime(metalLayer) { mpv_terminate_destroy(ctx) }
             }
         }
     }

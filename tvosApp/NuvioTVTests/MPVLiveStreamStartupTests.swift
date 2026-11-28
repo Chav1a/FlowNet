@@ -72,6 +72,53 @@ final class MPVLiveStreamStartupTests: XCTestCase {
         XCTAssertNotEqual(vid, "no", "Video must be re-enabled after returning from the background")
     }
 
+    // FlowNet TV: cover overlapping player teardown and the next player's suspension.
+    func testLivePlayerHandoffAcrossBackgroundRestoresVideo() async throws {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("live-handoff-\(UUID().uuidString).mp4")
+        try XCTUnwrap(Data(base64Encoded: Self.fixture, options: .ignoreUnknownCharacters)).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let request = PlaybackLoadRequest(videoURL: file, isLiveStream: true, autoplay: true)
+        func start(_ controller: MPVPlayerViewController, in window: UIWindow) async {
+            let ready = expectation(description: "First live video frame")
+            controller.onFirstFrameReady = { ready.fulfill() }
+            window.rootViewController = controller
+            window.makeKeyAndVisible()
+            controller.load(request)
+            await fulfillment(of: [ready], timeout: 5)
+            controller.onFirstFrameReady = nil
+        }
+
+        let previous = MPVPlayerViewController()
+        let previousWindow = UIWindow(frame: UIScreen.main.bounds)
+        let current = MPVPlayerViewController()
+        let currentWindow = UIWindow(frame: UIScreen.main.bounds)
+        defer {
+            current.destroyPlayer()
+            currentWindow.isHidden = true
+            currentWindow.rootViewController = nil
+        }
+        await start(previous, in: previousWindow)
+        await start(current, in: currentWindow)
+        previous.destroyPlayer()
+        previousWindow.isHidden = true
+        previousWindow.rootViewController = nil
+
+        let center = NotificationCenter.default
+        center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        XCTAssertEqual(current.videoTrackSelectionForTesting, "no")
+
+        let restored = expectation(description: "Live video frame after foreground reload")
+        current.onFirstFrameReady = { restored.fulfill() }
+        center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await fulfillment(of: [restored], timeout: 5)
+        current.onFirstFrameReady = nil
+        XCTAssertNotEqual(try XCTUnwrap(current.videoTrackSelectionForTesting), "no")
+    }
+
     // 6-second 64x36 H.264/AAC clip, embedded so the test needs no network.
     private static let fixture = """
 AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAwZbW9vdgAAAGxtdmhkAAAAAAAAAAAA

@@ -264,7 +264,7 @@ jobs:
           set -euo pipefail
           python3 .github/fork/prepare_relink_test.py
           bash scripts/build-ipa.sh
-          unzip -q "$NUVIO_IPA_OUTPUT_DIR"/*.ipa -d "$RUNNER_TEMP/relink-inspect"
+          unzip -q "$NUVIO_IPA_OUTPUT_DIR/NuvioTV-${FORK_EXPECTED_VERSION}-unsigned-release.ipa" -d "$RUNNER_TEMP/relink-inspect"
           app=$(find "$RUNNER_TEMP/relink-inspect/Payload" -maxdepth 1 -name '*.app')
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
           LC_ALL=C grep -aF 'mpv RELINK-TEST!!' "$app/$executable" >/dev/null
