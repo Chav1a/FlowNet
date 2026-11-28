@@ -1535,10 +1535,6 @@ struct ContentView: View {
     /// updates once the first screen has loaded. Out of `body`: its long chain of
     /// modifiers is all the type checker gets through in time.
     private func startAIOStreamsAndPlugins() {
-        // Fork (FlowNet TV): match the Home Screen and app switcher icon to the Nuvio Branding
-        // setting at launch, so an alternate icon left from an earlier install is cleared. A no-op
-        // when it already matches. See FORK.md.
-        NuvioBranding.applyIcon()
         AIOStreamsHost.shared.startIfWanted()
         Task(priority: .utility) {
             try? await Task.sleep(nanoseconds: 8_000_000_000)
