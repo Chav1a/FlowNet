@@ -208,8 +208,11 @@ jobs:
               names.add(primary["CFBundleIconName"])
           with open(sys.argv[2]) as handle:
               catalog = {entry["Name"] for entry in json.load(handle) if "Name" in entry}
-          # The brand asset's device primary-app-icon is "App Icon.imagestack".
-          expected = {"App Icon", "AppIcon"}
+          # The brand asset's primary-app-icon is "FlowNet App Icon.imagestack": a name of its own, so
+          # tvOS doesn't reuse the icon it cached for upstream's "App Icon" under the same bundle id.
+          expected = {"FlowNet App Icon"}
+          if "App Icon" in names or "App Icon" in catalog:
+              sys.exit("Upstream's primary icon name is still present")
           if not names & expected or not catalog & expected:
               sys.exit(f"Primary icon {names!r}; compiled icon assets: {sorted(n for n in catalog if 'icon' in n.lower())}")
           PY

@@ -89,8 +89,8 @@ class AppIcon(unittest.TestCase):
 
     def test_layered_icons_have_apples_sizes(self):
         expected = {
-            "App Icon.imagestack": {"content.png": (400, 240), "content@2x.png": (800, 480)},
-            "App Icon - App Store.imagestack": {"content.png": (1280, 768)},
+            "FlowNet App Icon.imagestack": {"content.png": (400, 240), "content@2x.png": (800, 480)},
+            "FlowNet App Icon - App Store.imagestack": {"content.png": (1280, 768)},
         }
         for stack, files in expected.items():
             with open(os.path.join(self.BRAND, stack, "Contents.json"), encoding="utf-8") as handle:
@@ -111,10 +111,14 @@ class AppIcon(unittest.TestCase):
 
     def test_icon_is_flownets(self):
         # The FlowNet artwork, not upstream's: the generated front layer differs from upstream's.
-        path = "tvosApp/NuvioTV/Images.xcassets/AppIcon.brandassets/App Icon.imagestack/Front.imagestacklayer/Content.imageset/content@2x.png"
-        ours = git("rev-parse", f"HEAD:{path}").strip()
-        upstream = git("rev-parse", f"e461311ea400b14c2146842e359affdce7ddfdc6:{path}").strip()
+        # The primary icon stack has its own name ("FlowNet App Icon"), so tvOS doesn't reuse an
+        # icon it cached for upstream's "App Icon" under the same bundle identifier.
+        layer = "Front.imagestacklayer/Content.imageset/content@2x.png"
+        brand = "tvosApp/NuvioTV/Images.xcassets/AppIcon.brandassets"
+        ours = git("rev-parse", f"HEAD:{brand}/FlowNet App Icon.imagestack/{layer}").strip()
+        upstream = git("rev-parse", f"e461311ea400b14c2146842e359affdce7ddfdc6:{brand}/App Icon.imagestack/{layer}").strip()
         self.assertNotEqual(ours, upstream)
+        self.assertFalse(os.path.exists(os.path.join(ROOT, brand, "App Icon.imagestack")))
         self.assertTrue(os.path.exists(os.path.join(ROOT, ".github/fork/branding/flownet-logo-source.png")))
 
 
