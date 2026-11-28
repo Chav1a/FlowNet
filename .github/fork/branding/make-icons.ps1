@@ -58,8 +58,8 @@ function New-Black([int]$w, [int]$h) {
 # square, glow included) keeps a ~15% margin that stays clear of the focus scale and parallax crop.
 $fraction = 0.90
 $stacks = @(
-  @{ Dir = 'FlowNet App Icon.imagestack'; Files = @(@{ N = 'content.png'; W = 400; H = 240 }, @{ N = 'content@2x.png'; W = 800; H = 480 }) },
-  @{ Dir = 'FlowNet App Icon - App Store.imagestack'; Files = @(@{ N = 'content.png'; W = 1280; H = 768 }) }
+  @{ Dir = 'App Icon.imagestack'; Files = @(@{ N = 'content.png'; W = 400; H = 240 }, @{ N = 'content@2x.png'; W = 800; H = 480 }) },
+  @{ Dir = 'App Icon - App Store.imagestack'; Files = @(@{ N = 'content.png'; W = 1280; H = 768 }) }
 )
 foreach ($s in $stacks) {
   foreach ($f in $s.Files) {
@@ -94,7 +94,7 @@ $bmp = New-Canvas 512 512 1.0; Save-Png $bmp "$OutDir/flownet-logo.png"; $bmp.Di
 $ok = $true
 foreach ($sz in @(@(400, 240), @(800, 480), @(1280, 768))) {
   $ref = New-Canvas $sz[0] $sz[1] $fraction
-  $dir = if ($sz[0] -eq 1280) { 'FlowNet App Icon - App Store.imagestack' } else { 'FlowNet App Icon.imagestack' }
+  $dir = if ($sz[0] -eq 1280) { 'App Icon - App Store.imagestack' } else { 'App Icon.imagestack' }
   $name = if ($sz[0] -eq 800) { 'content@2x.png' } else { 'content.png' }
   $front = [System.Drawing.Bitmap]::FromFile("$OutDir/AppIcon.brandassets/$dir/Front.imagestacklayer/Content.imageset/$name")
   $maxDiff = 0
