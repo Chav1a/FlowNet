@@ -1,0 +1,39 @@
+  <div id="panel-search" hidden>
+    <form id="searchForm" class="open" autocomplete="off">
+      <div class="hint" style="margin-top:0">Sorting, quality, size and age filters</div>
+      <label class="check"><input type="checkbox" id="sEnabled"> Built-in Usenet</label>
+      <label for="sSort">Sort results</label>
+      <select id="sSort"><option value="QUALITY">Best resolution first</option><option value="LARGEST">Largest first</option><option value="SMALLEST">Smallest first</option><option value="NEWEST">Newest first</option><option value="INDEXER">Indexer priority</option></select>
+      <div class="hint">Used when the sorting profile is Current sorting.</div>
+      <label for="sMinResolution">Minimum resolution</label>
+      <select id="sMinResolution"><option value="0">Any</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><option value="2160">4K</option></select>
+      <div class="row">
+        <div><label for="sMaxSize">Maximum release size</label><input id="sMaxSize" type="number" inputmode="numeric" min="0" max="1000" placeholder="GB"></div>
+        <div><label for="sMaxAge">Maximum release age in days</label><input id="sMaxAge" type="number" inputmode="numeric" min="0" max="10000"></div>
+      </div>
+      <div class="hint">0: no limit. Season packs are sized per episode once the episode count is known.</div>
+      <label for="sMaxResults">Maximum results</label>
+      <input id="sMaxResults" type="number" inputmode="numeric" min="0" max="500">
+      <div class="hint">Total results shown across all indexers after filtering and sorting. Does not change an explicit fetch limit. 0: all.</div>
+      <label for="sFetch">Default fetch limit</label>
+      <select id="sFetch"><option value="0">Auto</option><option value="100">100</option><option value="200">200</option><option value="500">500</option><option value="1000">1000</option></select>
+      <div class="hint">Results fetched per query unless an indexer overrides this setting. Each page costs an API request. Auto follows Maximum results when higher than 200, up to 1000.</div>
+      <label class="check"><input type="checkbox" id="sLowQuality"> Exclude CAM, telesync and screener releases</label>
+      <label class="check"><input type="checkbox" id="sFullDisc"> Exclude full Blu-ray and DVD discs</label>
+      <div class="hint">Hide whole disc releases. A Blu-ray disc plays from its feature clip; a DVD disc does not play. Remuxes of a disc always show.</div>
+      <label class="check"><input type="checkbox" id="sFallback"> Search lower priorities only as fallback</label>
+      <div class="hint">Off: every indexer is searched. On: lower-priority indexers are only searched when the higher ones find nothing, which saves API hits.</div>
+      <label class="check"><input type="checkbox" id="sDuplicates"> Hide repeated releases</label>
+      <div class="hint">Show a release found by several indexers once, from the indexer with the highest priority.</div>
+      <label class="check"><input type="checkbox" id="sReleaseNames"> Show release names</label>
+      <div class="hint">Show the release name of each result above its details. Hidden, its release group ends the details.</div>
+      <label class="check"><input type="checkbox" id="sProgressive"> Show results as each indexer answers</label>
+      <div class="hint">Off: the list appears once every indexer answered, or after 5 seconds if one is slow, and fills in from there. On: it grows and reorders as each indexer answers.</div>
+      <label for="sUserAgent">Search/API User-Agent</label>
+      <input id="sUserAgent" autocapitalize="none" spellcheck="false" maxlength="256">
+      <div class="hint">How Nuvio names itself for indexer searches, capability checks and connection tests. Change it only if an indexer asks for a different one.</div>
+      <div class="actions">
+        <button class="btn primary" type="submit">Save</button>
+      </div>
+    </form>
+  </div>

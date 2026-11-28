@@ -98,7 +98,8 @@ enum UsenetSettings {
 
     /// The enabled servers from Settings, in their saved order.
     static func configuredServers(store: UserDefaults = ProfileSettings.current) -> [UsenetServerConfig] {
-        servers(store: store).filter(\.isEnabled).map {
+        // Fork (Chav1a/NuvioTVOS): provider priorities, 1 first; saved order within a priority. See FORK.md.
+        BuiltInUsenetStore.ordered(servers(store: store), store: store).filter(\.isEnabled).map {
             $0.config(password: UsenetCredentialStore.password(forServerID: $0.id))
         }
     }

@@ -490,8 +490,11 @@ final class StreamsRepository: ObservableObject {
         let pluginVideoId = await Self.pluginVideoId(for: videoId)
         guard !Task.isCancelled else { return }
         let pluginTargets = PluginStreamDiscovery.targets(type: type, videoID: pluginVideoId)
+        // Fork (Chav1a/NuvioTVOS): built-in Usenet, an indexer search beside the add-ons. See FORK.md.
+        let builtInUsenetSession = BuiltInUsenetService.session(type: type)
+        let builtInUsenet = builtInUsenetSession != nil
 
-        guard !enabledURLs.isEmpty || !pluginTargets.isEmpty || startingAIO else {
+        guard !enabledURLs.isEmpty || !pluginTargets.isEmpty || startingAIO || builtInUsenet else {
             state = StreamsDiscoveryState(
                 requestKey: requestKey,
                 revision: state.revision &+ 1,
@@ -549,7 +552,7 @@ final class StreamsRepository: ObservableObject {
             )
         }
 
-        guard !targets.isEmpty || !pluginTargets.isEmpty || startingAIO else {
+        guard !targets.isEmpty || !pluginTargets.isEmpty || startingAIO || builtInUsenet else {
             state = StreamsDiscoveryState(
                 requestKey: requestKey,
                 revision: state.revision &+ 1,
@@ -574,7 +577,7 @@ final class StreamsRepository: ObservableObject {
             AddonStreamGroup(addonId: $0.groupID, displayName: $0.displayName, streams: [], isLoading: true, error: nil)
         } + (startingAIO
             ? [AddonStreamGroup(addonId: Self.startingAIOGroupID, displayName: "AIOStreams", streams: [], isLoading: true, error: nil)]
-            : [])
+            : []) + (builtInUsenet ? [BuiltInUsenetService.loadingGroup] : [])
         state = StreamsDiscoveryState(
             requestKey: requestKey,
             revision: state.revision &+ 1,
@@ -597,6 +600,14 @@ final class StreamsRepository: ObservableObject {
                     await Self.fetchStartingAIOGroup(type: type, videoId: videoId) { [weak self] partial in
                         await self?.applyPartial(partial, requestKey: requestKey)
                     }
+                }
+            }
+            if let builtInUsenetSession {
+                group.addTask { [weak self] in
+                    let result = await BuiltInUsenetService.fetchGroup(session: builtInUsenetSession, type: type, videoId: pluginVideoId) { [weak self] partial in
+                        await self?.applyPartial(partial, requestKey: requestKey)
+                    }
+                    return GroupUpdate(addonId: BuiltInUsenetService.groupID, group: result)
                 }
             }
             for target in pluginTargets {

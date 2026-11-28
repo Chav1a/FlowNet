@@ -25347,6 +25347,7 @@ private struct UsenetSettingsSection: View {
     @State private var prefersOwnServers = UsenetSettings.prefersOwnServers()
     @State private var speedLimit = String(UsenetSettings.speedLimitMbps())
     @State private var syncToAccount = UsenetSettings.syncChoice() ?? false
+    @State private var showsBuiltInUsenet = false // Fork (Chav1a/NuvioTVOS), see FORK.md
 
     var body: some View {
         SettingsGroup(
@@ -25371,6 +25372,16 @@ private struct UsenetSettingsSection: View {
                     onTest: { model.test(server) },
                     onDelete: { model.remove(server) }
                 )
+            }
+
+            // Fork (Chav1a/NuvioTVOS): built-in Newznab search and sorting profiles. See FORK.md.
+            SettingsActionRow(
+                title: L10n.string("fork_usenet_enabled", fallback: "Built-in Usenet"),
+                subtitle: L10n.string("fork_usenet_entry_subtitle", fallback: "Search your Newznab indexers directly, with provider priorities and sorting profiles"),
+                value: BuiltInUsenetStore.configuration().enabled ? L10n.string("tvos_on", fallback: "On") : "",
+                accentColor: accentColor
+            ) {
+                showsBuiltInUsenet = true
             }
 
             SettingsChoiceRow(
@@ -25444,6 +25455,9 @@ private struct UsenetSettingsSection: View {
         .sheet(item: $editingServer) { server in
             UsenetServerEditSheet(server: server, accentColor: accentColor)
                 .modifier(ClearPresentationBackgroundIfAvailable())
+        }
+        .fullScreenCover(isPresented: $showsBuiltInUsenet) {
+            BuiltInUsenetSettingsSheet(accentColor: accentColor)
         }
     }
 }
