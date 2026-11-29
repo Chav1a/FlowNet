@@ -8041,6 +8041,10 @@ struct TVHomeView: View {
                             await loadWithAutomaticRetry(for: contentIdentity)
                         }
                     }
+                } else if TVHomeNoCatalogsView.isShown(isMainHome: collectionHome == nil, isLoading: isLoading,
+                                                       hasError: errorMessage != nil, sections: visibleSections) {
+                    // Fork (FlowNet TV): something to focus when Home has no rows. See the view.
+                    TVHomeNoCatalogsView()
                 } else {
                     // Header Hero Meta block (static, outside the rows). Folder
                     // focus swaps poster meta for emoji + folder title (browse-style).
