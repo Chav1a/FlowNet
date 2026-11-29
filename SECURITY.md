@@ -3,13 +3,13 @@
 ## Supported versions
 
 FlowNet is in public beta. Security fixes go into the latest published release on
-[GitHub Releases](https://github.com/Chav1a/FlowNetTV/releases) and are shipped as a new release.
+[GitHub Releases](https://github.com/Chav1a/FlowNet/releases) and are shipped as a new release.
 Earlier releases are not updated, so please check that you are on the latest one before reporting.
 
 ## Reporting a vulnerability
 
 Please report vulnerabilities privately through GitHub:
-**[Security → Report a vulnerability](https://github.com/Chav1a/FlowNetTV/security/advisories/new)**.
+**[Security → Report a vulnerability](https://github.com/Chav1a/FlowNet/security/advisories/new)**.
 
 Include what you found, the version you tested and the steps to reproduce it. Please don't include
 real credentials, API keys or tokens in the report.

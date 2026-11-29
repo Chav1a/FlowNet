@@ -114,6 +114,19 @@ final class AuthManager: ObservableObject {
         !isAuthenticated && !store.didSkipLogin
     }
 
+    /// Fork (FlowNet): Nuvio Account while a session exists, Local Account after "continue without
+    /// account", otherwise nothing chosen yet (the welcome screen shows).
+    var accountMode: FlowNetAccountMode? {
+        FlowNetAccountMode.resolved(hasSession: isAuthenticated, skippedLogin: store.didSkipLogin)
+    }
+
+    /// Keeps the stored mode, which code outside the main actor reads, in line with the restored
+    /// session. Existing installs have no stored mode yet: a signed-in one becomes a Nuvio Account
+    /// without signing in again.
+    private func reconcileAccountMode() {
+        FlowNetAccountMode.current = accountMode
+    }
+
     /// Present in UserDefaults for as long as this install exists. UserDefaults
     /// dies with an app deletion but the Keychain does not, so a missing marker
     /// means a fresh install carrying a previous install's session.
@@ -122,6 +135,7 @@ final class AuthManager: ObservableObject {
     init() {
         clearLeftoverSessionOnFreshInstall()
         restoreSession()
+        reconcileAccountMode()
     }
 
     /// Deleting the app must mean a clean slate: without this, a reinstall
@@ -290,16 +304,22 @@ final class AuthManager: ObservableObject {
             print("Nuvio session is active, but secure persistence failed.")
         }
         authState = .fullAccount(userId: session.userId, email: session.email ?? "")
+        FlowNetAccountMode.current = .nuvio
     }
 
     // MARK: - Skip / sign out
 
     func skipLogin() {
+        // Fork (FlowNet): Local Account. Never while a session exists: that is a Nuvio Account.
+        guard !isAuthenticated else { return }
         store.didSkipLogin = true
+        FlowNetAccountMode.current = .local
     }
 
     func requireLogin() {
         store.didSkipLogin = false
+        // Fork (FlowNet): back to the welcome screen, which asks for the account again.
+        if !isAuthenticated { FlowNetAccountMode.current = nil }
         if !isAuthenticated {
             authState = .signedOut
         }
@@ -319,6 +339,7 @@ final class AuthManager: ObservableObject {
         store.clear()
         store.didSkipLogin = false
         // Saved Continue Watching rows belong to the account that signed out.
+        FlowNetAccountMode.current = nil
         RemoteContinueWatchingRowCache.removeAll()
         clearQrState()
         sessionNeedsReauthentication = false

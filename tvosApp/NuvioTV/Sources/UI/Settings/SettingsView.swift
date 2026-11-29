@@ -109,48 +109,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     }
 }
 
-/// The desktop app's Settings groups. Settings shows these instead of the
-/// flat category list while the Nuvio sidebar is on.
-enum SettingsPageGroup: String, CaseIterable, Identifiable {
-    case you, look, media, services, system
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .you: return L10n.string("tvos_settings_group_you", fallback: "You")
-        case .look: return L10n.string("tvos_settings_group_look", fallback: "Look")
-        case .media: return L10n.string("tvos_settings_group_media", fallback: "Media")
-        case .services: return L10n.string("tvos_settings_group_services", fallback: "Services")
-        case .system: return L10n.string("tvos_settings_group_system", fallback: "System")
-        }
-    }
-
-    var iconName: String {
-        switch self {
-        case .you: return "person.fill"
-        case .look: return "paintpalette.fill"
-        case .media: return "play.fill"
-        case .services: return "link"
-        case .system: return "gearshape.fill"
-        }
-    }
-
-    var categories: [SettingsCategory] {
-        switch self {
-        case .you: return [.account]
-        case .look: return [.appearance, .layout]
-        case .media: return [.playback, .subtitles]
-        case .services: return [.integrations]
-        case .system: return [.advanced, .about]
-        }
-    }
-
-    static func containing(_ category: SettingsCategory) -> SettingsPageGroup {
-        allCases.first { $0.categories.contains(category) } ?? .you
-    }
-}
-
 enum SettingsKey {
     static let partyChatToastsEnabled = "nuvio.tv.party.chatToastsEnabled"
     static let profileName = "nuvio.tv.settings.profile.name"
@@ -245,10 +203,8 @@ enum SettingsKey {
     static let aiCatalogAnimeMovies = "nuvio.tv.settings.integrations.aiCatalogAnimeMovies"
     static let aiCatalogAnimeSeries = "nuvio.tv.settings.integrations.aiCatalogAnimeSeries"
     static let useTopNavigation = "nuvio.tv.settings.layout.useTopNavigation"
-    static let useNuvioRail = "nuvio.tv.settings.layout.useNuvioRail"
     /// Settings → Appearance → Sidebar → Press Back Twice to Exit.
     static let doubleBackToExit = "nuvio.tv.settings.layout.doubleBackToExit"
-    static let continueWatchingPerishAnimation = "nuvio.tv.settings.appearance.continueWatchingPerishAnimation"
     /// Settings → Appearance → Sidebar → Watch Party.
     static let showWatchPartyTab = "nuvio.tv.settings.layout.showWatchPartyTab"
     /// Settings → Layout → Calendar → Today Row.
@@ -509,9 +465,6 @@ enum SettingsKey {
         tmdbApiKey, mdbListApiKey, debridApiKey, torboxAccessToken, premiumizeAccessToken, realDebridAccessToken, seekrApiKey,
         simklAccessToken, simklRefreshToken, wetrakrAccessToken, wetrakrRefreshToken,
         p2pConsentAccepted, iCloudSyncEnabled, iCloudLastSyncDate, tmdbFollowAppLanguage,
-        // The account payload of other devices has no value for it, and a
-        // pull would switch the sidebar off again.
-        useNuvioRail, continueWatchingPerishAnimation,
         // How Back leaves the app belongs to this Apple TV. The other apps
         // have no such setting.
         doubleBackToExit,
@@ -1811,33 +1764,8 @@ private struct EntryLockable: ViewModifier {
 private struct ConditionalSettingsEntryAnchor: ViewModifier {
     let isActive: Bool
     @Environment(\.settingsEntryLocked) private var locked
-    @Environment(\.settingsEntryFocus) private var entryFocus
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if isActive, let entryFocus {
-            // Grouped Settings sends focus here when it opens the page.
-            // Never bind `equals: false` on non-anchor rows: `entryFocus` is a
-            // non-optional Bool whose unfocused state is `false`, so binding
-            // `equals: false` traps focus onto inactive rows whenever focus
-            // leaves the anchor.
-            content
-                .environment(\.settingsEntryLocked, false)
-                .focused(entryFocus)
-        } else {
-            content.environment(\.settingsEntryLocked, isActive ? false : locked)
-        }
-    }
-}
-
-private struct SettingsEntryFocusKey: EnvironmentKey {
-    static let defaultValue: FocusState<Bool>.Binding? = nil
-}
-
-extension EnvironmentValues {
-    /// Set in grouped Settings: the binding a page's first row takes focus through.
-    var settingsEntryFocus: FocusState<Bool>.Binding? {
-        get { self[SettingsEntryFocusKey.self] }
-        set { self[SettingsEntryFocusKey.self] = newValue }
+        content.environment(\.settingsEntryLocked, isActive ? false : locked)
     }
 }
 
@@ -1845,19 +1773,6 @@ private enum LanguagePickerKind: Hashable {
     case appLanguage
     case audio
     case subtitles
-}
-
-private struct NuvioRailExitCountKey: EnvironmentKey {
-    static let defaultValue = 0
-}
-
-extension EnvironmentValues {
-    /// How many times focus has left the Nuvio sidebar for the page. A page
-    /// watches it to choose where that focus lands.
-    var nuvioRailExitCount: Int {
-        get { self[NuvioRailExitCountKey.self] }
-        set { self[NuvioRailExitCountKey.self] = newValue }
-    }
 }
 
 struct SettingsView: View {
@@ -1874,6 +1789,8 @@ struct SettingsView: View {
     let onSignIn: (() -> Void)?
     let onSignOut: (() -> Void)?
     let onSwitchProfile: (() -> Void)?
+    /// Fork (FlowNet): deletes a Local Account profile.
+    var onDeleteProfile: ((String) -> Void)? = nil
 
     init(
         selectedCategory: Binding<SettingsCategory>,
@@ -1888,8 +1805,10 @@ struct SettingsView: View {
         onVerifyProfilePin: ((String, String) async -> Bool)? = nil,
         onSignIn: (() -> Void)? = nil,
         onSignOut: (() -> Void)? = nil,
-        onSwitchProfile: (() -> Void)? = nil
+        onSwitchProfile: (() -> Void)? = nil,
+        onDeleteProfile: ((String) -> Void)? = nil
     ) {
+        self.onDeleteProfile = onDeleteProfile
         self._selectedCategory = selectedCategory
         self.activeProfile = activeProfile
         self.accountEmail = accountEmail
@@ -1908,25 +1827,6 @@ struct SettingsView: View {
     @State private var presentedLanguagePicker: LanguagePickerKind?
     @State private var presentedProfilePinMode: ProfilePinSheetMode?
     @FocusState private var focusedCategory: SettingsCategory?
-    @Environment(\.nuvioRailExitCount) private var nuvioRailExitCount
-    @AppStorage(SettingsKey.useNuvioRail) private var useNuvioRail = false
-    @AppStorage(SettingsKey.useTopNavigation) private var usesTopNavigation = false
-    /// A page of the selected group is open in the detail pane. Closed, the
-    /// pane lists the group's pages.
-    @State private var groupPageOpen = false
-    @FocusState private var focusedGroupRow: SettingsCategory?
-    /// The first row of a group's open page. Focus is sent to it when the
-    /// page opens.
-    @FocusState private var pageEntryFocused: Bool
-    /// A page is opening or closing, and focus is on its way to a row.
-    @State private var pageOpening = false
-    /// Generation counter so rapid group page open/close transitions don't let
-    /// an earlier timer clear `pageOpening` or hijack focus for a newer one.
-    @State private var pageTransitionGeneration: UInt = 0
-
-    /// Settings is grouped as on desktop while the Nuvio sidebar is in use.
-    private var usesGroups: Bool { useNuvioRail && !usesTopNavigation }
-    private var selectedGroup: SettingsPageGroup { .containing(selectedCategory) }
     @FocusState private var focusedLanguagePreference: LanguagePickerKind?
     /// Whether focus has entered the current category's detail pane at least once.
     /// The entry lock (land on the first row) only fires on the first entry; after
@@ -1969,15 +1869,6 @@ struct SettingsView: View {
                         // no longer locked to the first row.
                         if newValue == nil { detailVisited = true }
                     }
-                    // The open Nuvio sidebar covers the category list, so tvOS
-                    // sends Right from it straight into the detail pane. Focus
-                    // goes to the selected category instead.
-                    .onChange(of: nuvioRailExitCount) { _, _ in
-                        // Not while a page is opening: that focus is on its
-                        // way to the page.
-                        guard !pageOpening else { return }
-                        DispatchQueue.main.async { focusedCategory = selectedCategory }
-                    }
                     .onChange(of: selectedCategory) { oldCat, newCat in
                         TVHomeDebugTrace.log("settings.selectedCategory changed from \(oldCat.rawValue) to \(newCat.rawValue)")
                         // A newly opened category should lock to its first row again.
@@ -1985,9 +1876,7 @@ struct SettingsView: View {
                     }
 
                 Group {
-                    if usesGroups && !groupPageOpen {
-                        groupPageList
-                    } else if selectedCategory == .subtitles {
+                    if selectedCategory == .subtitles {
                         VStack(alignment: .leading, spacing: 28) {
                             selectedCategoryHeader
                             SubtitleStyleSettingsView(accentColor: accentColor)
@@ -2021,7 +1910,6 @@ struct SettingsView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .environment(\.settingsEntryFocus, usesGroups ? $pageEntryFocused : nil)
                 .focusSection()
                 // Lock every detail row except the first while focus is still in
                 // the sidebar and this category hasn't been entered yet, so the
@@ -2031,36 +1919,7 @@ struct SettingsView: View {
                 // Back from a setting returns focus to its selected category;
                 // Back from the category list remains handled by the TabView.
                 .onExitCommand {
-                    guard usesGroups, groupPageOpen else {
-                        focusedCategory = selectedCategory
-                        return
-                    }
-                    // Back from a group's page returns to the group's list.
-                    groupPageOpen = false
-                    let page = selectedCategory
-                    pageTransitionGeneration &+= 1
-                    let generation = pageTransitionGeneration
-                    pageOpening = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                        guard generation == pageTransitionGeneration, !groupPageOpen else { return }
-                        focusedGroupRow = page
-                    }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        guard generation == pageTransitionGeneration else { return }
-                        pageOpening = false
-                    }
-                }
-                .onChange(of: pageEntryFocused) { _, focused in
-                    if focused && pageOpening {
-                        pageOpening = false
-                    }
-                }
-                .onChange(of: usesGroups) { _, isGrouped in
-                    if !isGrouped {
-                        groupPageOpen = false
-                        pageOpening = false
-                        pageTransitionGeneration &+= 1
-                    }
+                    focusedCategory = selectedCategory
                 }
             }
             .disabled(presentedLanguagePicker != nil || presentedProfilePinMode != nil)
@@ -2242,25 +2101,6 @@ struct SettingsView: View {
                 .padding(.leading, 10)
 
             VStack(alignment: .leading, spacing: 14) {
-                if usesGroups {
-                    ForEach(SettingsPageGroup.allCases) { group in
-                        let isSelectedGroup = group == selectedGroup
-                        // A group's pill stands for its open page, or its first.
-                        let page = isSelectedGroup ? selectedCategory : group.categories[0]
-                        SettingsCategoryPill(
-                            title: group.title,
-                            iconName: group.iconName,
-                            isSelected: isSelectedGroup,
-                            isFocused: focusedCategory == page,
-                            accentColor: accentColor
-                        ) {
-                            if !isSelectedGroup { selectedCategory = group.categories[0] }
-                            groupPageOpen = false
-                        }
-                        .focused($focusedCategory, equals: page)
-                        .disabled(!(isSelectedGroup || focusedCategory != nil))
-                    }
-                } else {
                 ForEach(SettingsCategory.allCases) { category in
                     let isSelectedCategory = selectedCategory == category
                     let isFocusedCategory = focusedCategory == category
@@ -2288,7 +2128,6 @@ struct SettingsView: View {
                     .focused($focusedCategory, equals: category)
                     .disabled(!isFocusable)
                 }
-                }
             }
         }
         .padding(.leading, 58)
@@ -2296,70 +2135,6 @@ struct SettingsView: View {
         .padding(.top, 58)
         .frame(width: 510)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    /// The selected group's pages, as on desktop: one row per page.
-    private var groupPageList: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                Text(selectedGroup.title)
-                    .font(.appFont(size: 40, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(height: 70)
-
-                VStack(spacing: 14) {
-                    ForEach(selectedGroup.categories) { category in
-                        SettingsGroupPageRow(
-                            title: category.title,
-                            subtitle: category.subtitle,
-                            iconName: category.iconName,
-                            accentColor: accentColor
-                        ) {
-                            selectedCategory = category
-                            groupPageOpen = true
-                            detailVisited = false
-                            // The focused row goes away with the list, and
-                            // tvOS would move the focus to the sidebar.
-                            pageTransitionGeneration &+= 1
-                            let generation = pageTransitionGeneration
-                            pageOpening = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                guard generation == pageTransitionGeneration, groupPageOpen else { return }
-                                pageEntryFocused = true
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
-                                guard generation == pageTransitionGeneration, groupPageOpen, !pageEntryFocused else { return }
-                                pageEntryFocused = true
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                                guard generation == pageTransitionGeneration else { return }
-                                pageOpening = false
-                            }
-                        }
-                        .focused($focusedGroupRow, equals: category)
-                        // From the group's pill, Right lands on the first page.
-                        .disabled(focusedCategory != nil && category != selectedGroup.categories[0])
-                    }
-                    if selectedGroup == .you, let onSwitchProfile {
-                        SettingsGroupPageRow(
-                            title: L10n.string("tvos_settings_switch_profile", fallback: "Switch Profile"),
-                            subtitle: L10n.string(
-                                "tvos_settings_switch_profile_subtitle",
-                                fallback: "Change to a different profile"
-                            ),
-                            iconName: "person.2.fill",
-                            accentColor: accentColor,
-                            action: onSwitchProfile
-                        )
-                        .disabled(focusedCategory != nil)
-                    }
-                }
-            }
-            .padding(.leading, 44)
-            .padding(.trailing, 72)
-            .padding(.vertical, 56)
-        }
-        .id(selectedGroup)
     }
 
     private var selectedCategoryHeader: some View {
@@ -2391,7 +2166,8 @@ struct SettingsView: View {
                 onSwitchProfile: onSwitchProfile,
                 onPresentPin: { mode in
                     presentedProfilePinMode = mode
-                }
+                },
+                onDeleteProfile: onDeleteProfile
             )
         case .appearance:
             AppearanceSettingsView(
@@ -2430,39 +2206,6 @@ struct SettingsView: View {
         case .about:
             AboutSettingsView(accentColor: accentColor)
         }
-    }
-}
-
-/// A page of a Settings group: icon, title and what the page holds.
-private struct SettingsGroupPageRow: View {
-    let title: String
-    let subtitle: String
-    let iconName: String
-    let accentColor: Color
-    let action: () -> Void
-
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        Button(action: action) {
-            SettingsRowShell(isFocused: isFocused, accentColor: accentColor) {
-                Image(systemName: iconName)
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundColor(accentColor)
-                    .frame(width: 44, height: 44)
-
-                SettingsRowText(title: title, subtitle: subtitle)
-
-                Spacer(minLength: 24)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(accentColor)
-            }
-        }
-        .buttonStyle(PosterCardButtonStyle())
-        .focused($isFocused)
-        .focusEffectDisabledIfAvailable()
     }
 }
 
@@ -2554,6 +2297,9 @@ private struct AccountSettingsView: View {
     let onSignOut: (() -> Void)?
     let onSwitchProfile: (() -> Void)?
     let onPresentPin: (ProfilePinSheetMode) -> Void
+    /// Fork (FlowNet): deletes the active profile of a Local Account (a Nuvio Account manages its
+    /// profiles on the account).
+    var onDeleteProfile: ((String) -> Void)? = nil
 
     @AppStorage(SettingsKey.profileName) private var profileName = "Nuvio User"
     @AppStorage(SettingsKey.profileAutoSelectLast, store: .standard) private var autoSelectLastProfile = true
@@ -2566,6 +2312,15 @@ private struct AccountSettingsView: View {
     @State private var showingAvatarPicker = false
     @State private var showingBackgroundPicker = false
     @State private var confirmingSignOut = false
+    @State private var confirmingProfileDeletion = false
+
+    /// Fork (FlowNet): Local Account, chosen on the welcome screen.
+    private var isLocalAccount: Bool { !isAuthenticated && FlowNetAccountMode.isLocal }
+
+    /// A Local Account profile other than the primary one can be deleted here.
+    private var canDeleteProfile: Bool {
+        isLocalAccount && onDeleteProfile != nil && activeProfile.map { !$0.isAdmin } == true
+    }
 
     private var accountStatusText: String {
         guard isAuthenticated else {
@@ -2718,6 +2473,20 @@ private struct AccountSettingsView: View {
                     isOn: $requireProfileSelectionAfterBackground,
                     accentColor: accentColor
                 )
+
+                if canDeleteProfile {
+                    SettingsActionRow(
+                        title: L10n.string("flownet_profile_delete", fallback: "Delete Profile"),
+                        subtitle: L10n.string(
+                            "flownet_profile_delete_subtitle",
+                            fallback: "Remove this profile and its library, history, settings and sign-ins from this Apple TV"
+                        ),
+                        value: L10n.string("action_delete", fallback: "Delete"),
+                        accentColor: Color(red: 1.0, green: 0.43, blue: 0.43)
+                    ) {
+                        confirmingProfileDeletion = true
+                    }
+                }
             }
 
             SettingsGroup(
@@ -2727,13 +2496,23 @@ private struct AccountSettingsView: View {
                     fallback: "Account and sync status"
                 )
             ) {
+                // Fork (FlowNet): Nuvio Account or Local Account, as chosen on the welcome screen.
+                if isAuthenticated || isLocalAccount {
+                    SettingsInfoRow(
+                        title: L10n.string("settings_account", fallback: "Account"),
+                        value: (isAuthenticated ? FlowNetAccountMode.nuvio : .local).title
+                    )
+                }
+
                 // A session the server will no longer renew still reads as
                 // authenticated locally, so "Signed In" would be the one thing
                 // on screen contradicting an account that syncs nothing.
-                SettingsInfoRow(
-                    title: L10n.string("tvos_account_status", fallback: "Status"),
-                    value: accountStatusText
-                )
+                if !isLocalAccount {
+                    SettingsInfoRow(
+                        title: L10n.string("tvos_account_status", fallback: "Status"),
+                        value: accountStatusText
+                    )
+                }
 
                 if let accountEmail, !accountEmail.isEmpty {
                     SettingsInfoRow(
@@ -2742,6 +2521,8 @@ private struct AccountSettingsView: View {
                     )
                 }
 
+                // Fork (FlowNet): Local Account syncs nothing; its data stays on this Apple TV.
+                if !isLocalAccount {
                 SettingsToggleRow(
                     title: L10n.string(
                         "tvos_account_sync_watched",
@@ -2789,6 +2570,7 @@ private struct AccountSettingsView: View {
                         )
                     }
                 }
+                }
 
                 if isAuthenticated {
                     if sessionNeedsReauthentication {
@@ -2821,13 +2603,15 @@ private struct AccountSettingsView: View {
                     .opacity(onSignOut != nil ? 1 : 0.46)
                     .disabled(onSignOut == nil)
                 } else {
+                    // Fork (FlowNet): back to the welcome screen, to choose a Nuvio Account or
+                    // keep the Local Account.
                     SettingsActionRow(
-                        title: L10n.string("tvos_account_sign_in", fallback: "Sign In"),
+                        title: L10n.string("flownet_account_change", fallback: "Change Account"),
                         subtitle: L10n.string(
-                            "tvos_account_sign_in_subtitle",
-                            fallback: "Connect a Nuvio account to sync profiles, add-ons, and progress"
+                            "flownet_account_change_subtitle",
+                            fallback: "Choose a Nuvio Account to sync across your devices, or keep using Local Account"
                         ),
-                        value: L10n.string("action_connect", fallback: "Connect"),
+                        value: L10n.string("flownet_account_change_action", fallback: "Change"),
                         accentColor: accentColor
                     ) {
                         onSignIn?()
@@ -2838,6 +2622,21 @@ private struct AccountSettingsView: View {
             }
         }
         .onAppear { refreshEditableName() }
+        // Fork (FlowNet): the profile's data goes too, so it is confirmed first.
+        .alert(
+            L10n.string("flownet_profile_delete_confirm_title", fallback: "Delete this profile?"),
+            isPresented: $confirmingProfileDeletion
+        ) {
+            Button(L10n.string("action_cancel", fallback: "Cancel"), role: .cancel) {}
+            Button(L10n.string("action_delete", fallback: "Delete"), role: .destructive) {
+                if let profile = activeProfile, canDeleteProfile { onDeleteProfile?(profile.id) }
+            }
+        } message: {
+            Text(L10n.string(
+                "flownet_profile_delete_confirm_message",
+                fallback: "Its library, watch history, settings and sign-ins are removed from this Apple TV. This can't be undone."
+            ))
+        }
         .onChange(of: activeProfile) { _, _ in refreshEditableName() }
         // Signing out removes the account and its local data from this Apple
         // TV, so it is confirmed first, as on Android.
@@ -3186,12 +2985,9 @@ private struct AppearanceSettingsView: View {
     @AppStorage(SettingsKey.liquidGlassCards) private var liquidGlassCards = true
     @AppStorage(SettingsKey.showCalendarTab) private var showCalendarTab = true
     @AppStorage(SettingsKey.useTopNavigation) private var useTopNavigation = false
-    @AppStorage(SettingsKey.useNuvioRail) private var useNuvioRail = false
     @AppStorage(SettingsKey.doubleBackToExit) private var doubleBackToExit = false
-    @AppStorage(SettingsKey.continueWatchingPerishAnimation) private var continueWatchingPerishAnimation = false
-    // Kept on this Apple TV, outside profiles and sync (`NuvioBranding`).
-    @AppStorage(NuvioBranding.key, store: .standard) private var nuvioBranding = false
-    @AppStorage(NuvioBranding.appIconKey, store: .standard) private var appIcon = NuvioAppIcon.original.rawValue
+    // Kept on this Apple TV, outside profiles and sync (`FlowNetBranding`).
+    @AppStorage(FlowNetBranding.appIconKey, store: .standard) private var appIcon = NuvioAppIcon.original.rawValue
     @AppStorage(SettingsKey.showWatchPartyTab) private var showWatchPartyTab = true
     @AppStorage(SettingsKey.nativeIPTVEnabled) private var nativeIPTVEnabled = false
     @AppStorage(SettingsKey.customPosterURLPattern) private var customPosterURLPattern = ""
@@ -3327,53 +3123,22 @@ private struct AppearanceSettingsView: View {
                 .disabled(useTopNavigation)
             }
 
+            // Fork (FlowNet): App Style, the FlowNet app icon colourways. Replaces Nuvio Android TV
+            // Styling (Nuvio Icon Sidebar, Continue Watching Perish Animation, Nuvio Branding).
             SettingsGroup(
-                title: L10n.string("appearance_nuvio_android_tv_styling", fallback: "Nuvio Android TV Styling"),
+                title: L10n.string("flownet_appearance_app_style", fallback: "App Style"),
                 subtitle: L10n.string(
-                    "appearance_nuvio_android_tv_styling_subtitle",
-                    fallback: "Android TV and desktop appearance options for navigation, animations, and layouts"
+                    "flownet_appearance_app_style_subtitle",
+                    fallback: "The FlowNet app icon on the Home Screen"
                 )
             ) {
-                SettingsToggleRow(
-                    title: L10n.string("settings_nuvio_rail", fallback: "Nuvio Icon Sidebar"),
-                    subtitle: L10n.string(
-                        "settings_nuvio_rail_subtitle",
-                        fallback: "A slim icon rail like Nuvio on Android TV, desktop, and mobile, in place of the Apple TV sidebar. Collection pages aren't listed in it."
-                    ),
-                    isOn: $useNuvioRail,
-                    accentColor: accentColor
-                )
-                .opacity(useTopNavigation ? 0.46 : 1)
-                .disabled(useTopNavigation)
-
-                SettingsToggleRow(
-                    title: L10n.string("appearance_cw_perish_animation", fallback: "Continue Watching Perish Animation"),
-                    subtitle: L10n.string(
-                        "appearance_cw_perish_animation_subtitle",
-                        fallback: "Dissolve a card into drifting particles when removing it from Continue Watching"
-                    ),
-                    isOn: $continueWatchingPerishAnimation,
-                    accentColor: accentColor
-                )
-
-                SettingsToggleRow(
-                    title: L10n.string("tvos_settings_nuvio_branding", fallback: "Nuvio Branding"),
-                    subtitle: L10n.string(
-                        "tvos_settings_nuvio_branding_subtitle",
-                        fallback: "The Nuvio launch banner, sign-in screen and profile loading screen, as on Android TV. Kept on this Apple TV."
-                    ),
-                    isOn: $nuvioBranding,
-                    accentColor: accentColor
-                )
-
-                // Fork (FlowNet): FlowNet's icons, whatever Nuvio Branding is set to.
                 SettingsAppIconRow(
                     selection: $appIcon,
                     accentColor: accentColor,
                     title: L10n.string("tvos_settings_app_icon", fallback: "App Icon"),
                     subtitle: (NuvioAppIcon(rawValue: appIcon) ?? .original).label
                 )
-                .onChange(of: appIcon) { _, _ in NuvioBranding.applyIcon() }
+                .onChange(of: appIcon) { _, _ in FlowNetBranding.applyIcon() }
             }
 
             SettingsGroup(
@@ -6436,7 +6201,10 @@ private struct IntegrationSettingsView: View {
 
                 if watchProgressSource != .nuvioSync {
                     SettingsToggleRow(
-                        title: L10n.string("tvos_settings_nuvio_sync_scrobble", fallback: "Nuvio Sync"),
+                        // Fork (FlowNet): the local ledger, synced only with a Nuvio Account.
+                        title: FlowNetAccountMode.isLocal
+                            ? FlowNetAccountMode.localSourceLabel
+                            : L10n.string("tvos_settings_nuvio_sync_scrobble", fallback: "Nuvio Sync"),
                         subtitle: L10n.string(
                             "tvos_settings_nuvio_sync_scrobble_subtitle",
                             fallback: "Also save playback progress and watched episodes when another source is selected."
@@ -8010,7 +7778,7 @@ private struct MALOptionsSheet: View {
                     title: L10n.string("settings_mal_howto_title", fallback: "How to Log In"),
                     paragraphs: [
                         L10n.string("settings_mal_howto_1", fallback: "1. Create a free account at **myanimelist.net/register.php**."),
-                        L10n.string("settings_mal_howto_2", fallback: "2. Open **myanimelist.net/apiconfig** → *Create ID*: App Type **other**, **App Redirect URL** = the address shown below, Homepage URL anything (e.g. github.com/Chav1a/FlowNetTV), Non-Commercial, Hobbyist."),
+                        L10n.string("settings_mal_howto_2", fallback: "2. Open **myanimelist.net/apiconfig** → *Create ID*: App Type **other**, **App Redirect URL** = the address shown below, Homepage URL anything (e.g. github.com/Chav1a/FlowNet), Non-Commercial, Hobbyist."),
                         L10n.string("settings_mal_howto_3", fallback: "3. Copy the **Client ID** into the field below."),
                         L10n.string("settings_mal_howto_4", fallback: "4. Scan the QR code with your phone on the same Wi-Fi, log in to MAL and tap *Allow*.")
                     ]
@@ -11724,7 +11492,9 @@ private struct SimklConnectedSettingsSheet: View {
             isPresented: $showingHistoryTransferSources,
             titleVisibility: .visible
         ) {
-            Button(L10n.string("simkl_transfer_from_nuvio_sync", fallback: "From Nuvio Sync")) {
+            Button(FlowNetAccountMode.isLocal
+                   ? L10n.string("flownet_simkl_transfer_from_local", fallback: "From Local")
+                   : L10n.string("simkl_transfer_from_nuvio_sync", fallback: "From Nuvio Sync")) {
                 viewModel.transferWatchHistory(from: .nuvioSync)
             }
             if viewModel.isTraktTransferAvailable {
@@ -11741,7 +11511,9 @@ private struct SimklConnectedSettingsSheet: View {
             isPresented: $showingLibraryTransferSources,
             titleVisibility: .visible
         ) {
-            Button(L10n.string("simkl_transfer_from_nuvio_library", fallback: "From Nuvio Library")) {
+            Button(FlowNetAccountMode.isLocal
+                   ? L10n.string("flownet_simkl_transfer_from_local", fallback: "From Local")
+                   : L10n.string("simkl_transfer_from_nuvio_library", fallback: "From Nuvio Library")) {
                 viewModel.transferLibrary(from: .nuvioLibrary)
             }
             if viewModel.isTraktTransferAvailable {
@@ -11758,7 +11530,9 @@ private struct SimklConnectedSettingsSheet: View {
             isPresented: $showingProgressTransferSources,
             titleVisibility: .visible
         ) {
-            Button(L10n.string("simkl_transfer_from_nuvio_sync", fallback: "From Nuvio Sync")) {
+            Button(FlowNetAccountMode.isLocal
+                   ? L10n.string("flownet_simkl_transfer_from_local", fallback: "From Local")
+                   : L10n.string("simkl_transfer_from_nuvio_sync", fallback: "From Nuvio Sync")) {
                 viewModel.transferProgress(from: .nuvioSync)
             }
             if viewModel.isTraktTransferAvailable {
@@ -15425,7 +15199,6 @@ private struct AboutSettingsView: View {
                         ReleaseQRCodeSheet(release: release)
                     }
                 }
-                SettingsInfoRow(title: L10n.string("tvos_settings_engine_core", fallback: "Engine Core"), value: L10n.string("tvos_settings_pure_swift", fallback: "Pure Swift"))
                 SettingsInfoRow(title: L10n.string("tvos_settings_playback_stack", fallback: "Playback Stack"), value: "AetherEngine / MPVKit")
                 SettingsInfoRow(title: L10n.string("tvos_settings_catalog_protocol", fallback: "Catalog Protocol"), value: L10n.string("tvos_settings_stremio_compatible", fallback: "Stremio compatible"))
             }
@@ -15658,7 +15431,7 @@ private struct LicensesAttributionsSheet: View {
         LicenseEntry(
             id: "flownet",
             title: "FlowNet",
-            body: "An independently maintained Apple TV media player, originally forked from NuvioTVOS (github.com/bobsupra/NuvioTVOS), with built-in Newznab indexer support. Thanks to the original Nuvio developers, the NuvioTVOS developers and all contributors. Not affiliated with Nuvio. Source code: github.com/Chav1a/FlowNetTV",
+            body: "An independently maintained Apple TV media player, originally forked from NuvioTVOS (github.com/bobsupra/NuvioTVOS), with built-in Newznab indexer support. Thanks to the original Nuvio developers, the NuvioTVOS developers and all contributors. Not affiliated with Nuvio. Source code: github.com/Chav1a/FlowNet",
             license: "GPL-3.0"
         ),
         LicenseEntry(
@@ -15745,7 +15518,7 @@ private struct LicensesAttributionsSheet: View {
         LicenseEntry(
             id: "aetherengine",
             title: "AetherEngine 7.66.0",
-            body: "Primary playback engine, Copyright (C) 2026 Vincent Herbst. Source: github.com/superuser404notfound/AetherEngine/tree/7.66.0; the patched copy FlowNet builds is Vendor/AetherEngine in its source (github.com/Chav1a/FlowNetTV).",
+            body: "Primary playback engine, Copyright (C) 2026 Vincent Herbst. Source: github.com/superuser404notfound/AetherEngine/tree/7.66.0; the patched copy FlowNet builds is Vendor/AetherEngine in its source (github.com/Chav1a/FlowNet).",
             license: "LGPL-3.0 + App Store exception"
         ),
         LicenseEntry(
@@ -15793,7 +15566,7 @@ private struct LicensesAttributionsSheet: View {
         LicenseEntry(
             id: "license-texts",
             title: "License texts and source",
-            body: "Full license texts and every component's notices are included in this app (GPL-3.0.txt, LGPL-3.0.txt, LGPL-2.1.txt, Apache-2.0.txt, AetherEngine-LICENSE.txt, THIRD_PARTY_NOTICES.txt). Source records, RELINKING.md, build scripts and NOTICE.md, THIRD_PARTY_NOTICES.md, LEGAL.md and PRIVACY.md: github.com/Chav1a/FlowNetTV.",
+            body: "Full license texts and every component's notices are included in this app (GPL-3.0.txt, LGPL-3.0.txt, LGPL-2.1.txt, Apache-2.0.txt, AetherEngine-LICENSE.txt, THIRD_PARTY_NOTICES.txt). Source records, RELINKING.md, build scripts and NOTICE.md, THIRD_PARTY_NOTICES.md, LEGAL.md and PRIVACY.md: github.com/Chav1a/FlowNet.",
             license: "GPL-3.0"
         ),
         LicenseEntry(

@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Downloads / Releases
-    url: https://github.com/Chav1a/FlowNetTV/releases
+    url: https://github.com/Chav1a/FlowNet/releases
     about: Grab the latest release here.
   - name: Documentation
-    url: https://github.com/Chav1a/FlowNetTV/blob/main/README.md
+    url: https://github.com/Chav1a/FlowNet/blob/main/README.md
     about: Read the README for setup and usage details.

@@ -4,32 +4,23 @@ import os
 
 private let brandingLog = Logger(subsystem: "chav1a.flownet", category: "branding")
 
-/// Settings > Look > Appearance > Nuvio Android TV Styling > Nuvio Branding:
-/// the Nuvio look of the Android TV and desktop apps, that is the Nuvio app
-/// icon, the launch banner, the sign-in screen and the profile loading screen.
-/// Off by default, which keeps the app's own look.
+/// Fork (FlowNet): Settings > Appearance > App Style > App Icon, the FlowNet logo in six
+/// colourways. The choice belongs to this Apple TV, not to a profile or the account: the icon
+/// belongs to the app. It lives in the standard defaults, outside settings sync.
 ///
-/// The choice belongs to this Apple TV, not to a profile or the account: the
-/// sign-in screen shows before any profile exists, and the icon belongs to the
-/// app. Both keys live in the standard defaults, outside settings sync.
-enum NuvioBranding {
-    static let key = "nuvio.tv.device.nuvioBranding"
-    /// The icon chosen under App Icon. Fork (FlowNet): FlowNet's own icons, used whether or not
-    /// the switch is on.
+/// FlowNet always uses its own splash, welcome, sign-in and profile loading screens; the
+/// inherited Nuvio Branding switch (`nuvio.tv.device.nuvioBranding`) is gone, and a value left
+/// by an earlier build is ignored.
+enum FlowNetBranding {
+    /// Unchanged from earlier builds, so the chosen icon is kept.
     static let appIconKey = "nuvio.tv.device.appIcon"
-
-    /// Reads the switch as `@AppStorage` does, so a `-nuvio.tv.device.nuvioBranding YES`
-    /// launch argument counts too.
-    static var isOn: Bool {
-        UserDefaults.standard.bool(forKey: key)
-    }
 
     static var appIcon: NuvioAppIcon {
         NuvioAppIcon(rawValue: UserDefaults.standard.string(forKey: appIconKey) ?? "") ?? .original
     }
 
-    /// Puts the Home Screen icon in line with the chosen icon (Fork (FlowNet): FlowNet's icons,
-    /// no longer tied to Nuvio Branding). tvOS shows its own notice when the icon changes.
+    /// Puts the Home Screen icon in line with the chosen icon. tvOS shows its own notice when the
+    /// icon changes.
     @MainActor
     static func applyIcon() {
         let app = UIApplication.shared
@@ -86,37 +77,18 @@ enum NuvioAppIcon: String, CaseIterable, Identifiable {
     var previewImageName: String { "FlowNetIconPreview\(assetSuffix)" }
 }
 
-/// The splash over the app's first second: the Nuvio banner with Nuvio
-/// Branding on, or the app's own wordmark with it off. It stands in for the
-/// launch screen, which tvOS fixes at build time and so can't follow the
-/// switch. The launch screen itself shows only the splash background colour.
+/// The splash over the app's first second: the FlowNet wordmark fitted to the screen on the
+/// splash background, as the launch screen shows it, faded out once the app is drawn.
 struct LaunchSplashOverlay: View {
     @State private var visible = true
-    /// Read once: the splash belongs to this launch.
-    private let nuvioBranding = NuvioBranding.isOn
-
-    private static let banner: UIImage? = {
-        guard let path = Bundle.main.path(forResource: "NuvioLaunchBanner", ofType: "png") else { return nil }
-        return UIImage(contentsOfFile: path)
-    }()
 
     var body: some View {
         if visible {
-            Group {
-                if nuvioBranding, let banner = Self.banner {
-                    Image(uiImage: banner)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                } else {
-                    // The app's own launch screen: the wordmark fitted to
-                    // the screen on the splash background.
-                    ZStack {
-                        Color("SplashScreenBackground")
-                        Image("SplashScreenLegacy")
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                    }
-                }
+            ZStack {
+                Color("SplashScreenBackground")
+                Image("SplashScreenLegacy")
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)

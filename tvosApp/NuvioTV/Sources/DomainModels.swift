@@ -1190,6 +1190,85 @@ public class ProfileViewModel: ObservableObject {
         WatchedStore.setActiveProfile(guest.id)
         CollectionsStore.setActiveProfile(guest.id)
     }
+
+    // MARK: - Fork (FlowNet): Local Account
+
+    /// The primary profile a Local Account starts with.
+    static let localMainProfileID = "1"
+    static let localMainProfileName = "Main"
+
+    /// Whether this Apple TV holds profiles of its own, not just the placeholder a fresh install
+    /// or a sign-out leaves.
+    public var hasLocalProfiles: Bool {
+        profiles.contains { $0.id != "guest" }
+    }
+
+    /// Fork (FlowNet): a Local Account starts with one primary profile, Main. Existing profiles
+    /// stay as they are; only the placeholder a fresh install or a sign-out leaves is replaced.
+    public func setUpLocalAccount() {
+        loadProfiles()
+        guard !hasLocalProfiles else {
+            loadActiveProfile()
+            return
+        }
+        let main = Profile(
+            id: Self.localMainProfileID,
+            name: Self.localMainProfileName,
+            isPinProtected: false,
+            isAdmin: true,
+            avatarId: ""
+        )
+        if let profileManager {
+            do {
+                try profileManager.replaceProfiles([main])
+                try profileManager.switchProfile(id: main.id)
+            } catch {
+                print("Failed to create the Local Account profile: \(error)")
+            }
+            loadProfiles()
+        } else {
+            profiles = [main]
+        }
+        loadActiveProfile()
+    }
+
+    /// Fork (FlowNet): deletes a Local Account profile and what this Apple TV keeps for it: its
+    /// settings, library, Continue Watching, watch history, collections, PIN and sign-ins. The
+    /// primary profile can't be deleted. A deleted active profile first hands over to the primary
+    /// one, so no store is left pointing at it. A Nuvio Account manages its profiles on the account.
+    @discardableResult
+    public func deleteLocalProfile(id: String) -> Bool {
+        guard FlowNetAccountMode.isLocal,
+              let profileManager,
+              let profile = profiles.first(where: { $0.id == id }),
+              !profile.isAdmin,
+              let primary = profiles.first(where: { $0.isAdmin && $0.id != id }) else { return false }
+        if activeProfile?.id == id || ProfileSettings.activeProfileID == id {
+            do {
+                try profileManager.switchProfile(id: primary.id)
+            } catch {
+                print("Failed to leave the profile being deleted: \(error)")
+                return false
+            }
+            loadActiveProfile()
+        }
+        do {
+            try profileManager.deleteProfile(id: id)
+        } catch {
+            print("Failed to delete profile: \(error)")
+            return false
+        }
+        ContinueWatchingStore.eraseProfile(id)
+        LibraryStore.eraseProfile(id)
+        WatchedStore.eraseProfile(id)
+        CollectionsStore.eraseProfile(id)
+        ProfileSettings.eraseProfile(id)
+        if UserDefaults.standard.string(forKey: "nuvio.lastActiveProfileId") == id {
+            UserDefaults.standard.set(primary.id, forKey: "nuvio.lastActiveProfileId")
+        }
+        loadProfiles()
+        return true
+    }
 }
 
 /// Preview/test helper that returns canned catalog search hits.

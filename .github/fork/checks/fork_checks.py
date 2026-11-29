@@ -126,7 +126,7 @@ class TechnicalIdentity(unittest.TestCase):
         self.assertIsInstance(feed["announcements"], list)
 
     def test_update_check_follows_flownet_releases(self):
-        self.assertIn('static let repository = "Chav1a/FlowNetTV"',
+        self.assertIn('static let repository = "Chav1a/FlowNet"',
                       read("tvosApp/NuvioTV/Sources/Core/Updates/FlowNetRelease.swift"))
         service = read("tvosApp/NuvioTV/Sources/Core/Updates/ReleaseUpdateService.swift")
         self.assertNotIn("bobsupra/NuvioTVOS", service)
@@ -288,7 +288,7 @@ class Workflows(unittest.TestCase):
         for name in self.WORKFLOWS:
             text = read(f".github/workflows/{name}")
             self.assertNotIn("Chav1a/NuvioTVOS", text, name)
-            self.assertIn("github.repository == 'Chav1a/FlowNetTV'", text, name)
+            self.assertIn("github.repository == 'Chav1a/FlowNet'", text, name)
             # Independent: no workflow fetches, merges or watches NuvioTVOS.
             self.assertNotIn("github.com/bobsupra/NuvioTVOS.git", text, name)
             self.assertNotIn("repos/bobsupra", text, name)
@@ -346,6 +346,8 @@ class Workflows(unittest.TestCase):
             '            "HEADER_SEARCH_PATHS": ["$(inherited)", "$(SRCROOT)/../Vendor/LibTorrent"],',
             '        .local(path: "../Vendor/LibTorrent"),',
             '        .local(path: "../Vendor/NodeMobile"),',
+            # Nuvio Branding's launch banner (FORK.md, "App Style").
+            '        "NuvioTV/NuvioLaunchBanner.png",',
         }
         # Upstream lines FlowNet replaces: its own identity and icons (FORK.md, "What FlowNet changes").
         replaced = {
@@ -448,6 +450,75 @@ class RemovedIntegrations(unittest.TestCase):
         self.assertNotIn("tvos_settings_p2p_consent_enable", details)
         self.assertNotIn("TorrentSettings.setEnabled(true)", details)
         self.assertIn('"flownet_torrent_source_unsupported"', details)
+
+
+class AccountAndAppStyle(unittest.TestCase):
+    """The welcome screen's account choice, Local Account, App Style and the About section (1.0.1)."""
+
+    WELCOME = "tvosApp/NuvioTV/Sources/UI/Auth/FlowNetWelcomeView.swift"
+
+    def test_welcome_screen_uses_the_approved_design(self):
+        welcome = read(self.WELCOME)
+        for text in ("Welcome to FlowNet", "Choose your account.", "Synchronize across your devices.",
+                     "Continue without signing in.", "You can manage your account later in Settings.",
+                     "Capsule()", '"NuvioAccountMark"', '"person.fill"', '"chevron.right"', ".focusSection()"):
+            self.assertIn(text, welcome, text)
+        for colour in ("#0C0D10", "#191A1F", "#2C2D33", "#303137", "#E8E8EC", "#FFFFFF", "#92949E",
+                       "#B9BAC3", "#191A20", "#292A30"):
+            self.assertIn(f'Color(hex: "{colour}")', welcome, colour)
+        mode = read("tvosApp/NuvioTV/Sources/Core/Accounts/FlowNetAccountMode.swift")
+        self.assertIn('"Nuvio Account"', mode)
+        self.assertIn('"Local Account"', mode)
+
+    def test_local_account_never_reaches_nuvio_sync_or_icloud(self):
+        sync = read("tvosApp/NuvioTV/Sources/Core/Sync/NuvioSyncService.swift")
+        self.assertGreaterEqual(sync.count("FlowNetAccountMode.isLocal"), 3)
+        for function in ("private func schedulePull(", "func schedulePush(", "private func ensureStillSyncing("):
+            body = sync[sync.index(function):]
+            body = body[:body.index("\n    }\n")]
+            self.assertIn("FlowNetAccountMode.isLocal", body, function)
+        icloud = read("tvosApp/NuvioTV/Sources/Core/Sync/ICloudSettingsSyncManager.swift")
+        self.assertIn("isEnabled && !FlowNetAccountMode.isLocal", icloud)
+        self.assertEqual(icloud.count("guard isActive"), 3)
+
+    def test_inherited_styling_features_are_gone(self):
+        settings = read(SETTINGS)
+        for needle in ("Nuvio Android TV Styling", "settings_nuvio_rail", "useNuvioRail", "Perish",
+                       "continueWatchingPerishAnimation", "tvos_settings_nuvio_branding", "NuvioBranding",
+                       "SettingsPageGroup", "nuvioRailExitCount"):
+            self.assertNotIn(needle, settings, needle)
+        self.assertIn('"flownet_appearance_app_style", fallback: "App Style"', settings)
+        style = region(settings, "            // Fork (FlowNet): App Style", "            SettingsGroup(\n                title: L10n.string(\"tvos_appearance_focus_outline\"")
+        self.assertEqual(style.count("SettingsAppIconRow("), 1)
+        self.assertNotIn("SettingsToggleRow(", style)
+        app = read("tvosApp/NuvioTV/Sources/NuvioTVApp.swift")
+        for needle in ("TVNuvioRail", "nuvioRail", "CardDisintegration", "NuvioLoginView", "ProfileLoadingSplash",
+                       "nuvioBranding"):
+            self.assertNotIn(needle, app, needle)
+        for path in ("tvosApp/NuvioTV/Sources/UI/Components/CardDisintegration.swift",
+                     "tvosApp/NuvioTV/Sources/UI/Auth/NuvioLoginView.swift",
+                     "tvosApp/NuvioTV/Sources/UI/Branding/ProfileLoadingSplash.swift",
+                     "tvosApp/NuvioTV/NuvioLaunchBanner.png",
+                     "tvosApp/NuvioTV/Images.xcassets/NuvioWordmark.imageset"):
+            self.assertFalse(os.path.exists(os.path.join(ROOT, path)), path)
+        catalog = json.loads(read("tvosApp/NuvioTV/Resources/AppLanguageCatalog.json"))
+        for language, table in catalog.items():
+            for key in ("tvos_settings_engine_core", "tvos_settings_pure_swift", "auth_continue_without_account"):
+                self.assertNotIn(key, table, f"{language}: {key}")
+
+    def test_about_keeps_its_rows_without_engine_core(self):
+        about = region(read(SETTINGS), "private struct AboutSettingsView: View {")
+        self.assertNotIn("Engine Core", about)
+        self.assertNotIn("Pure Swift", about)
+        self.assertIn('value: "AetherEngine / MPVKit"', about)
+        self.assertIn('"tvos_settings_stremio_compatible", fallback: "Stremio compatible"', about)
+
+    def test_no_active_reference_to_the_old_repository_name(self):
+        # The published v1.0.0 notes are history; this check names the old repository itself.
+        allowed = {"release/flownet/v1.0.0.md", ".github/fork/checks/fork_checks.py"}
+        found = subprocess.run(["git", "-C", ROOT, "grep", "-l", "Chav1a/FlowNet" + "TV", "--", "."],
+                               capture_output=True, text=True).stdout.splitlines()
+        self.assertEqual(set(found) - allowed, set())
 
 
 class LegalNotices(unittest.TestCase):

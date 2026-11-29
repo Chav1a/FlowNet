@@ -147,7 +147,6 @@ let appTarget: Target = .target(
         "NuvioTV/Resources/FlowNetLicenses/*.txt",
         "NuvioTV/Fonts/inter_variable.ttf",
         "NuvioTV/SplashScreen.storyboard",
-        "NuvioTV/NuvioLaunchBanner.png",
         "NuvioTV/Resources/SceneModels/SFace.mlpackage",
         "NuvioTV/Resources/SceneModels/YuNet.mlpackage",
         "NuvioTV/Resources/SceneModels/SFace-LICENSE.txt",

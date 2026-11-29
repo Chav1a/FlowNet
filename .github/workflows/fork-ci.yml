@@ -1,4 +1,4 @@
-# FlowNet CI (Chav1a/FlowNetTV).
+# FlowNet CI (Chav1a/FlowNet).
 # Lightweight checks first (gate logic, release versions, identity, icons, settings navigation,
 # privacy, workflows), then builds the unsigned tvOS IPA with scripts/build-ipa.sh and runs
 # scripts/test-tvos.sh (both inherited from NuvioTVOS) on GitHub's hosted `xcode-27` image (free
@@ -61,7 +61,7 @@ permissions:
 jobs:
   gate-logic:
     name: Lightweight checks
-    if: github.repository == 'Chav1a/FlowNetTV'
+    if: github.repository == 'Chav1a/FlowNet'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -104,7 +104,7 @@ jobs:
   build:
     name: Build unsigned IPA
     needs: gate-logic
-    if: github.repository == 'Chav1a/FlowNetTV' && !inputs.checks_only
+    if: github.repository == 'Chav1a/FlowNet' && !inputs.checks_only
     runs-on: xcode-27
     timeout-minutes: 90
     outputs:
@@ -316,7 +316,7 @@ jobs:
     env:
       XCODE_XCCONFIG_FILE: ${{ github.workspace }}/.github/fork/Fork.xcconfig
     needs: gate-logic
-    if: github.repository == 'Chav1a/FlowNetTV' && !inputs.checks_only
+    if: github.repository == 'Chav1a/FlowNet' && !inputs.checks_only
     runs-on: xcode-27
     timeout-minutes: 90
     steps:

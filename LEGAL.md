@@ -25,7 +25,7 @@ by law, as sections 15 and 16 of the GPL-3.0 set out.
 ## Copyright concerns
 
 - **This repository's code, documents, images or app package:** open an
-  [issue](https://github.com/Chav1a/FlowNetTV/issues), or send a notice through GitHub's
+  [issue](https://github.com/Chav1a/FlowNet/issues), or send a notice through GitHub's
   [DMCA takedown process](https://docs.github.com/en/site-policy/content-removal-policies/dmca-takedown-policy).
 - **Media offered by an indexer, provider, add-on, plugin or other service:** contact that
   service. FlowNet can't see or remove that media.

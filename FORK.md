@@ -25,9 +25,24 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
   `com.nuvio.app.tv`, `stremio`). Settings keys, sync formats and Keychain service names are
   unchanged, so Nuvio Account sync works as before.
 - **Branding:** display name "FlowNet" (`Info.plist`), app icon, Top Shelf images and splash
-  (generated from `.github/fork/branding/`), and the App Icon choices: the FlowNet logo in six
-  colourways (`make-icon-variants.ps1`), no longer tied to Nuvio Branding, which still offers
-  Nuvio's launch banner, sign-in and loading screens.
+  (generated from `.github/fork/branding/`). FlowNet always uses its own splash, welcome and profile
+  loading screens; the Nuvio sign-in keeps the Nuvio name because it signs in to that service.
+- **Account choice (since 1.0.1):** after the splash, the welcome screen
+  (`UI/Auth/FlowNetWelcomeView.swift`) offers **Nuvio Account** (the existing Nuvio sign-in and
+  sync, unchanged) or **Local Account** (upstream's "continue without account", with a primary
+  profile, Main). The mode (`Core/Accounts/FlowNetAccountMode.swift`) follows the session: existing
+  sessions stay Nuvio Accounts. With Local Account, Nuvio sync and iCloud settings sync don't run
+  (guards in `NuvioSyncService` and `ICloudSettingsSyncManager`, not only in the interface),
+  Continue Watching and Library sources read "Local", and Settings → Account can delete a
+  non-primary profile with its data. Choosing Nuvio Account while Local Account profiles exist
+  first runs, after confirmation, the same local reset as a Nuvio sign-out, so local data is never
+  merged into or uploaded to an account.
+- **App Style:** Settings → Appearance → App Style holds only the App Icon picker: the FlowNet logo
+  in six colourways (`make-icon-variants.ps1`). Upstream's Nuvio Android TV Styling (Nuvio Icon
+  Sidebar, Continue Watching Perish Animation and Nuvio Branding, with its banner, sign-in and
+  loading screens) is removed; values earlier builds stored are ignored, and the account settings
+  payload never contained them.
+- **About:** without the "Engine Core: Pure Swift" row.
 - **Announcements:** read from this repository's `announcements.json` (ANNOUNCEMENTS.md).
 - **Removed integrations:** native torrent playback (LibTorrentEngine), Real-Debrid, TorBox,
   Premiumize and the built-in AIOStreams (Node.js). Shared interfaces stay so upstream code

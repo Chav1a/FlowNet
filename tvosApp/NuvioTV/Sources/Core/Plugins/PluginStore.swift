@@ -654,6 +654,28 @@ enum PluginSettingsVault {
         store.set(store.integer(forKey: PluginSettingsSync.revisionKey) &+ 1, forKey: PluginSettingsSync.revisionKey)
     }
 
+    /// Fork (FlowNet): removes every scraper's settings of a deleted Local Account profile, whose
+    /// id a later profile may reuse.
+    static func removeAll(profileScope: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnAttributes as String: kCFBooleanTrue as Any,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var items: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &items) == errSecSuccess,
+              let attributes = items as? [[String: Any]] else { return }
+        for account in attributes.compactMap({ $0[kSecAttrAccount as String] as? String })
+        where account.hasSuffix(".\(profileScope)") {
+            SecItemDelete([
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: account
+            ] as CFDictionary)
+        }
+    }
+
     private static func baseQuery(_ scraperID: String, _ profileScope: String) -> [String: Any] {
         let account = SHA256.hash(data: Data(scraperID.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
         return [

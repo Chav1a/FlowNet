@@ -1761,7 +1761,7 @@ enum SimklHistoryTransferSource: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .nuvioSync: return "Nuvio Sync"
+        case .nuvioSync: return FlowNetAccountMode.isLocal ? FlowNetAccountMode.localSourceLabel : "Nuvio Sync"
         case .trakt: return "Trakt"
         }
     }
@@ -2042,7 +2042,7 @@ enum SimklLibraryTransferSource: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .nuvioLibrary: return "Nuvio Library"
+        case .nuvioLibrary: return FlowNetAccountMode.isLocal ? FlowNetAccountMode.localSourceLabel : "Nuvio Library"
         case .trakt: return "Trakt"
         }
     }
@@ -2624,7 +2624,7 @@ enum SimklProgressTransferSource: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .nuvioSync: return "Nuvio Sync"
+        case .nuvioSync: return FlowNetAccountMode.isLocal ? FlowNetAccountMode.localSourceLabel : "Nuvio Sync"
         case .trakt: return "Trakt"
         }
     }

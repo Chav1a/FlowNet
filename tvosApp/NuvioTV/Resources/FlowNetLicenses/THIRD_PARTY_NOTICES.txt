@@ -8,7 +8,7 @@ Nuvio Android TV app (https://github.com/NuvioMedia/NuvioTV, GPL-3.0). FlowNet i
 affiliated with Nuvio.
 
 FlowNet app source, build scripts and dependency information are available at
-https://github.com/Chav1a/FlowNetTV. See THIRD_PARTY_NOTICES.md and FORK.md.
+https://github.com/Chav1a/FlowNet. See THIRD_PARTY_NOTICES.md and FORK.md.
 
 This app includes the components below. Their full license texts are included with this app:
 GPL-3.0.txt, LGPL-3.0.txt, LGPL-2.1.txt, Apache-2.0.txt and AetherEngine-LICENSE.txt; the

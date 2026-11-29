@@ -43,12 +43,12 @@ final class AtvloadlyServiceTests: XCTestCase {
 
     private static let release = ReleaseUpdateMetadata(
         tagName: "tvos-beta-3.4.7",
-        releaseURLString: "https://github.com/Chav1a/FlowNetTV/releases/tag/tvos-beta-3.4.7"
+        releaseURLString: "https://github.com/Chav1a/FlowNet/releases/tag/tvos-beta-3.4.7"
     )!
 
     private static let nextRelease = ReleaseUpdateMetadata(
         tagName: "tvos-beta-3.4.8",
-        releaseURLString: "https://github.com/Chav1a/FlowNetTV/releases/tag/tvos-beta-3.4.8"
+        releaseURLString: "https://github.com/Chav1a/FlowNet/releases/tag/tvos-beta-3.4.8"
     )!
 
     // MARK: - Client
@@ -313,7 +313,7 @@ final class AtvloadlyServiceTests: XCTestCase {
     func testCheckNowSkipsTheDailyLimit() async {
         AtvloadlyURLProtocolStub.handler = { request in
             Self.response(for: request, json: """
-            {"tag_name":"tvos-beta-3.4.7","html_url":"https://github.com/Chav1a/FlowNetTV/releases/tag/tvos-beta-3.4.7","prerelease":false,"draft":false}
+            {"tag_name":"tvos-beta-3.4.7","html_url":"https://github.com/Chav1a/FlowNet/releases/tag/tvos-beta-3.4.7","prerelease":false,"draft":false}
             """)
         }
         let configuration = URLSessionConfiguration.ephemeral

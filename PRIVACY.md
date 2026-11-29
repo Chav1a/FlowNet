@@ -23,7 +23,8 @@ services (title IDs, your key); tracking services (what you watch); Plex, Jellyf
 sources; Google Gemini or OpenRouter for AI features you turn on (with your key). The update check
 and announcements (both can be turned off in About) contact GitHub.
 
-**Nuvio Account** (optional) is operated by the Nuvio project at `api.nuvio.tv`, or by a
+With a **Local Account** FlowNet signs in to nothing: profiles, library and watch history stay on
+this Apple TV, and iCloud settings sync stays off. **Nuvio Account** (optional) is operated by the Nuvio project at `api.nuvio.tv`, or by a
 self-hosted backend you configure, not by FlowNet. While you're signed in, it syncs profiles,
 settings, library, progress, add-ons, plugins, TMDB/MDBList keys and stored Debrid values (passed
 through unchanged), and Usenet servers only if you turn on Save to Nuvio Account. It also lists
@@ -38,4 +39,4 @@ plain-HTTP pages on your home network. The phone page needs the random key from 
 after 30 minutes or 20 wrong keys, and never sends back stored keys or passwords. Use these pages
 only on a network you trust.
 
-Questions: [issues](https://github.com/Chav1a/FlowNetTV/issues).
+Questions: [issues](https://github.com/Chav1a/FlowNet/issues).

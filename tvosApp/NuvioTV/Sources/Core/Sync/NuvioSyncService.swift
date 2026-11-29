@@ -930,6 +930,10 @@ final class NuvioSyncManager: ObservableObject {
             Self.accountSyncDiagnostic = "not authenticated"
             return
         }
+        guard !FlowNetAccountMode.isLocal else {
+            Self.accountSyncDiagnostic = "local account"
+            return
+        }
         if !force, pullTask != nil { return }
 
         // A forced pull for the account+profile already being pulled queues
@@ -1133,6 +1137,7 @@ final class NuvioSyncManager: ObservableObject {
     func schedulePush(scope: SyncPushScope = .all, delay: TimeInterval = 1.5) {
         guard AuthConfig.isConfigured else { return }
         guard authManager?.isAuthenticated == true else { return }
+        guard !FlowNetAccountMode.isLocal else { return }
         guard let key = currentSyncKey(), completedInitialPullKeys.contains(key) else { return }
 
         pendingPushScopes.insert(scope)
@@ -1239,6 +1244,8 @@ final class NuvioSyncManager: ObservableObject {
     private func ensureStillSyncing(profileId: String? = nil, accountId: String? = nil) throws {
         try Task.checkCancellation()
         guard authManager?.isAuthenticated == true else { throw CancellationError() }
+        // Fork (FlowNet): Local Account never talks to a Nuvio Account, whatever is stored.
+        guard !FlowNetAccountMode.isLocal else { throw CancellationError() }
         if let accountId {
             guard let authManager,
                   case let .fullAccount(currentUserId, _) = authManager.authState,

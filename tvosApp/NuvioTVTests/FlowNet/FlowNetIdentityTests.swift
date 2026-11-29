@@ -36,9 +36,9 @@ final class FlowNetIdentityTests: XCTestCase {
     }
 
     func testUpdatesAndAnnouncementsComeFromFlowNet() {
-        XCTAssertEqual(FlowNetRelease.repository, "Chav1a/FlowNetTV")
+        XCTAssertEqual(FlowNetRelease.repository, "Chav1a/FlowNet")
         XCTAssertEqual(AnnouncementService.feedEndpoint.absoluteString,
-                       "https://raw.githubusercontent.com/Chav1a/FlowNetTV/main/announcements.json")
+                       "https://raw.githubusercontent.com/Chav1a/FlowNet/main/announcements.json")
     }
 
     func testOriginalIsThePrimaryIcon() {

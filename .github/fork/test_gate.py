@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fork release gate (FlowNet, Chav1a/FlowNetTV).
+"""Fork release gate (FlowNet, Chav1a/FlowNet).
 
 Passes when the tvOS test run built, ran, and failed no test beyond upstream's known
 failures, and when every suite the fork requires ran and passed. Usage:
@@ -38,6 +38,10 @@ REQUIRED_SUITES = [
     "FlowNetHomeAddonRemovalTests",
     "FlowNetAddonToggleSyncTests",
     "FlowNetIdentityTests",
+    # FlowNet 1.0.1: the welcome screen's account choice, Local Account and its profiles, App Style.
+    "FlowNetAccountModeTests",
+    "FlowNetLocalProfileTests",
+    "FlowNetBrandingTests",
     # FlowNet: the removed integrations stay removed (FORK.md, "Removed integrations").
     "FlowNetRemovedIntegrationsTests",
     "DebridStreamPresentationTests",

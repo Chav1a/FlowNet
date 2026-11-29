@@ -381,7 +381,8 @@ enum TraktWatchProgressSource: String, CaseIterable, Codable, Hashable, Sendable
         case .simkl: return "Simkl"
         case .mdblist: return "MDBList"
         case .wetrakr: return "WeTrakr"
-        case .nuvioSync: return "Nuvio Sync"
+        // Fork (FlowNet): the same local ledger, which only a Nuvio Account syncs.
+        case .nuvioSync: return FlowNetAccountMode.isLocal ? FlowNetAccountMode.localSourceLabel : "Nuvio Sync"
         }
     }
 }
@@ -399,7 +400,8 @@ enum TraktLibrarySourceMode: String, CaseIterable, Hashable, Sendable {
         case .simkl: return "Simkl"
         case .mdblist: return "MDBList"
         case .wetrakr: return "WeTrakr"
-        case .local: return "Nuvio Library"
+        // Fork (FlowNet): the same local library, which only a Nuvio Account syncs.
+        case .local: return FlowNetAccountMode.isLocal ? FlowNetAccountMode.localSourceLabel : "Nuvio Library"
         }
     }
 }

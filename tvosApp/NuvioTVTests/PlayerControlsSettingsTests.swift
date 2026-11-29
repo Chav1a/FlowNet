@@ -3603,7 +3603,7 @@ final class ExternalPlayerTests: XCTestCase {
             XCTAssertNotNil(UIImage(named: name), name)
         }
         XCTAssertEqual(ExternalPlayer.builtIn.iconAssetName,
-                       ExternalPlayer.builtInIconAssetName(for: NuvioBranding.appIcon))
+                       ExternalPlayer.builtInIconAssetName(for: FlowNetBranding.appIcon))
     }
 
     func testSubtitleMenuFormatterExternalLabels() {

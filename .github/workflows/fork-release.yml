@@ -1,4 +1,4 @@
-# FlowNet release workflow (Chav1a/FlowNetTV).
+# FlowNet release workflow (Chav1a/FlowNet).
 #
 # Started by hand only. It plans FlowNet's next version (`vX.Y.Z`, patch by default) and build
 # number from FlowNet's own published releases, builds and tests the chosen commit of `main`
@@ -43,7 +43,7 @@ concurrency:
 jobs:
   prepare:
     name: Plan the release
-    if: github.repository == 'Chav1a/FlowNetTV'
+    if: github.repository == 'Chav1a/FlowNet'
     runs-on: ubuntu-latest
     permissions:
       contents: read

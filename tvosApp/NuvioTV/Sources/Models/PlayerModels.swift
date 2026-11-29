@@ -360,7 +360,7 @@ enum ExternalPlayer: String, CaseIterable, Identifiable {
     var iconAssetName: String {
         switch self {
         case .builtIn:
-            return Self.builtInIconAssetName(for: NuvioBranding.appIcon)
+            return Self.builtInIconAssetName(for: FlowNetBranding.appIcon)
         case .infuse: return "player_infuse"
         case .nativePlayer: return "player_nativeplayer"
         case .nplayer: return "player_nplayer"

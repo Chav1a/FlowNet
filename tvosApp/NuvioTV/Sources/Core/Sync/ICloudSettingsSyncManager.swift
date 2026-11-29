@@ -56,6 +56,12 @@ final class ICloudSettingsSyncManager: ObservableObject {
         }
     }
 
+    /// Fork (FlowNet): Local Account keeps its settings on this Apple TV, so nothing is pushed to
+    /// or pulled from iCloud while it is in use, whatever the switch says.
+    var isActive: Bool {
+        isEnabled && !FlowNetAccountMode.isLocal
+    }
+
     /// Whether `start()` has registered the iCloud and UserDefaults observers.
     var isStarted: Bool {
         didStart
@@ -119,7 +125,7 @@ final class ICloudSettingsSyncManager: ObservableObject {
 
     /// Trigger an immediate sync (both push local and pull remote).
     func syncNow() {
-        guard isEnabled else { return }
+        guard isActive else { return }
         NSUbiquitousKeyValueStore.default.synchronize()
         applyRemoteChanges(changedKeys: nil)
         pushLocalSettingsToCloud()
@@ -144,7 +150,7 @@ final class ICloudSettingsSyncManager: ObservableObject {
     /// a push that writes nothing, instead of a new write every 1.5 seconds.
     @discardableResult
     private func pushLocalSettingsToCloud() -> Bool {
-        guard isEnabled, !isApplyingRemote else { return false }
+        guard isActive, !isApplyingRemote else { return false }
 
         let store = NSUbiquitousKeyValueStore.default
         var localPayloads: [String: [String: Any]] = [:]
@@ -240,7 +246,7 @@ final class ICloudSettingsSyncManager: ObservableObject {
     // MARK: - Inbound: Pull from iCloud
 
     private func applyRemoteChanges(changedKeys: [String]?) {
-        guard isEnabled else { return }
+        guard isActive else { return }
         let store = NSUbiquitousKeyValueStore.default
 
         isApplyingRemote = true

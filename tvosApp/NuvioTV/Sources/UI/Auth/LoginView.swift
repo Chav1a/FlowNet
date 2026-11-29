@@ -3,7 +3,7 @@
 //  NuvioTV
 //
 //  Full-screen login gate shown before profile selection. Offers QR (TV) login
-//  and email/password sign-in, plus "Continue without account". Ported from the
+//  and email/password sign-in, and Back to the FlowNet welcome screen. Ported from the
 //  Android AuthQrSignInScreen / AuthSignInScreen.
 //
 
@@ -12,6 +12,9 @@ import SwiftUI
 struct LoginView: View {
     @ObservedObject var auth: AuthManager
     let onContinue: () -> Void
+    /// Fork (FlowNet): back to the welcome screen (Nuvio Account or Local Account). Nil when an
+    /// account is already signed in and this screen only reconnects it.
+    var onBack: (() -> Void)? = nil
 
     enum Method: String, CaseIterable, Identifiable {
         case qr = "QR Code"
@@ -56,6 +59,7 @@ struct LoginView: View {
             selectSupportedMethod(startQR: true)
         }
         .onDisappear { auth.stopQrLogin() }
+        .onExitCommand(perform: onBack == nil ? nil : goBack)
         .onChange(of: method) { _, newMethod in
             auth.errorMessage = nil
             if newMethod == .qr && auth.serverCapabilities.tvLogin {
@@ -70,6 +74,12 @@ struct LoginView: View {
         .onChange(of: auth.serverCapabilities) { _, _ in
             selectSupportedMethod(startQR: true)
         }
+    }
+
+    /// Fork (FlowNet): Menu or Back returns to the welcome screen.
+    private func goBack() {
+        auth.stopQrLogin()
+        onBack?()
     }
 
     private func selectSupportedMethod(startQR: Bool) {
@@ -159,9 +169,11 @@ struct LoginView: View {
 
             Divider().background(Color.white.opacity(0.1)).padding(.vertical, 4)
 
-            LoginButton(title: L10n.string("auth_continue_without_account", fallback: "Continue without account"), systemImage: "arrow.right") {
-                auth.skipLogin()
-                triggerContinue()
+            if let onBack, !auth.isAuthenticated {
+                LoginButton(title: L10n.string("trakt_back", fallback: "Back"), systemImage: "chevron.left") {
+                    auth.stopQrLogin()
+                    onBack()
+                }
             }
         }
         .padding(40)

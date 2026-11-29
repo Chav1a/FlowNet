@@ -2,30 +2,34 @@ import UIKit
 import XCTest
 @testable import NuvioTV
 
-/// Settings > Look > Appearance > Nuvio Branding and App Icon.
-final class NuvioBrandingTests: XCTestCase {
-    func testBrandingIsOffUntilSwitchedOnAndStaysOutOfSettingsSync() {
-        withSavedValue(for: NuvioBranding.key) { defaults in
-            defaults.removeObject(forKey: NuvioBranding.key)
-            XCTAssertFalse(NuvioBranding.isOn)
-            defaults.set(true, forKey: NuvioBranding.key)
-            XCTAssertTrue(NuvioBranding.isOn)
-            // A `-nuvio.tv.device.nuvioBranding YES` launch argument arrives as text,
-            // and the splash must read it as the sign-in screen's @AppStorage does.
-            defaults.set("YES", forKey: NuvioBranding.key)
-            XCTAssertTrue(NuvioBranding.isOn)
+/// Fork (FlowNet): Settings > Appearance > App Style > App Icon, and FlowNet's own branding.
+final class FlowNetBrandingTests: XCTestCase {
+    func testTheIconChoiceStaysOutOfSettingsSync() {
+        // The icon belongs to this Apple TV, not to the synced settings.
+        XCTAssertFalse(SettingsKey.all.contains(FlowNetBranding.appIconKey))
+        XCTAssertFalse(SettingsKey.deviceLocal.contains(FlowNetBranding.appIconKey))
+    }
+
+    func testTheInheritedNuvioStylingSettingsAreGone() {
+        // Nuvio Branding, Nuvio Icon Sidebar and Continue Watching Perish Animation: a value an
+        // earlier build stored is never read or synced again.
+        let removed = [
+            "nuvio.tv.device.nuvioBranding",
+            "nuvio.tv.settings.layout.useNuvioRail",
+            "nuvio.tv.settings.appearance.continueWatchingPerishAnimation"
+        ]
+        for key in removed {
+            XCTAssertFalse(SettingsKey.all.contains(key), key)
+            XCTAssertFalse(SettingsKey.deviceLocal.contains(key), key)
         }
-        // The switch and the icon belong to this Apple TV, not to the synced settings.
-        XCTAssertFalse(SettingsKey.all.contains(NuvioBranding.key))
-        XCTAssertFalse(SettingsKey.all.contains(NuvioBranding.appIconKey))
     }
 
     func testAnUnknownSavedIconFallsBackToOriginal() {
-        withSavedValue(for: NuvioBranding.appIconKey) { defaults in
-            defaults.set("no-such-icon", forKey: NuvioBranding.appIconKey)
-            XCTAssertEqual(NuvioBranding.appIcon, .original)
-            defaults.set(NuvioAppIcon.copper.rawValue, forKey: NuvioBranding.appIconKey)
-            XCTAssertEqual(NuvioBranding.appIcon, .copper)
+        withSavedValue(for: FlowNetBranding.appIconKey) { defaults in
+            defaults.set("no-such-icon", forKey: FlowNetBranding.appIconKey)
+            XCTAssertEqual(FlowNetBranding.appIcon, .original)
+            defaults.set(NuvioAppIcon.copper.rawValue, forKey: FlowNetBranding.appIconKey)
+            XCTAssertEqual(FlowNetBranding.appIcon, .copper)
         }
     }
 
@@ -58,13 +62,16 @@ final class NuvioBrandingTests: XCTestCase {
         XCTAssertFalse(String(describing: primary ?? "").contains("FlowNetIcon"))
     }
 
-    func testThePreviewsWordmarkAndBannerShipWithTheApp() {
+    func testThePreviewsAndFlowNetArtworkShipWithTheApp() {
         for icon in NuvioAppIcon.allCases {
             XCTAssertNotNil(UIImage(named: icon.previewImageName), icon.previewImageName)
         }
-        XCTAssertNotNil(UIImage(named: "NuvioWordmark"))
-        XCTAssertNotNil(Bundle.main.path(forResource: "NuvioLaunchBanner", ofType: "png"))
-        // The splash drawn over the first second with Nuvio Branding off.
+        // The Nuvio mark on the welcome screen's Nuvio Account button.
+        XCTAssertNotNil(UIImage(named: "NuvioAccountMark"))
+        // Nuvio Branding's artwork is gone.
+        XCTAssertNil(UIImage(named: "NuvioWordmark"))
+        XCTAssertNil(Bundle.main.path(forResource: "NuvioLaunchBanner", ofType: "png"))
+        // The FlowNet splash drawn over the first second.
         XCTAssertNotNil(UIImage(named: "SplashScreenLegacy"))
     }
 

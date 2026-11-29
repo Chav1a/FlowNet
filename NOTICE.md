@@ -32,6 +32,7 @@ carry a `Fork (FlowNet TV)` or `Fork (Chav1a/NuvioTVOS)` comment.
 | 2026-11-29 | Home leaves no removed title as its backdrop; turning a catalog add-on off and on again keeps its rows on |
 | 2026-11-29 | Independent development: manual, approved releases; NuvioTVOS's sync, distribution, community and AIOStreams build workflows removed |
 | 2026-11-29 | FlowNet name and own identity (`chav1a.flownet`, `flownet` scheme); FlowNet app icon colourways; FlowNet's own announcements feed |
+| 2026-11-29 | Welcome screen with Nuvio Account or Local Account; App Style replaces Nuvio Android TV Styling (Nuvio Icon Sidebar, Continue Watching Perish Animation and Nuvio Branding removed); About without Engine Core; repository renamed to Chav1a/FlowNet |
 
 ## Third-party components and trademarks
 

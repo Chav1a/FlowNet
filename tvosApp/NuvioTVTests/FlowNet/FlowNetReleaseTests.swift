@@ -7,17 +7,17 @@ import XCTest
 final class FlowNetReleaseTests: XCTestCase {
     @MainActor
     func testUpdateCheckReadsFlowNetReleases() {
-        XCTAssertEqual(FlowNetRelease.repository, "Chav1a/FlowNetTV")
+        XCTAssertEqual(FlowNetRelease.repository, "Chav1a/FlowNet")
         XCTAssertEqual(
             ReleaseUpdateService.latestReleaseEndpoint.absoluteString,
-            "https://api.github.com/repos/Chav1a/FlowNetTV/releases/latest"
+            "https://api.github.com/repos/Chav1a/FlowNet/releases/latest"
         )
     }
 
     func testFlowNetReleaseLinkIsAccepted() throws {
         let release = try XCTUnwrap(ReleaseUpdateMetadata(
             tagName: "v1.0.1",
-            releaseURLString: "https://github.com/Chav1a/FlowNetTV/releases/tag/v1.0.1"
+            releaseURLString: "https://github.com/Chav1a/FlowNet/releases/tag/v1.0.1"
         ))
         XCTAssertEqual(release.displayVersion, "1.0.1")
         XCTAssertGreaterThan(release.version, try XCTUnwrap(NumericReleaseVersion(tag: "1.0.0")))

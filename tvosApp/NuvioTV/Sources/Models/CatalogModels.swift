@@ -13714,6 +13714,41 @@ enum ProfileSettings {
     /// in `.standard`, so sign-out leaves no add-ons, API keys, or preferences
     /// behind. Points `current` back at `.standard` first so nothing keeps
     /// writing into a removed suite.
+    /// Fork (FlowNet): erases one deleted Local Account profile's settings and sign-ins, leaving
+    /// every other profile and the active profile alone. Profile ids are reused, so a profile
+    /// created later with the same id starts clean. `eraseAll(profileIds:)` is the sign-out reset
+    /// and also clears what all profiles share, so it can't be used for a single profile.
+    static func eraseProfile(_ id: String) {
+        guard !id.isEmpty, id != activeProfileID else { return }
+        let profileDefaults = store(for: id)
+        _ = ProviderCredentialStore.removeAll(in: profileDefaults, profileScope: id)
+        HomeCatalogPayloadStore.removeAll(in: profileDefaults, profileID: id)
+        SimklAuthStore.clearAuth(profileScope: id, store: profileDefaults, tokenStorage: SimklKeychainTokenStorage())
+        WeTrakrAuthStore.clearAuth(profileScope: id, store: profileDefaults, tokenStorage: WeTrakrKeychainTokenStorage())
+        MdbListAuthStore.clearAuth(profileScope: id, store: profileDefaults, tokenStorage: MdbListKeychainTokenStorage())
+        AISubtitleKeyStore.remove(profileScope: id)
+        Task { await AISubtitleTranslationCache.shared.removeAll(profileScope: id) }
+        StreamBadgeSettingsStore.removeRules(for: id)
+        AniListAccount.removeLogin(for: id)
+        MALKeychain.remove(for: id)
+        KitsuKeychain.remove(for: id)
+        let trakt = TraktKeychainStorage.shared
+        trakt.removeSession(for: id)
+        _ = trakt.setClientID(nil, for: id)
+        _ = trakt.setClientSecret(nil, for: id)
+        _ = trakt.setRedirectURI(nil, for: id)
+        PlexCredentialStore.removeAccountToken(profileScope: id)
+        PlexCredentialStore.removeOwnerToken(profileScope: id)
+        PluginSettingsVault.removeAll(profileScope: id)
+        for key in profileDefaults.dictionaryRepresentation().keys {
+            profileDefaults.removeObject(forKey: key)
+        }
+        UserDefaults.standard.removePersistentDomain(forName: "\(suitePrefix).\(id)")
+        storesLock.lock()
+        stores[id] = nil
+        storesLock.unlock()
+    }
+
     static func eraseAll(profileIds: [String]) {
         current = .standard
         activeProfileID = nil

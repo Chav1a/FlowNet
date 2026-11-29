@@ -1,4 +1,4 @@
-// FlowNet build settings (Chav1a/FlowNetTV), applied by FlowNet CI through
+// FlowNet build settings (Chav1a/FlowNet), applied by FlowNet CI through
 // XCODE_XCCONFIG_FILE, so Project.swift and scripts/build-ipa.sh need no build-only changes. See FORK.md.
 
 // memory.md (inherited from NuvioTVOS), "Beta release workflow" step 6: Xcode 27 has crashed in Release optimization without it.

@@ -11,23 +11,23 @@
   </p>
 
   <p>
-    <a href="https://github.com/Chav1a/FlowNetTV/releases/latest">
-      <img src="https://img.shields.io/github/v/release/Chav1a/FlowNetTV?sort=semver&label=Download%20.ipa&logo=apple&logoColor=white&color=F4511E&style=for-the-badge" alt="Download the latest FlowNet .ipa" />
+    <a href="https://github.com/Chav1a/FlowNet/releases/latest">
+      <img src="https://img.shields.io/github/v/release/Chav1a/FlowNet?sort=semver&label=Download%20.ipa&logo=apple&logoColor=white&color=F4511E&style=for-the-badge" alt="Download the latest FlowNet .ipa" />
     </a>
   </p>
 
   <p>
-    <a href="https://github.com/Chav1a/FlowNetTV/releases">
-      <img src="https://img.shields.io/github/release-date/Chav1a/FlowNetTV?style=for-the-badge&label=Released&color=F4511E" alt="Latest release date" />
+    <a href="https://github.com/Chav1a/FlowNet/releases">
+      <img src="https://img.shields.io/github/release-date/Chav1a/FlowNet?style=for-the-badge&label=Released&color=F4511E" alt="Latest release date" />
     </a>
-    <a href="https://github.com/Chav1a/FlowNetTV/releases">
-      <img src="https://img.shields.io/github/downloads/Chav1a/FlowNetTV/total?style=for-the-badge&label=Downloads&color=F47732" alt="Downloads" />
+    <a href="https://github.com/Chav1a/FlowNet/releases">
+      <img src="https://img.shields.io/github/downloads/Chav1a/FlowNet/total?style=for-the-badge&label=Downloads&color=F47732" alt="Downloads" />
     </a>
-    <a href="https://github.com/Chav1a/FlowNetTV">
-      <img src="https://img.shields.io/github/stars/Chav1a/FlowNetTV?style=for-the-badge&color=F4511E" alt="Stars" />
+    <a href="https://github.com/Chav1a/FlowNet">
+      <img src="https://img.shields.io/github/stars/Chav1a/FlowNet?style=for-the-badge&color=F4511E" alt="Stars" />
     </a>
-    <a href="https://github.com/Chav1a/FlowNetTV/blob/main/LICENSE">
-      <img src="https://img.shields.io/github/license/Chav1a/FlowNetTV?style=for-the-badge&color=44CC11" alt="License" />
+    <a href="https://github.com/Chav1a/FlowNet/blob/main/LICENSE">
+      <img src="https://img.shields.io/github/license/Chav1a/FlowNet?style=for-the-badge&color=44CC11" alt="License" />
     </a>
   </p>
 
@@ -52,19 +52,22 @@ projects' authorship, licensing and contributions.
 - **Inherited from NuvioTVOS:** the AetherEngine player with MPVKit fallback; Stremio-compatible
   add-ons and plugins; Plex, Jellyfin, SMB and IPTV; TMDB and anime metadata; Trakt, Simkl,
   MDBList, WeTrakr, AniList and MyAnimeList; Nuvio Account sync, Watch Party and Top Shelf.
+- **Your choice of account:** sign in to a Nuvio Account to sync across your devices, or use a
+  Local Account, with every feature and multiple profiles, without signing in.
 
 Set it up in **Settings → Integrations → Usenet**.
 
 ## Download and installation
 
-1. Download the `.ipa` from the [latest release](https://github.com/Chav1a/FlowNetTV/releases/latest).
+1. Download the `.ipa` from the [latest release](https://github.com/Chav1a/FlowNet/releases/latest).
 2. Sign it and install it on your Apple TV with the tvOS signing tool of your choice.
 
 The IPA (`FlowNet-tvOS-X.Y.Z-unsigned.ipa`) is unsigned. Since 1.0.1 FlowNet has its own bundle
 identifier (`chav1a.flownet`), so it installs as a separate app beside NuvioTVOS and FlowNet TV
-1.0.0. The Top Shelf needs the App Group `group.chav1a.flownet` in your signing profile. Coming
-from 1.0.0, sign in to your Nuvio Account to bring back your synced profiles, add-ons and
-library; see the 1.0.1 release notes for what to set up again.
+1.0.0. The Top Shelf needs the App Group `group.chav1a.flownet` in your signing profile. On first
+launch, choose a Nuvio Account or a Local Account. Coming from 1.0.0, sign in to your Nuvio
+Account to bring back your synced profiles, add-ons and library; see the 1.0.1 release notes for
+what to set up again.
 
 ## Acknowledgments
 
