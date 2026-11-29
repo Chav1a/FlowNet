@@ -1,16 +1,16 @@
-# FlowNet TV notices
+# FlowNet notices
 
-FlowNet TV is a modified version of NuvioTVOS, distributed under the GNU General Public License,
+FlowNet is a modified version of NuvioTVOS, distributed under the GNU General Public License,
 version 3 ([LICENSE](LICENSE)). It is maintained by Chav1a and is not affiliated with the NuvioTVOS
 developers or the Nuvio project.
 
 ## Original works
 
 - **[NuvioTVOS](https://github.com/bobsupra/NuvioTVOS)** by bobsupra and the NuvioTVOS
-  contributors (GPL-3.0): the app FlowNet TV is based on. This repository's Git history keeps
+  contributors (GPL-3.0): the app FlowNet is based on. This repository's Git history keeps
   upstream's commits, authors and dates.
 - **[NuvioTV](https://github.com/NuvioMedia/NuvioTV)** by the NuvioTV contributors (GPL-3.0):
-  FlowNet TV's Newznab search, stream ranking and phone page are ported from it.
+  FlowNet's Newznab search, stream ranking and phone page are ported from it.
 - **[Nuvio Mobile](https://github.com/NuvioMedia/NuvioMobile)** by tapframe and the Nuvio
   contributors (GPL-3.0): the original Nuvio app; the mobile code in `composeApp/` and `iosApp/`,
   inherited through NuvioTVOS, comes from it.
@@ -31,6 +31,7 @@ carry a `Fork (FlowNet TV)` or `Fork (Chav1a/NuvioTVOS)` comment.
 | 2026-11-28 | A deleted profile's Newznab settings are removed with it; Newznab search timing fixes; Home stays navigable without catalogs and drops a deleted add-on's rows |
 | 2026-11-29 | Home leaves no removed title as its backdrop; turning a catalog add-on off and on again keeps its rows on |
 | 2026-11-29 | Independent development: manual, approved releases; NuvioTVOS's sync, distribution, community and AIOStreams build workflows removed |
+| 2026-11-29 | FlowNet name and own identity (`chav1a.flownet`, `flownet` scheme); FlowNet app icon colourways; FlowNet's own announcements feed |
 
 ## Third-party components and trademarks
 

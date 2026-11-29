@@ -177,7 +177,7 @@ struct IPTVLiveView: View {
     private let guideClock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
     private let guidePageDuration: TimeInterval = 4 * 60 * 60
 #if NUVIO_SIDEBAR_WATCHDOG
-    private static let sidebarLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pyksel.nuviotvos", category: "SidebarWatchdog")
+    private static let sidebarLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "chav1a.flownet", category: "SidebarWatchdog")
 
     private final class GuideLoadWatchdog: @unchecked Sendable {
         private struct Snapshot {

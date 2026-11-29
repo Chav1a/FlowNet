@@ -20,7 +20,7 @@ Nuvio on Apple TV runs the same JavaScript plugins (scrapers) as Nuvio on Androi
 
 Every plugin request (keys masked) and its timing is in the provider's Logs. Repositories update on their own at most once a day.
 
-**Through AIOStreams:** FlowNet TV doesn't include the built-in AIOStreams; a hosted AIOStreams instance still works as an external add-on.
+**Through AIOStreams:** FlowNet doesn't include the built-in AIOStreams; a hosted AIOStreams instance still works as an external add-on.
 
 ---
 

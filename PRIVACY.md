@@ -1,6 +1,6 @@
-# FlowNet TV privacy
+# FlowNet privacy
 
-FlowNet TV's maintainer runs no servers for the app and receives no data from it. The app has no
+FlowNet's maintainer runs no servers for the app and receives no data from it. The app has no
 analytics, advertising, tracking or crash-reporting services. It talks directly to the services you
 choose to use, which handle your data under their own policies.
 
@@ -24,7 +24,7 @@ sources; Google Gemini or OpenRouter for AI features you turn on (with your key)
 and announcements (both can be turned off in About) contact GitHub.
 
 **Nuvio Account** (optional) is operated by the Nuvio project at `api.nuvio.tv`, or by a
-self-hosted backend you configure, not by FlowNet TV. While you're signed in, it syncs profiles,
+self-hosted backend you configure, not by FlowNet. While you're signed in, it syncs profiles,
 settings, library, progress, add-ons, plugins, TMDB/MDBList keys and stored Debrid values (passed
 through unchanged), and Usenet servers only if you turn on Save to Nuvio Account. It also lists
 this Apple TV in your account (device name, tvOS version, app version). **Watch Party** shares your

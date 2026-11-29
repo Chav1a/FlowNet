@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for FlowNet TV's independent release versions (release_version.py)."""
+"""Tests for FlowNet's independent release versions (release_version.py)."""
 import os
 import sys
 import unittest
@@ -106,7 +106,7 @@ class PlanTests(unittest.TestCase):
         result = rv.plan([], [])
         version = result["version"]
         self.assertEqual(result["tag"], f"v{version}")
-        self.assertEqual(f"FlowNetTV-{version}-unsigned.ipa", "FlowNetTV-1.0.0-unsigned.ipa")
+        self.assertEqual(f"FlowNet-tvOS-{version}-unsigned.ipa", "FlowNet-tvOS-1.0.0-unsigned.ipa")
 
 
 if __name__ == "__main__":

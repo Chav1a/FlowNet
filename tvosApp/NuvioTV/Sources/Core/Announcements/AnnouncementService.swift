@@ -21,7 +21,8 @@ final class AnnouncementService: ObservableObject {
     static let lastAttemptKey = "announcementsLastAttempt"
     static let cachedFeedKey = "announcementsCachedFeed"
     static let skippedIDsKey = "announcementSkippedIDs"
-    static let feedEndpoint = URL(string: "https://raw.githubusercontent.com/bobsupra/NuvioTVOS/main/announcements.json")!
+    // Fork (FlowNet): FlowNet's own feed, the root announcements.json of its repository.
+    static let feedEndpoint = URL(string: "https://raw.githubusercontent.com/\(FlowNetRelease.repository)/main/announcements.json")!
 
     private static let throttleInterval: TimeInterval = 60 * 60
     private static let maximumFeedBytes = 64 * 1024
@@ -177,7 +178,7 @@ final class AnnouncementService: ObservableObject {
         var request = URLRequest(url: Self.feedEndpoint)
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("NuvioTV", forHTTPHeaderField: "User-Agent")
+        request.setValue("FlowNet", forHTTPHeaderField: "User-Agent")
 
         do {
             let (data, response) = try await session.data(for: request)

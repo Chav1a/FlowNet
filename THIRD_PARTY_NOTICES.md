@@ -1,6 +1,6 @@
 # Third-party notices
 
-FlowNet TV (GPL-3.0, see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)) includes the components
+FlowNet (GPL-3.0, see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)) includes the components
 below in its unsigned IPA. Each component retains its own license.
 
 **In the app.** The full texts of the GPL-3.0, LGPL-3.0, LGPL-2.1 and Apache-2.0, AetherEngine's
@@ -9,9 +9,10 @@ license with its exception, and every component's copyright and license notice
 [tvosApp/NuvioTV/Resources/FlowNetLicenses](tvosApp/NuvioTV/Resources/FlowNetLicenses). Settings →
 About → Licenses & Attributions summarizes them.
 
-**Source.** Each release tag (`vX.Y.Z`) names the commit its IPA was built from; that commit identifies FlowNet TV's app source and build scripts (`scripts/build-ipa.sh`,
+**Source.** Each release tag (`vX.Y.Z`) names the commit its IPA was built from; that commit identifies FlowNet's app source and build scripts (`scripts/build-ipa.sh`,
 `tvosApp/Project.swift`, `.github/fork/Fork.xcconfig`, `.github/workflows/fork-ci.yml`). The
-release also carries `FlowNetTV-X.Y.Z-Package.resolved`, the exact Swift package revisions the
+release also carries `FlowNet-tvOS-X.Y.Z-Package.resolved` (`FlowNetTV-1.0.0-Package.resolved` for
+1.0.0), the exact Swift package revisions the
 build resolved. Components built elsewhere are pinned by version and checksum, and their sources
 and build recipes are linked below.
 
@@ -31,10 +32,10 @@ and build recipes are linked below.
 
 ## Compatibility player (MPVKit, LGPL product)
 
-FlowNet TV links MPVKit's **LGPL** product (`MPVKit`), not `MPVKit-GPL`. These are prebuilt
+FlowNet links MPVKit's **LGPL** product (`MPVKit`), not `MPVKit-GPL`. These are prebuilt
 binaries that the build downloads from the MPVKit project's releases, pinned by URL and SHA-256 in
 [MPVKit/Package.swift](MPVKit/Package.swift). The [relinking instructions](RELINKING.md) identify the tagged inputs. Their sources and build recipes are in the linked
-repositories; FlowNet TV does not modify them.
+repositories; FlowNet does not modify them.
 
 | Component | Version | Source / build recipe | License |
 |---|---|---|---|
@@ -78,13 +79,13 @@ The build also resolves swift-crypto and swift-asn1 for other products in the pa
 | SFace and YuNet face models | OpenCV Zoo | [SFace: Apache-2.0](tvosApp/NuvioTV/Resources/SceneModels/SFace-LICENSE.txt); [YuNet: MIT](tvosApp/NuvioTV/Resources/SceneModels/YuNet-LICENSE.txt) |
 | Inter typeface | [rsms/inter](https://github.com/rsms/inter) | SIL Open Font License 1.1, Copyright (c) 2016 The Inter Project Authors |
 | Stream badge marks | Wikimedia Commons | CC BY-SA 4.0 (DTS:X mark, by CinemaLover24680, changed to one color); public domain (others); all marks are trademarks of their owners |
-| FlowNet TV logo and icon | FlowNet TV | Provided by the FlowNet TV maintainer for this project |
+| FlowNet logo and icon | FlowNet | Provided by the FlowNet maintainer for this project |
 
-FlowNet TV ships Core ML conversions of the OpenCV Zoo models. The conversion script pins each original ONNX checksum.
+FlowNet ships Core ML conversions of the OpenCV Zoo models. The conversion script pins each original ONNX checksum.
 
 Data sources used at run time (TMDB, Trakt, AniList, arm-server / anime-offline-database, TVmaze,
 MDBList and others) are listed with their terms in the app under Settings → About → Licenses &
 Attributions. This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 Apple's tvOS frameworks (AVFoundation, VideoToolbox, Core Media, AudioToolbox, Metal) are part of
-the operating system and are not distributed with FlowNet TV.
+the operating system and are not distributed with FlowNet.

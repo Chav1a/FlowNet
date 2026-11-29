@@ -2669,7 +2669,7 @@ enum MdbListDetailsService {
     }
 }
 
-private let mdbListLog = Logger(subsystem: "com.pyksel.nuviotvos", category: "mdblist")
+private let mdbListLog = Logger(subsystem: "chav1a.flownet", category: "mdblist")
 
 /// MDBList ratings by title, shared by the hero and Details:
 /// - coalesces nearby lookups into one batch POST request (`POST /imdb/{mediaType}/`)

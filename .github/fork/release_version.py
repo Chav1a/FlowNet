@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""FlowNet TV release versions.
+"""FlowNet release versions.
 
-FlowNet TV publishes semantic versions `vX.Y.Z` (marketing version `X.Y.Z`) with integer build
+FlowNet publishes semantic versions `vX.Y.Z` (marketing version `X.Y.Z`) with integer build
 numbers that only go up. Each release records its identity in a hidden marker in its notes:
 
     <!-- flownet-release version=1.0.1 build=101 source=<sha> -->
@@ -16,8 +16,8 @@ read as before and not written any more. Usage:
     release_version.py marker <version> <build> <source commit>
         Prints the marker line for the release notes.
 
-Only tags `vX.Y.Z` are FlowNet TV releases. NuvioTVOS tags (`tvos-beta-…`) and the former fork's
-tags (`…-usenet.N`) are never read as FlowNet TV versions.
+Only tags `vX.Y.Z` are FlowNet releases. NuvioTVOS tags (`tvos-beta-…`) and the former fork's
+tags (`…-usenet.N`) are never read as FlowNet versions.
 """
 import json
 import re
@@ -60,7 +60,7 @@ def marker_fields(body):
 
 
 def published(releases):
-    """FlowNet TV releases: (version, build or None, tag, source commit or None)."""
+    """FlowNet releases: (version, build or None, tag, source commit or None)."""
     result = []
     for release in releases:
         version = tag_version(release.get("tag_name", ""))
@@ -100,7 +100,7 @@ def plan(releases, existing_tags, bump="patch", explicit=""):
     if latest is not None and version <= latest:
         raise PlanError(f"Version {format_version(version)} is not above the latest release {format_version(latest)}")
     if version < FIRST_VERSION:
-        raise PlanError("FlowNet TV versions start at 1.0.0")
+        raise PlanError("FlowNet versions start at 1.0.0")
 
     tag = "v" + format_version(version)
     if tag in existing_tags or any(r[2] == tag for r in releases):

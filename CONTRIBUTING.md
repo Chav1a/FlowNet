@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve FlowNet TV. Please keep contributions focused and aligned with the current product direction.
+Thanks for helping improve FlowNet. Please keep contributions focused and aligned with the current product direction.
 
 ## Before you start
 

@@ -1,13 +1,13 @@
-# FlowNet TV release workflow (Chav1a/FlowNetTV).
+# FlowNet release workflow (Chav1a/FlowNetTV).
 #
-# Started by hand only. It plans FlowNet TV's next version (`vX.Y.Z`, patch by default) and build
-# number from FlowNet TV's own published releases, builds and tests the chosen commit of `main`
-# with FlowNet TV CI (checks, IPA build and verification, corresponding-source and relinking
+# Started by hand only. It plans FlowNet's next version (`vX.Y.Z`, patch by default) and build
+# number from FlowNet's own published releases, builds and tests the chosen commit of `main`
+# with FlowNet CI (checks, IPA build and verification, corresponding-source and relinking
 # verification, the tvOS test gate), and then waits for approval in the `flownet-release`
 # environment before it publishes the unsigned IPA, its Package.resolved and the MPVKit source
 # archive. A failed check, build or test publishes nothing. Nothing is merged, force-pushed or
 # deleted. See FORK.md, "Releases".
-name: FlowNet TV release
+name: FlowNet release
 
 on:
   workflow_dispatch:
@@ -72,7 +72,7 @@ jobs:
           sha=$(git rev-parse --verify "${REF:-HEAD}^{commit}") || { echo "::error::Unknown commit ${REF}"; exit 1; }
           git merge-base --is-ancestor "$sha" HEAD || { echo "::error::$sha is not on main"; exit 1; }
 
-          # FlowNet TV's next version and build, from its own published releases and v* tags only.
+          # FlowNet's next version and build, from its own published releases and v* tags only.
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[]' | jq -s . > "$RUNNER_TEMP/releases.json"
           git ls-remote --tags origin 'v*' | sed -E 's|.*refs/tags/||; s|\^\{\}$||' | sort -u > "$RUNNER_TEMP/tags.txt"
           python3 .github/fork/release_version.py plan "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/tags.txt" \
@@ -84,7 +84,7 @@ jobs:
           fi
           { echo "sha=$sha"; echo "version=$(value version)"; echo "build_number=$(value build)"
             echo "tag=$(value tag)"; echo "previous_tag=$(value previous_tag)"; } >> "$GITHUB_OUTPUT"
-          echo "FlowNet TV $(value version) ($(value build)) as $(value tag) from $sha." >> "$GITHUB_STEP_SUMMARY"
+          echo "FlowNet $(value version) ($(value build)) as $(value tag) from $sha." >> "$GITHUB_STEP_SUMMARY"
 
   ci:
     name: Build and test
@@ -114,10 +114,13 @@ jobs:
         run: |
           set -euo pipefail
           # A missing environment would be created without protection: then nothing is published.
-          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/flownet-release" \
-            --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length')
+          environment=$(gh api "repos/$GITHUB_REPOSITORY/environments/flownet-release")
+          reviewers=$(echo "$environment" | jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length')
           [ "${reviewers:-0}" -gt 0 ] ||
             { echo "::error::The flownet-release environment has no required reviewers; nothing is published."; exit 1; }
+          # Every publication is approved explicitly: administrators can't bypass the rule either.
+          [ "$(echo "$environment" | jq '.can_admins_bypass')" = "false" ] ||
+            { echo "::error::The flownet-release environment lets administrators bypass approval; nothing is published."; exit 1; }
 
       - uses: actions/checkout@v4
         with:
@@ -153,7 +156,7 @@ jobs:
           set -euo pipefail
           # Title, tag, file name and the app's own version must agree.
           test "$VERSION" = "$PLANNED_VERSION" && test "$BUILD" = "$PLANNED_BUILD" && test "$TAG" = "v$VERSION" &&
-            test "$IPA" = "FlowNetTV-$VERSION-unsigned.ipa" ||
+            test "$IPA" = "FlowNet-tvOS-$VERSION-unsigned.ipa" ||
             { echo "::error::Built $IPA $VERSION ($BUILD), planned $TAG $PLANNED_VERSION ($PLANNED_BUILD)"; exit 1; }
           if gh release view "$TAG" > /dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
             echo "::error::$TAG already exists; nothing published."; exit 1
@@ -170,10 +173,10 @@ jobs:
             echo "- Version: \`$VERSION ($BUILD)\`, tag \`$TAG\`"
             echo "- Source commit: \`$SHA\`"
             echo "- IPA: \`$IPA\`, $SIZE bytes, SHA-256 \`$SHA256\`; arm64, no macOS metadata files, unsigned (no team identity)"
-            echo "- Bundle identifier: \`com.pyksel.nuviotvos\`, Top Shelf \`com.pyksel.nuviotvos.TopShelf\`"
-            echo "- Source: [app source at \`$TAG\`](https://github.com/$GITHUB_REPOSITORY/tree/$TAG), with the build scripts and [library source and relinking instructions](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/RELINKING.md); resolved Swift packages: \`FlowNetTV-$VERSION-Package.resolved\` (attached); MPVKit library source inputs: \`FlowNetTV-$VERSION-MPVKit-source-inputs.zip\` (attached); third-party components and licenses: [THIRD_PARTY_NOTICES.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/THIRD_PARTY_NOTICES.md), also included in the app"
+            echo "- Bundle identifier: \`chav1a.flownet\`, Top Shelf \`chav1a.flownet.TopShelf\`, App Group \`group.chav1a.flownet\`"
+            echo "- Source: [app source at \`$TAG\`](https://github.com/$GITHUB_REPOSITORY/tree/$TAG), with the build scripts and [library source and relinking instructions](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/RELINKING.md); resolved Swift packages: \`FlowNet-tvOS-$VERSION-Package.resolved\` (attached); MPVKit library source inputs: \`FlowNet-tvOS-$VERSION-MPVKit-source-inputs.zip\` (attached); third-party components and licenses: [THIRD_PARTY_NOTICES.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/THIRD_PARTY_NOTICES.md), also included in the app"
             echo "- Built on GitHub's \`xcode-27\` image; the checks, the IPA and corresponding-source verification and the tvOS test gate passed (only the documented known failing tests are ignored)."
-            echo "- FlowNet TV was originally forked from [NuvioTVOS](https://github.com/bobsupra/NuvioTVOS) (GPL-3.0); see [NOTICE.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/NOTICE.md)."
+            echo "- FlowNet was originally forked from [NuvioTVOS](https://github.com/bobsupra/NuvioTVOS) (GPL-3.0); see [NOTICE.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/NOTICE.md)."
             echo
             echo "Unsigned: sign it with your own certificate in the sideloading tool of your choice. Not tested on a device by CI: playback, HDR/Dolby Vision, audio passthrough and Top Shelf need a real Apple TV."
             if [ ! -f "release/flownet/$TAG.md" ] && [ -n "$PREVIOUS_TAG" ]; then
@@ -184,11 +187,11 @@ jobs:
             echo
             python3 .github/fork/release_version.py marker "$VERSION" "$BUILD" "$SHA"
           } > notes.md
-          resolved="ipa/FlowNetTV-$VERSION-Package.resolved"
+          resolved="ipa/FlowNet-tvOS-$VERSION-Package.resolved"
           test -s "$resolved" || { echo "::error::No Package.resolved from the build"; exit 1; }
-          sources="ipa/FlowNetTV-$VERSION-MPVKit-source-inputs.zip"
+          sources="ipa/FlowNet-tvOS-$VERSION-MPVKit-source-inputs.zip"
           test -s "$sources"
-          title="FlowNet TV $VERSION${TITLE_SUFFIX:+ $TITLE_SUFFIX}"
+          title="FlowNet $VERSION${TITLE_SUFFIX:+ $TITLE_SUFFIX}"
           # Never a prerelease: the in-app update check only offers the latest full release.
           gh release create "$TAG" "$ipa" "$resolved" "$sources" --target "$SHA" --title "$title" --notes-file notes.md --latest
           # memory.md, release checklist step 10: the uploaded asset is the verified IPA.

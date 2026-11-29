@@ -11,7 +11,7 @@ import Foundation
 
 enum TopShelfBackgroundRefresh {
     /// Listed under BGTaskSchedulerPermittedIdentifiers in Info.plist.
-    static let taskIdentifier = "com.nuvio.tv.topshelf.refresh"
+    static let taskIdentifier = "chav1a.flownet.topshelf.refresh"
     /// The earliest the system may run the next refresh after scheduling one.
     static let interval: TimeInterval = 60 * 60
 

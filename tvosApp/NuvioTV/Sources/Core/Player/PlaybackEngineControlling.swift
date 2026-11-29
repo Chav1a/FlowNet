@@ -461,7 +461,7 @@ enum PlaybackSystemMonitor {
 /// Comprehensive memory inspection and telemetry sampler for NuvioTVOS.
 public enum TVMemoryDiagnostic {
     private static let logger = Logger(
-        subsystem: "com.pyksel.nuviotvos",
+        subsystem: "chav1a.flownet",
         category: "TVMemory"
     )
 

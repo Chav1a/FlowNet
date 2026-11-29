@@ -9,7 +9,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>FlowNet TV</string>
+	<string>FlowNet</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconFile</key>
@@ -41,8 +41,8 @@
 		<dict>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>flownet</string>
 				<string>nuvio</string>
-				<string>nuvio-tv</string>
 				<string>com.nuvio.app.tv</string>
 				<string>stremio</string>
 			</array>
@@ -81,10 +81,10 @@
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.nuvio.tv.topshelf.refresh</string>
+		<string>chav1a.flownet.topshelf.refresh</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Allow $(PRODUCT_NAME) to access your local network</string>
+	<string>Allow FlowNet to access your local network</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>This app does not require microphone access.</string>
 	<key>PREMIUMIZE_CLIENT_ID</key>

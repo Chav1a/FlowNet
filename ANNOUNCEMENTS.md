@@ -1,6 +1,6 @@
-# Maintainer announcements
+# FlowNet announcements
 
-Edit [`announcements.json`](announcements.json) on the repository's `main` branch to publish a message to users whose app build includes announcement support. Older app builds will need an update before they can read this feed. After that first update, publishing messages does not require another app release.
+Edit [`announcements.json`](announcements.json) on the repository's `main` branch to publish a message to FlowNet users. FlowNet reads this feed from 1.0.1 on (1.0.0 read NuvioTVOS's feed). After that first update, publishing messages does not require another app release.
 
 The checked-in feed starts empty. The example below is documentation only; it is not an active announcement.
 
@@ -12,7 +12,7 @@ The checked-in feed starts empty. The example below is documentation only; it is
       "id": "2026-10-24-maintenance",
       "title": "Upcoming maintenance",
       "message": "Account sync may be briefly unavailable during maintenance. You can continue using your installed add-ons.",
-      "linkURL": "https://github.com/bobsupra/NuvioTVOS/discussions"
+      "linkURL": "https://github.com/Chav1a/FlowNetTV/releases"
     }
   ]
 }
@@ -26,7 +26,7 @@ The checked-in feed starts empty. The example below is documentation only; it is
 
 The app reads:
 
-`https://raw.githubusercontent.com/bobsupra/NuvioTVOS/main/announcements.json`
+`https://raw.githubusercontent.com/Chav1a/FlowNetTV/main/announcements.json`
 
 Apps check when opened or resumed, at most once per hour. Publishing is not an immediate push to closed apps. Each device receives the message on its next eligible successful check. A failed check also counts toward the hourly limit.
 

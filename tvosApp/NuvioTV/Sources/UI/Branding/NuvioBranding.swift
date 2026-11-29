@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import os
 
-private let brandingLog = Logger(subsystem: "com.pyksel.nuviotvos", category: "branding")
+private let brandingLog = Logger(subsystem: "chav1a.flownet", category: "branding")
 
 /// Settings > Look > Appearance > Nuvio Android TV Styling > Nuvio Branding:
 /// the Nuvio look of the Android TV and desktop apps, that is the Nuvio app
@@ -14,7 +14,8 @@ private let brandingLog = Logger(subsystem: "com.pyksel.nuviotvos", category: "b
 /// app. Both keys live in the standard defaults, outside settings sync.
 enum NuvioBranding {
     static let key = "nuvio.tv.device.nuvioBranding"
-    /// The Nuvio icon chosen under App Icon, used while the switch is on.
+    /// The icon chosen under App Icon. Fork (FlowNet): FlowNet's own icons, used whether or not
+    /// the switch is on.
     static let appIconKey = "nuvio.tv.device.appIcon"
 
     /// Reads the switch as `@AppStorage` does, so a `-nuvio.tv.device.nuvioBranding YES`
@@ -27,14 +28,13 @@ enum NuvioBranding {
         NuvioAppIcon(rawValue: UserDefaults.standard.string(forKey: appIconKey) ?? "") ?? .original
     }
 
-    /// Puts the Home Screen icon in line with the switch and the chosen icon:
-    /// the app's own icon with the switch off, the chosen Nuvio icon with it
-    /// on. tvOS shows its own notice when the icon changes.
+    /// Puts the Home Screen icon in line with the chosen icon (Fork (FlowNet): FlowNet's icons,
+    /// no longer tied to Nuvio Branding). tvOS shows its own notice when the icon changes.
     @MainActor
     static func applyIcon() {
         let app = UIApplication.shared
         guard app.supportsAlternateIcons else { return }
-        let wanted: String? = isOn ? appIcon.alternateIconName : nil
+        let wanted: String? = appIcon.alternateIconName
         guard app.alternateIconName != wanted else { return }
         app.setAlternateIconName(wanted) { error in
             if let error {
@@ -44,8 +44,9 @@ enum NuvioBranding {
     }
 }
 
-/// The Nuvio app icons, the same six the desktop app offers. All six are
-/// alternate icons; the app's primary icon stays its own.
+/// The app icons: the same six colourways the Nuvio desktop app offers. Fork (FlowNet): drawn
+/// from the FlowNet logo (`.github/fork/branding/make-icon-variants.ps1`); Original is the
+/// primary icon, the other five are alternate icons.
 enum NuvioAppIcon: String, CaseIterable, Identifiable {
     case original
     case arcticBlue = "arctic_blue"
@@ -78,11 +79,11 @@ enum NuvioAppIcon: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The icon's name in the asset catalog. Project.swift lists every name in
-    /// `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`.
-    var alternateIconName: String { "NuvioIcon\(assetSuffix)" }
+    /// The icon's name in the asset catalog, nil for the primary icon. Project.swift lists every
+    /// name in `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`.
+    var alternateIconName: String? { self == .original ? nil : "FlowNetIcon\(assetSuffix)" }
 
-    var previewImageName: String { "NuvioIconPreview\(assetSuffix)" }
+    var previewImageName: String { "FlowNetIconPreview\(assetSuffix)" }
 }
 
 /// The splash over the app's first second: the Nuvio banner with Nuvio

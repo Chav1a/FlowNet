@@ -1,10 +1,10 @@
 # Rebuilding and relinking the compatibility player
 
-FlowNet TV builds the regular MPVKit Swift product. The tvOS XCFrameworks contain static archives.
-The app source, Tuist project, build scripts and xcconfig in the matching FlowNet TV release commit
+FlowNet builds the regular MPVKit Swift product. The tvOS XCFrameworks contain static archives.
+The app source, Tuist project, build scripts and xcconfig in the matching FlowNet release commit
 are the application code used for relinking. Use the Package.resolved supplied with the release.
 
-The source input ZIP contains Git snapshots, checksums, gitlink revisions and Rust crate sources. To assemble it from the app checkout, run `python3 .github/fork/collect_mpvkit_sources.py FlowNetTV-MPVKit-source-inputs.zip FlowNetTV-1.0.0-Package.resolved` with Git and Python 3.11 or newer. Use `sha256sum -c SHA256SUMS` inside the extracted ZIP to verify its contents.
+The source input ZIP contains Git snapshots, checksums, gitlink revisions and Rust crate sources. To assemble it from the app checkout, run `python3 .github/fork/collect_mpvkit_sources.py FlowNet-tvOS-MPVKit-source-inputs.zip FlowNet-tvOS-1.0.1-Package.resolved` with Git and Python 3.11 or newer. Use `sha256sum -c SHA256SUMS` inside the extracted ZIP to verify its contents.
 
 ## Library inputs
 

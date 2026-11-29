@@ -1,10 +1,10 @@
-# FlowNet TV CI (Chav1a/FlowNetTV).
+# FlowNet CI (Chav1a/FlowNetTV).
 # Lightweight checks first (gate logic, release versions, identity, icons, settings navigation,
 # privacy, workflows), then builds the unsigned tvOS IPA with scripts/build-ipa.sh and runs
 # scripts/test-tvos.sh (both inherited from NuvioTVOS) on GitHub's hosted `xcode-27` image (free
 # for public repositories), then applies the test gate (.github/fork/test_gate.py). Everything it
 # needs is in this repository and its declared packages. See FORK.md.
-name: FlowNet TV CI
+name: FlowNet CI
 
 on:
   workflow_dispatch:
@@ -29,12 +29,12 @@ on:
         type: string
         default: ""
       version:
-        description: FlowNet TV marketing version X.Y.Z (release builds); empty plans the next patch
+        description: FlowNet marketing version X.Y.Z (release builds); empty plans the next patch
         required: false
         type: string
         default: ""
       build:
-        description: FlowNet TV build number (release builds); empty plans the next one
+        description: FlowNet build number (release builds); empty plans the next one
         required: false
         type: string
         default: ""
@@ -74,9 +74,9 @@ jobs:
           fetch-depth: 0
       - name: Test the gate (retry passes, retry fails, unlisted and required-suite failures)
         run: python3 -m unittest discover -s .github/fork -p 'test_gate_test.py' -v
-      - name: Test FlowNet TV's independent release versions
+      - name: Test FlowNet's independent release versions
         run: python3 -m unittest discover -s .github/fork -p 'release_version_test.py' -v
-      - name: FlowNet TV checks (identity, icon, Integrations navigation, Newznab Indexers screen, privacy, workflows)
+      - name: FlowNet checks (identity, icon, Integrations navigation, Newznab Indexers screen, privacy, workflows)
         # Comparisons with NuvioTVOS use the fork's base commit e461311e in this repository's history.
         run: python3 -m unittest discover -s .github/fork/checks -p 'fork_checks.py' -v
       - name: Version for this build
@@ -99,7 +99,7 @@ jobs:
             VERSION=$(sed -n 's/^version=//p' plan.txt); BUILD=$(sed -n 's/^build=//p' plan.txt)
           fi
           { echo "version=$VERSION"; echo "build=$BUILD"; } >> "$GITHUB_OUTPUT"
-          echo "FlowNet TV $VERSION ($BUILD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "FlowNet $VERSION ($BUILD)" >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build unsigned IPA
@@ -127,15 +127,15 @@ jobs:
       - name: Install pinned Tuist (mise.toml)
         uses: jdx/mise-action@v2
 
-      - name: FlowNet TV build settings (.github/fork/Fork.xcconfig)
+      - name: FlowNet build settings (.github/fork/Fork.xcconfig)
         env:
           VERSION: ${{ needs.gate-logic.outputs.version }}
           BUILD: ${{ needs.gate-logic.outputs.build }}
         run: |
           set -euo pipefail
-          [ -n "$VERSION" ] && [ -n "$BUILD" ] || { echo "::error::No FlowNet TV version planned"; exit 1; }
+          [ -n "$VERSION" ] && [ -n "$BUILD" ] || { echo "::error::No FlowNet version planned"; exit 1; }
           cp .github/fork/Fork.xcconfig "$RUNNER_TEMP/fork.xcconfig"
-          # FlowNet TV's own version, for the app and its Top Shelf extension alike.
+          # FlowNet's own version, for the app and its Top Shelf extension alike.
           { echo "MARKETING_VERSION = $VERSION"; echo "CURRENT_PROJECT_VERSION = $BUILD"; } >> "$RUNNER_TEMP/fork.xcconfig"
           { echo "FORK_EXPECTED_VERSION=$VERSION"; echo "FORK_EXPECTED_BUILD=$BUILD"; } >> "$GITHUB_ENV"
           cat "$RUNNER_TEMP/fork.xcconfig"
@@ -153,9 +153,9 @@ jobs:
           built=$(ls "$RUNNER_TEMP"/ipa/NuvioTV-*-unsigned-release.ipa | head -1)
           version=$(basename "$built" | sed -E 's/^NuvioTV-(.*)-unsigned-release\.ipa$/\1/')
           test "$version" = "$FORK_EXPECTED_VERSION" || { echo "::error::Version $version, expected $FORK_EXPECTED_VERSION"; exit 1; }
-          # FlowNet TV's file name; the same bytes upstream's script packaged.
+          # FlowNet's file name for the Apple TV package; the same bytes the build script packaged.
           mkdir -p "$RUNNER_TEMP/flownet"
-          ipa="$RUNNER_TEMP/flownet/FlowNetTV-$version-unsigned.ipa"
+          ipa="$RUNNER_TEMP/flownet/FlowNet-tvOS-$version-unsigned.ipa"
           cp "$built" "$ipa"
           unzip -tq "$ipa"
           if unzip -Z1 "$ipa" | grep -E '(^|/)\._|__MACOSX/'; then
@@ -164,15 +164,29 @@ jobs:
           check="$RUNNER_TEMP/check"; rm -rf "$check"; mkdir -p "$check"; unzip -q "$ipa" -d "$check"
           app="$check/Payload/NuvioTV.app"; plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist"; }
           bundle=$(plist "$app" CFBundleIdentifier)
-          # Same identifier as before, so updates install over the signed app and keep its data.
-          test "$bundle" = "com.pyksel.nuviotvos" || { echo "::error::Unexpected bundle identifier $bundle"; exit 1; }
-          test "$(plist "$app" CFBundleDisplayName)" = "FlowNet TV" || { echo "::error::Display name $(plist "$app" CFBundleDisplayName)"; exit 1; }
+          # FlowNet's own identity (since 1.0.1): it installs beside NuvioTVOS and FlowNet TV 1.0.0.
+          test "$bundle" = "chav1a.flownet" || { echo "::error::Unexpected bundle identifier $bundle"; exit 1; }
+          test "$(plist "$app" CFBundleDisplayName)" = "FlowNet" || { echo "::error::Display name $(plist "$app" CFBundleDisplayName)"; exit 1; }
           test "$(plist "$app" CFBundleShortVersionString)" = "$FORK_EXPECTED_VERSION" || { echo "::error::Marketing version differs"; exit 1; }
           build=$(plist "$app" CFBundleVersion)
           test "$build" = "$FORK_EXPECTED_BUILD" || { echo "::error::Build $build, expected $FORK_EXPECTED_BUILD"; exit 1; }
           shelf="$app/PlugIns/TopShelf.appex"
           test -d "$shelf" || { echo "::error::No Top Shelf extension"; exit 1; }
-          test "$(plist "$shelf" CFBundleIdentifier)" = "com.pyksel.nuviotvos.TopShelf" || { echo "::error::Top Shelf identifier $(plist "$shelf" CFBundleIdentifier)"; exit 1; }
+          test "$(plist "$shelf" CFBundleIdentifier)" = "chav1a.flownet.TopShelf" || { echo "::error::Top Shelf identifier $(plist "$shelf" CFBundleIdentifier)"; exit 1; }
+          # FlowNet's own URL scheme and background task; NuvioTVOS's internal scheme isn't claimed.
+          /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$app/Info.plist" > "$RUNNER_TEMP/url-types.txt"
+          grep -qx '[[:space:]]*flownet' "$RUNNER_TEMP/url-types.txt" || { echo "::error::No flownet URL scheme"; exit 1; }
+          ! grep -qx '[[:space:]]*nuvio-tv' "$RUNNER_TEMP/url-types.txt" || { echo "::error::The IPA claims the nuvio-tv scheme"; exit 1; }
+          test "$(plist "$app" BGTaskSchedulerPermittedIdentifiers:0)" = "chav1a.flownet.topshelf.refresh" ||
+            { echo "::error::Background task identifier $(plist "$app" BGTaskSchedulerPermittedIdentifiers:0)"; exit 1; }
+          # The App Group stamp sideloaders read when they re-sign (scripts/build-ipa.sh), on the
+          # app and its Top Shelf extension.
+          for bundle_dir in "$app" "$shelf"; do
+            codesign -d --entitlements :- "$bundle_dir/$(plist "$bundle_dir" CFBundleExecutable)" 2>/dev/null > "$RUNNER_TEMP/entitlements.plist" || true
+            grep -q '<string>group.chav1a.flownet</string>' "$RUNNER_TEMP/entitlements.plist" ||
+              { echo "::error::$(basename "$bundle_dir") has no group.chav1a.flownet App Group stamp"; cat "$RUNNER_TEMP/entitlements.plist"; exit 1; }
+            ! grep -q 'com.pyksel' "$RUNNER_TEMP/entitlements.plist" || { echo "::error::$(basename "$bundle_dir") keeps an old identifier"; exit 1; }
+          done
           for extension in "$app"/PlugIns/*.appex; do
             [ -d "$extension" ] || continue
             test "$(plist "$extension" CFBundleShortVersionString) ($(plist "$extension" CFBundleVersion))" = "$version ($build)" ||
@@ -202,7 +216,7 @@ jobs:
           if echo "$signature" | grep -q 'TeamIdentifier=' && ! echo "$signature" | grep -q 'TeamIdentifier=not set'; then
             echo "::error::The app is signed with a team identity"; exit 1
           fi
-          # FlowNet TV removed native P2P (LibTorrentEngine) and the built-in AIOStreams (Node.js):
+          # FlowNet removed native P2P (LibTorrentEngine) and the built-in AIOStreams (Node.js):
           # neither may be linked, embedded or bundled (FORK.md, "Removed integrations").
           if ls "$app/Frameworks" 2>/dev/null | grep -iE 'node|torrent'; then
             echo "::error::A removed runtime is embedded"; exit 1
@@ -232,17 +246,17 @@ jobs:
           # accounted for in THIRD_PARTY_NOTICES.md.
           resolved=tvosApp/NuvioTV.xcworkspace/xcshareddata/swiftpm/Package.resolved
           test -f "$resolved" || { echo "::error::No Package.resolved at $resolved"; exit 1; }
-          cp "$resolved" "$RUNNER_TEMP/flownet/FlowNetTV-$version-Package.resolved"
+          cp "$resolved" "$RUNNER_TEMP/flownet/FlowNet-tvOS-$version-Package.resolved"
           python3 .github/fork/check_package_notices.py "$resolved" THIRD_PARTY_NOTICES.md | tee -a "$GITHUB_STEP_SUMMARY"
           size=$(stat -f%z "$ipa"); sha=$(shasum -a 256 "$ipa" | cut -d' ' -f1)
           { echo "version=$version"; echo "build=$build"; echo "size=$size"; echo "sha256=$sha"; echo "ipa=$(basename "$ipa")"; } >> "$GITHUB_OUTPUT"
           echo "### IPA" >> "$GITHUB_STEP_SUMMARY"
-          echo "$(basename "$ipa"): FlowNet TV $version ($build), $bundle, arm64, $size bytes, SHA-256 $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$(basename "$ipa"): FlowNet $version ($build), $bundle, arm64, $size bytes, SHA-256 $sha" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Record the verified Swift package revisions
         uses: actions/upload-artifact@v4
         with:
           name: build-package-pins
-          path: ${{ runner.temp }}/flownet/FlowNetTV-*-Package.resolved
+          path: ${{ runner.temp }}/flownet/FlowNet-tvOS-*-Package.resolved
           if-no-files-found: error
 
       # The verified production IPA, uploaded before the relinking build changes the workspace.
@@ -252,8 +266,8 @@ jobs:
         with:
           name: unsigned-ipa
           path: |
-            ${{ runner.temp }}/flownet/FlowNetTV-*-unsigned.ipa
-            ${{ runner.temp }}/flownet/FlowNetTV-*-Package.resolved
+            ${{ runner.temp }}/flownet/FlowNet-tvOS-*-unsigned.ipa
+            ${{ runner.temp }}/flownet/FlowNet-tvOS-*-Package.resolved
           if-no-files-found: error
           retention-days: 14
 
@@ -288,7 +302,7 @@ jobs:
       - name: Assemble sources from the verified package revisions
         run: |
           python3 .github/fork/collect_mpvkit_sources.py \
-            "source-materials/FlowNetTV-${{ needs.build.outputs.version }}-MPVKit-source-inputs.zip" \
+            "source-materials/FlowNet-tvOS-${{ needs.build.outputs.version }}-MPVKit-source-inputs.zip" \
             source-materials/*-Package.resolved
       - uses: actions/upload-artifact@v4
         with:
@@ -327,7 +341,7 @@ jobs:
           echo "$?" > "$RUNNER_TEMP/test-status"
           exit 0
 
-      - name: Test gate (no failures beyond the known inherited ones; FlowNet TV suites pass)
+      - name: Test gate (no failures beyond the known inherited ones; FlowNet suites pass)
         env:
           NUVIO_DERIVED_DATA: ${{ runner.temp }}/NuvioTVDerivedData
         run: |

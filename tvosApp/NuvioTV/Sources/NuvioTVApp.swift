@@ -84,7 +84,7 @@ struct NuvioTVApp: App {
 enum TVHomeDebugTrace {
     static var enabled = false
     private static let logger = Logger(
-        subsystem: "com.pyksel.nuviotvos",
+        subsystem: "chav1a.flownet",
         category: "TVTrace"
     )
 
@@ -1556,7 +1556,7 @@ struct ContentView: View {
             .first { $0.meta.id == id } ?? stored
     }
 
-    /// Handles Top Shelf, `nuvio://` / `nuvio-tv://` title open, and
+    /// Handles Top Shelf, `flownet://` / `nuvio://` title open, and
     /// `stremio://` add-on install deep links. Deferred while login/profile gate
     /// is up so Top Shelf cold-launch still works.
     private func handleDeepLink(_ url: URL) {
@@ -1568,9 +1568,11 @@ struct ContentView: View {
             return
         }
 
-        // nuvio://meta?type=&id=  |  nuvio-tv://details?…  |  nuvio-tv://continue-watching?…
+        // nuvio://meta?type=&id=  |  flownet://details?…  |  flownet://continue-watching?…
         // Also accepts com.nuvio.app.tv and path-style /meta/… /details/…
-        guard ["nuvio", "nuvio-tv", "com.nuvio.app.tv"].contains(scheme) else { return }
+        // Fork (FlowNet): `flownet` is FlowNet's own scheme (Top Shelf, player callbacks); it
+        // no longer registers NuvioTVOS's `nuvio-tv`. Nuvio's add-on links keep working.
+        guard ["flownet", "nuvio", "nuvio-tv", "com.nuvio.app.tv"].contains(scheme) else { return }
 
         // Infuse returns here after its player closes. Keep this before the
         // generic id guard: callback URLs intentionally carry only a session
@@ -2392,8 +2394,8 @@ struct ContentView: View {
                 collectionContext: provenance,
                 startPosition: resumeFrom
             )
-            successCallback = URL(string: "nuvio-tv://external-playback/\(id)")
-            errorCallback = URL(string: "nuvio-tv://external-playback/error/\(id)")
+            successCallback = URL(string: "\(ExternalPlaybackCallback.scheme)://external-playback/\(id)")
+            errorCallback = URL(string: "\(ExternalPlaybackCallback.scheme)://external-playback/error/\(id)")
         } else {
             externalSession = nil
             successCallback = nil
@@ -4950,7 +4952,7 @@ private final class TVSidebarWatchdog {
     }
 
     static let shared = TVSidebarWatchdog()
-    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pyksel.nuviotvos", category: "SidebarWatchdog")
+    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "chav1a.flownet", category: "SidebarWatchdog")
     private let queue = DispatchQueue(label: "nuviotvos.sidebar-watchdog", qos: .utility)
     private var timer: DispatchSourceTimer?
     private var previousCPU: (time: TimeInterval, usage: TimeInterval)?

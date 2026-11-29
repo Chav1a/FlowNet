@@ -56,7 +56,7 @@ private func topShelfHostBundleIdentifier(at appBundleURL: URL) -> String {
         return hostBundleID
     }
 
-    let mainBundleID = Bundle.main.bundleIdentifier ?? "com.nuvio.app.tv"
+    let mainBundleID = Bundle.main.bundleIdentifier ?? "chav1a.flownet"
     return mainBundleID.hasSuffix(".TopShelf")
         ? String(mainBundleID.dropLast(".TopShelf".count))
         : mainBundleID
@@ -341,7 +341,8 @@ public struct TopShelfEntry: Codable, Equatable, Sendable {
 
     private func link(host: String) -> URL? {
         var components = URLComponents()
-        components.scheme = "nuvio-tv"
+        // Fork (FlowNet): FlowNet's own scheme, so a card never opens NuvioTVOS instead.
+        components.scheme = "flownet"
         components.host = host
         components.queryItems = [
             URLQueryItem(name: "id", value: contentId),

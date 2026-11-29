@@ -205,7 +205,7 @@ final class ReleaseUpdateService: ObservableObject {
         request.httpMethod = "GET"
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2026-03-10", forHTTPHeaderField: "X-GitHub-Api-Version")
-        request.setValue("NuvioTV", forHTTPHeaderField: "User-Agent")
+        request.setValue("FlowNet", forHTTPHeaderField: "User-Agent")
 
         var validatedRelease: ReleaseUpdateMetadata?
         do {

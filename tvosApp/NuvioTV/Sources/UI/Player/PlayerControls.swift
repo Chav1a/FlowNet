@@ -5408,7 +5408,7 @@ private struct PlaybackLogsPage: View {
                 .buttonStyle(PosterCardButtonStyle())
             }
 
-            Text(L10n.string("player_logs_description", fallback: "Recent playback events are shown here. For crash details, collect the Apple TV unified log in Console (subsystem com.pyksel.nuviotvos, category playback-diagnostics)."))
+            Text(L10n.string("player_logs_description", fallback: "Recent playback events are shown here. For crash details, collect the Apple TV unified log in Console (subsystem chav1a.flownet, category playback-diagnostics)."))
                 .font(.system(size: 20))
                 .foregroundColor(.white.opacity(0.55))
 

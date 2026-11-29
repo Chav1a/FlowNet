@@ -1,8 +1,8 @@
-// FlowNet TV build settings (Chav1a/FlowNetTV), applied by FlowNet TV CI through
+// FlowNet build settings (Chav1a/FlowNetTV), applied by FlowNet CI through
 // XCODE_XCCONFIG_FILE, so Project.swift and scripts/build-ipa.sh need no build-only changes. See FORK.md.
 
 // memory.md (inherited from NuvioTVOS), "Beta release workflow" step 6: Xcode 27 has crashed in Release optimization without it.
 SWIFT_ENABLE_BATCH_MODE = NO
 
-// FlowNet TV CI appends FlowNet TV's own version for every build (app and Top Shelf alike), planned by
+// FlowNet CI appends FlowNet's own version for every build (app and Top Shelf alike), planned by
 // .github/fork/release_version.py: MARKETING_VERSION = X.Y.Z and CURRENT_PROJECT_VERSION = <build>.

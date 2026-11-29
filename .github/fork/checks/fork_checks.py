@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FlowNet TV's lightweight checks, run before the expensive tvOS build and tests.
+"""FlowNet's lightweight checks, run before the expensive tvOS build and tests.
 
 They need no Mac and nothing outside this repository: the comparisons with NuvioTVOS use the
 fork's base commit e461311e in its history (`UPSTREAM_REF` names another commit of it). Run from
@@ -21,8 +21,8 @@ APP = os.path.join(ROOT, "tvosApp")
 SETTINGS = "tvosApp/NuvioTV/Sources/UI/Settings/SettingsView.swift"
 BUILT_IN = "tvosApp/NuvioTV/Sources/UI/Settings/BuiltInUsenetSettingsView.swift"
 UPSTREAM_REF = os.environ.get("UPSTREAM_REF") or "e461311ea400b14c2146842e359affdce7ddfdc6"
-BUNDLE_ID = "com.pyksel.nuviotvos"
-APP_GROUP = "group.com.pyksel.nuviotvos"
+BUNDLE_ID = "chav1a.flownet"
+APP_GROUP = "group.chav1a.flownet"
 
 
 def read(path):
@@ -56,25 +56,74 @@ def settings_identifiers(text):
 
 
 class TechnicalIdentity(unittest.TestCase):
-    def test_bundle_identifiers_are_unchanged(self):
+    """FlowNet's own identity (since 1.0.1), so it installs beside NuvioTVOS and FlowNet TV 1.0.0."""
+
+    def plist(self, path):
+        with open(os.path.join(APP, path), "rb") as handle:
+            return plistlib.load(handle)
+
+    def test_bundle_identifiers(self):
         project = read("tvosApp/Project.swift")
         self.assertIn(f'let bundleID = "{BUNDLE_ID}"', project)
         self.assertIn('bundleId: "\\(bundleID).TopShelf"', project)
         self.assertIn("bundleId: bundleID,", project)
 
-    def test_app_groups_are_unchanged(self):
-        for path in ("tvosApp/NuvioTV/NuvioTV.entitlements", "tvosApp/TopShelf/TopShelf.entitlements"):
-            with open(os.path.join(ROOT, path), "rb") as handle:
-                entitlements = plistlib.load(handle)
-            self.assertEqual(entitlements.get("com.apple.security.application-groups"), [APP_GROUP], path)
+    def test_app_groups_and_icloud_store(self):
+        for path in ("NuvioTV/NuvioTV.entitlements", "TopShelf/TopShelf.entitlements"):
+            self.assertEqual(self.plist(path).get("com.apple.security.application-groups"), [APP_GROUP], path)
+        self.assertEqual(self.plist("NuvioTV/NuvioTV.entitlements")["com.apple.developer.ubiquity-kvstore-identifier"],
+                         f"$(TeamIdentifierPrefix){BUNDLE_ID}")
 
-    def test_display_name_is_flownet_tv(self):
-        with open(os.path.join(APP, "NuvioTV/Info.plist"), "rb") as handle:
-            info = plistlib.load(handle)
-        self.assertEqual(info["CFBundleDisplayName"], "FlowNet TV")
+    def test_display_names(self):
+        info = self.plist("NuvioTV/Info.plist")
+        self.assertEqual(info["CFBundleDisplayName"], "FlowNet")
         self.assertEqual(info["CFBundleIdentifier"], "$(PRODUCT_BUNDLE_IDENTIFIER)")
         self.assertEqual(info["CFBundleShortVersionString"], "$(MARKETING_VERSION)")
         self.assertEqual(info["CFBundleVersion"], "$(CURRENT_PROJECT_VERSION)")
+        self.assertEqual(self.plist("TopShelf/Info.plist")["CFBundleDisplayName"], "FlowNet Top Shelf")
+
+    def test_url_schemes_and_background_task(self):
+        info = self.plist("NuvioTV/Info.plist")
+        schemes = [scheme for kind in info["CFBundleURLTypes"] for scheme in kind["CFBundleURLSchemes"]]
+        # FlowNet's own scheme; Nuvio's and Stremio's add-on links; never NuvioTVOS's internal one.
+        self.assertEqual(schemes, ["flownet", "nuvio", "com.nuvio.app.tv", "stremio"])
+        self.assertEqual(info["BGTaskSchedulerPermittedIdentifiers"], [f"{BUNDLE_ID}.topshelf.refresh"])
+        self.assertIn(f'static let taskIdentifier = "{BUNDLE_ID}.topshelf.refresh"',
+                      read("tvosApp/NuvioTV/Sources/Core/TopShelf/TopShelfBackgroundRefresh.swift"))
+        self.assertIn('components.scheme = "flownet"', read("tvosApp/NuvioTV/Sources/Core/TopShelf/TopShelfFeed.swift"))
+        self.assertIn('static let scheme = "flownet"', read("tvosApp/NuvioTV/Sources/Models/PlayerModels.swift"))
+
+    def test_no_inherited_identifier_is_left(self):
+        for path in git("ls-files", "tvosApp/NuvioTV", "tvosApp/TopShelf", "tvosApp/Project.swift").splitlines():
+            if path.endswith((".png", ".jpg", ".car", ".onnx", ".bin")):
+                continue
+            with open(os.path.join(ROOT, path), "rb") as handle:
+                self.assertNotIn(b"com.pyksel", handle.read(), path)
+
+    def test_alternate_icons_are_flownets(self):
+        project = read("tvosApp/Project.swift")
+        names = re.search(r'"ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES": "([^"]+)"', project).group(1).split()
+        self.assertEqual(names, ["FlowNetIconArcticBlue", "FlowNetIconEmerald", "FlowNetIconRoseGold",
+                                 "FlowNetIconCopper", "FlowNetIconGraphite"])
+        assets = os.path.join(APP, "NuvioTV/Images.xcassets")
+        for name in names:
+            for scale, size in (("content.png", (400, 240)), ("content@2x.png", (800, 480))):
+                for layer in ("Front", "Back"):
+                    self.assertEqual(png_size(os.path.join(assets, f"{name}.imagestack", f"{layer}.imagestacklayer",
+                                                           "Content.imageset", scale))[:2], size, name)
+        for variant in ("Original", "ArcticBlue", "Emerald", "RoseGold", "Copper", "Graphite"):
+            self.assertTrue(os.path.exists(os.path.join(assets, f"FlowNetIconPreview{variant}.imageset", "preview.png")))
+            tile = f"player_flownet_{variant.lower()}"
+            self.assertTrue(os.path.exists(os.path.join(assets, f"{tile}.imageset", f"{tile}.png")))
+        self.assertFalse([name for name in os.listdir(assets) if name.startswith(("NuvioIcon", "player_nuvio"))])
+
+    def test_announcements_come_from_flownet(self):
+        service = read("tvosApp/NuvioTV/Sources/Core/Announcements/AnnouncementService.swift")
+        self.assertIn("raw.githubusercontent.com/\\(FlowNetRelease.repository)/main/announcements.json", service)
+        self.assertNotIn("bobsupra", service)
+        feed = json.loads(read("announcements.json"))
+        self.assertEqual(feed["schemaVersion"], 1)
+        self.assertIsInstance(feed["announcements"], list)
 
     def test_update_check_follows_flownet_releases(self):
         self.assertIn('static let repository = "Chav1a/FlowNetTV"',
@@ -259,6 +308,7 @@ class Workflows(unittest.TestCase):
             self.assertFalse(re.search(r"always\(\)|failure\(\)|cancelled\(\)", condition), condition)
         steps = "\n".join(step.get("run", "") for step in publish["steps"])
         self.assertIn("required_reviewers", steps)
+        self.assertIn("""jq '.can_admins_bypass')" = "false" ]""", steps)
         self.assertIn('sha256sum "$ipa"', steps)
         self.assertNotIn("--prerelease", steps)
         self.assertIn("--latest", steps)
@@ -283,7 +333,7 @@ class Workflows(unittest.TestCase):
         self.assertIn("SWIFT_ENABLE_BATCH_MODE = NO", xcconfig)
         upstream = git("show", f"{UPSTREAM_REF}:tvosApp/Project.swift").splitlines()
         ours = read("tvosApp/Project.swift").splitlines()
-        # Upstream lines FlowNet TV removes: LibTorrent, NodeMobile and the AIOStreams installer
+        # Upstream lines FlowNet removes: LibTorrent, NodeMobile and the AIOStreams installer
         # with their comments (FORK.md, "Removed integrations").
         removed = {
             '        // AIOStreams in Nuvio (AIOStreamsHost): the installer and starter, as a',
@@ -297,6 +347,16 @@ class Workflows(unittest.TestCase):
             '        .local(path: "../Vendor/LibTorrent"),',
             '        .local(path: "../Vendor/NodeMobile"),',
         }
+        # Upstream lines FlowNet replaces: its own identity and icons (FORK.md, "What FlowNet changes").
+        replaced = {
+            'let bundleID = "com.pyksel.nuviotvos"': 'let bundleID = "chav1a.flownet"',
+            '            // Settings > Look > Appearance > App Icon: the six Nuvio icons, used':
+                "            // Settings > Look > Appearance > App Icon: Fork (FlowNet) FlowNet's five alternate",
+            '            // while Nuvio Branding is on (`NuvioAppIcon`).':
+                "            // icons (`NuvioAppIcon`); Original is the primary icon.",
+            '            "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES": "NuvioIconOriginal NuvioIconArcticBlue NuvioIconEmerald NuvioIconRoseGold NuvioIconCopper NuvioIconGraphite",':
+                '            "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES": "FlowNetIconArcticBlue FlowNetIconEmerald FlowNetIconRoseGold FlowNetIconCopper FlowNetIconGraphite",',
+        }
         added = {
             '        // Fork (FlowNet TV): no AIOStreams installer (built-in AIOStreams removed). See FORK.md.',
             '        // Fork (FlowNet TV): no LibTorrent (native P2P removed) and no NodeMobile (only AIOStreams',
@@ -305,10 +365,12 @@ class Workflows(unittest.TestCase):
             '        "NuvioTV/Resources/FlowNetLicenses/*.txt",',
         }
         self.assertEqual({line for line in upstream if line in removed}, removed,
-                         "Upstream changed the lines FlowNet TV removes; review Project.swift (FORK.md)")
-        self.assertEqual([line for line in upstream if line not in removed],
+                         "The fork base lacks the lines FlowNet removes; review Project.swift (FORK.md)")
+        self.assertEqual({line for line in upstream if line in replaced}, set(replaced),
+                         "The fork base lacks the lines FlowNet replaces; review Project.swift (FORK.md)")
+        self.assertEqual([replaced.get(line, line) for line in upstream if line not in removed],
                          [line for line in ours if line not in added],
-                         "Project.swift differs from upstream beyond the documented changes")
+                         "Project.swift differs from the fork base beyond the documented changes")
 
 
 class RemovedIntegrations(unittest.TestCase):

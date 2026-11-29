@@ -89,8 +89,8 @@ final class NativePlayerExternalTests: XCTestCase {
 
     func testNativePlayerUsesXCallbackFormWhenCallbacksPresent() {
         let stream = URL(string: "https://cdn.example/movie.mkv")!
-        let success = URL(string: "nuvio-tv://external-playback/ABC-123")!
-        let error = URL(string: "nuvio-tv://external-playback/error/ABC-123")!
+        let success = URL(string: "flownet://external-playback/ABC-123")!
+        let error = URL(string: "flownet://external-playback/error/ABC-123")!
 
         let plain = ExternalPlayer.nativePlayer.launchURL(for: stream, title: "Movie")!
         XCTAssertTrue(plain.absoluteString.starts(with: "nativeplayer://play?url="))
@@ -103,9 +103,9 @@ final class NativePlayerExternalTests: XCTestCase {
             errorURL: error
         )!
         XCTAssertTrue(cb.absoluteString.starts(with: "nativeplayer://x-callback-url/play?url="))
-        XCTAssertTrue(cb.absoluteString.contains("x-success=nuvio-tv%3A%2F%2Fexternal-playback%2FABC-123"))
-        XCTAssertTrue(cb.absoluteString.contains("x-error=nuvio-tv%3A%2F%2Fexternal-playback%2Ferror%2FABC-123"))
-        XCTAssertFalse(cb.absoluteString.contains("x-success=nuvio-tv://"))
+        XCTAssertTrue(cb.absoluteString.contains("x-success=flownet%3A%2F%2Fexternal-playback%2FABC-123"))
+        XCTAssertTrue(cb.absoluteString.contains("x-error=flownet%3A%2F%2Fexternal-playback%2Ferror%2FABC-123"))
+        XCTAssertFalse(cb.absoluteString.contains("x-success=flownet://"))
     }
 
     func testBestCompleteSubtitleFirstSinksForcedAndPrefersLanguage() {
@@ -196,7 +196,7 @@ final class NativePlayerExternalTests: XCTestCase {
     // MARK: - Return links
 
     private func link(_ query: String, listed: Double? = 4_080, start: Double? = nil) -> ExternalPlaybackReport? {
-        ExternalPlaybackCallback.parse(URL(string: "nuvio-tv://external-playback/id?\(query)")!)?
+        ExternalPlaybackCallback.parse(URL(string: "flownet://external-playback/id?\(query)")!)?
             .report(listedDuration: listed, startPosition: start)
     }
 

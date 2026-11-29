@@ -124,7 +124,7 @@ FR_MAP = {
     "player_gesture_sensitivity_header": "Sensibilité",
     "player_gesture_standard_description": "Gestes prédéfinis qui n'interfèrent pas avec le lecteur. Activez le mode Expert pour les modifier, dessiner les vôtres et ajuster la sensibilité.",
     "player_logs_clear": "Effacer les journaux",
-    "player_logs_description": "Les événements de lecture récents s'affichent ici. Pour les détails de plantage, consultez les journaux unifiés Apple TV dans Console (sous-système com.pyksel.nuviotvos, catégorie playback-diagnostics).",
+    "player_logs_description": "Les événements de lecture récents s'affichent ici. Pour les détails de plantage, consultez les journaux unifiés Apple TV dans Console (sous-système chav1a.flownet, catégorie playback-diagnostics).",
     "player_logs_pause_refresh": "Mettre en pause l'actualisation",
     "player_logs_recent_events": "Événements de lecture récents · %d",
     "player_logs_resume_refresh": "Reprendre l'actualisation",

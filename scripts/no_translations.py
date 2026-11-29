@@ -124,7 +124,7 @@ NO_MAP = {
     "player_gesture_sensitivity_header": "Følsomhet",
     "player_gesture_standard_description": "Ferdige bevegelser som ikke forstyrrer hva spilleren gjør selv. Slå på ekspertmodus for å endre dem, tegne dine egne og justere følsomheten.",
     "player_logs_clear": "Tøm logger",
-    "player_logs_description": "Nylige avspillingshendelser vises her. For krasjdetaljer, samle den enhetlige Apple TV-loggen i Konsoll (delsystem com.pyksel.nuviotvos, kategori playback-diagnostics).",
+    "player_logs_description": "Nylige avspillingshendelser vises her. For krasjdetaljer, samle den enhetlige Apple TV-loggen i Konsoll (delsystem chav1a.flownet, kategori playback-diagnostics).",
     "player_logs_pause_refresh": "Pause oppdatering",
     "player_logs_recent_events": "Nylige avspillingshendelser · %d",
     "player_logs_resume_refresh": "Gjenoppta oppdatering",

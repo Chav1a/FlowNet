@@ -89,7 +89,7 @@ struct CatalogSearchOutcome {
     }
 }
 
-private let catalogSearchLogger = Logger(subsystem: "com.pyksel.nuviotvos", category: "search")
+private let catalogSearchLogger = Logger(subsystem: "chav1a.flownet", category: "search")
 
 private func logCatalogSearchOutcome(
     configuredManifests: Int,

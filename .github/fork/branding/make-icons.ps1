@@ -1,5 +1,5 @@
 ﻿param([string]$Source, [string]$OutDir)
-# Builds FlowNet TV's tvOS brand assets from the approved logo, without redrawing it.
+# Builds FlowNet's tvOS brand assets from the approved logo, without redrawing it.
 # The logo's background is pure black, so the artwork is split exactly into:
 #   back layer  = solid black
 #   front layer = artwork un-premultiplied against black (alpha = max channel)

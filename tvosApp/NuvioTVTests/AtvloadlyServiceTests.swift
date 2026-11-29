@@ -117,7 +117,7 @@ final class AtvloadlyServiceTests: XCTestCase {
         XCTAssertEqual(AtvloadlyURLProtocolStub.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" },
                        ["GET /api/apps", "POST /api/apps/35/source/update"])
         XCTAssertEqual(service.noticeMessage(for: Self.release),
-                       "atvloadly is installing NuvioTV 3.4.7. NuvioTV will close; reopen it in about a minute.")
+                       "atvloadly is installing FlowNet 3.4.7. FlowNet will close; reopen it in about a minute.")
     }
 
     func testInstallStopsWhenNotLinkedToASource() async {
@@ -166,7 +166,7 @@ final class AtvloadlyServiceTests: XCTestCase {
 
         let unknownApp = makeService(bundleIdentifier: "com.other.app")
         await unknownApp.refresh()
-        XCTAssertEqual(unknownApp.statusText, "NuvioTV isn't installed through this atvloadly.")
+        XCTAssertEqual(unknownApp.statusText, "FlowNet isn't installed through this atvloadly.")
     }
 
     // MARK: - Automatic install

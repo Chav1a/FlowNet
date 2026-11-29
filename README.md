@@ -1,8 +1,8 @@
 <div align="center">
 
-  <img src=".github/fork/branding/flownet-logo.png" alt="FlowNet TV" width="220" />
+  <img src=".github/fork/branding/flownet-logo.png" alt="FlowNet" width="220" />
 
-  <h1>FlowNet TV</h1>
+  <h1>FlowNet</h1>
 
   <p>
     A native Apple TV media player.
@@ -12,7 +12,7 @@
 
   <p>
     <a href="https://github.com/Chav1a/FlowNetTV/releases/latest">
-      <img src="https://img.shields.io/github/v/release/Chav1a/FlowNetTV?sort=semver&label=Download%20.ipa&logo=apple&logoColor=white&color=F4511E&style=for-the-badge" alt="Download the latest FlowNet TV .ipa" />
+      <img src="https://img.shields.io/github/v/release/Chav1a/FlowNetTV?sort=semver&label=Download%20.ipa&logo=apple&logoColor=white&color=F4511E&style=for-the-badge" alt="Download the latest FlowNet .ipa" />
     </a>
   </p>
 
@@ -35,10 +35,10 @@
 
 ## About
 
-FlowNet TV is an independently maintained native Apple TV media player originally forked from
+FlowNet is an independently maintained native Apple TV media player originally forked from
 [NuvioTVOS](https://github.com/bobsupra/NuvioTVOS). It browses catalogs and plays media from
 sources you configure, and adds direct Newznab indexer search modelled on the official
-[Nuvio Android TV app](https://github.com/NuvioMedia/NuvioTV). FlowNet TV follows its own
+[Nuvio Android TV app](https://github.com/NuvioMedia/NuvioTV). FlowNet follows its own
 development roadmap, feature selection and release schedule while respecting the original
 projects' authorship, licensing and contributions.
 
@@ -60,9 +60,11 @@ Set it up in **Settings → Integrations → Usenet**.
 1. Download the `.ipa` from the [latest release](https://github.com/Chav1a/FlowNetTV/releases/latest).
 2. Sign it and install it on your Apple TV with the tvOS signing tool of your choice.
 
-The IPA is unsigned. It keeps NuvioTVOS's bundle identifier, so, signed with the same identity, it
-is expected to install over an existing NuvioTVOS app and keep its settings. This hasn't been
-verified on a physical Apple TV yet.
+The IPA (`FlowNet-tvOS-X.Y.Z-unsigned.ipa`) is unsigned. Since 1.0.1 FlowNet has its own bundle
+identifier (`chav1a.flownet`), so it installs as a separate app beside NuvioTVOS and FlowNet TV
+1.0.0. The Top Shelf needs the App Group `group.chav1a.flownet` in your signing profile. Coming
+from 1.0.0, sign in to your Nuvio Account to bring back your synced profiles, add-ons and
+library; see the 1.0.1 release notes for what to set up again.
 
 ## Acknowledgments
 
@@ -73,12 +75,12 @@ contributors whose work made this project possible:
   Nuvio apps ([Nuvio Mobile](https://github.com/NuvioMedia/NuvioMobile),
   [Nuvio Android TV](https://github.com/NuvioMedia/NuvioTV)), the foundation these projects build on.
 - **[NuvioTVOS](https://github.com/bobsupra/NuvioTVOS)** by bobsupra and the NuvioTVOS
-  contributors: the Apple TV app FlowNet TV originated from. This repository keeps its history and
+  contributors: the Apple TV app FlowNet originated from. This repository keeps its history and
   authors.
 
 ## Credits and license
 
-FlowNet TV is an independent, unofficial project, not affiliated with NuvioTVOS or Nuvio; please
+FlowNet is an independent, unofficial project, not affiliated with NuvioTVOS or Nuvio; please
 don't report its problems to them. It is free software under the
 [GNU General Public License v3.0](./LICENSE), without warranty. See [NOTICE.md](./NOTICE.md),
 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md), [LEGAL.md](./LEGAL.md) and

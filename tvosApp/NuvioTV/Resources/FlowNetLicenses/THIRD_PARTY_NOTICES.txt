@@ -1,13 +1,13 @@
-FlowNet TV - third-party notices
+FlowNet - third-party notices
 ================================
 
-FlowNet TV is free software under the GNU General Public License, version 3 (GPL-3.0.txt, included
+FlowNet is free software under the GNU General Public License, version 3 (GPL-3.0.txt, included
 with this app). It is a modified version of NuvioTVOS (https://github.com/bobsupra/NuvioTVOS,
 GPL-3.0) by bobsupra and the NuvioTVOS contributors, and includes code ported from the official
-Nuvio Android TV app (https://github.com/NuvioMedia/NuvioTV, GPL-3.0). FlowNet TV is not
+Nuvio Android TV app (https://github.com/NuvioMedia/NuvioTV, GPL-3.0). FlowNet is not
 affiliated with Nuvio.
 
-FlowNet TV app source, build scripts and dependency information are available at
+FlowNet app source, build scripts and dependency information are available at
 https://github.com/Chav1a/FlowNetTV. See THIRD_PARTY_NOTICES.md and FORK.md.
 
 This app includes the components below. Their full license texts are included with this app:
@@ -18,11 +18,11 @@ the IPTV parsers (BroIPTV-LICENSE.txt, OpenIPTV-LICENSE.txt) are included too.
 Components under the GNU LGPL (project references below):
 - AetherEngine 7.66.0, Copyright (C) 2026 Vincent Herbst: LGPL-3.0 with an App Store / DRM
   exception (AetherEngine-LICENSE.txt). https://github.com/superuser404notfound/AetherEngine
-  (FlowNet TV's patched copy: Vendor/AetherEngine in its source).
+  (FlowNet's patched copy: Vendor/AetherEngine in its source).
 - FFmpeg n8.1.3 (FFmpegBuild 3.15.0, dynamic AetherLib* frameworks): LGPL-2.1-or-later, configured without --enable-gpl, --enable-version3 or
   --enable-nonfree. Copyright the FFmpeg developers. https://ffmpeg.org,
   https://github.com/superuser404notfound/FFmpegBuild (build script, patches and build record:
-  Vendor/FFmpegBuild in FlowNet TV's source), https://github.com/mpvkit/MPVKit
+  Vendor/FFmpegBuild in FlowNet's source), https://github.com/mpvkit/MPVKit
 - FFmpeg n8.1.2 in MPVKit 1.0.0 is LGPL-3.0-or-later (--enable-version3).
   Copyright the FFmpeg developers. MPVKit uses dav1d 1.5.3, uavs3d build 1.2.1-fix and uchardet 0.0.8.
   For source and relinking see RELINKING.md in the app repository.

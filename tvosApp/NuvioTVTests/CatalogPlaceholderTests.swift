@@ -41,8 +41,8 @@ final class CatalogPlaceholderTests: XCTestCase {
     func testReleaseUpdateTitleShowsTheVersion() {
         L10n.reload(languageTag: "en")
         defer { L10n.reload(languageTag: nil) }
-        let title = L10n.format("release_update_available_title", fallback: "NuvioTV %@ is available", "3.6.0")
-        XCTAssertEqual(title, "NuvioTV 3.6.0 is available")
+        let title = L10n.format("release_update_available_title", fallback: "FlowNet %@ is available", "3.6.0")
+        XCTAssertEqual(title, "FlowNet 3.6.0 is available")
         let details = L10n.format("release_update_details_subtitle", fallback: "View version %@ release notes and QR code", "3.6.0")
         XCTAssertEqual(details, "View version 3.6.0 release notes and QR code")
     }

@@ -47,11 +47,15 @@ final class NuvioBrandingTests: XCTestCase {
         case let byName as [String: Any]: built = Set(byName.keys)
         default: built = []
         }
-        XCTAssertEqual(built, Set(NuvioAppIcon.allCases.map(\.alternateIconName)))
+        // Fork (FlowNet): Original is the primary icon itself; the other five are alternates.
+        XCTAssertNil(NuvioAppIcon.original.alternateIconName)
+        XCTAssertEqual(built, Set(NuvioAppIcon.allCases.compactMap(\.alternateIconName)))
+        XCTAssertEqual(built.count, 5)
+        XCTAssertTrue(built.allSatisfy { $0.hasPrefix("FlowNetIcon") })
         // The app's own icon stays the primary one.
         let primary = icons?["CFBundlePrimaryIcon"]
         XCTAssertNotNil(primary)
-        XCTAssertFalse(String(describing: primary ?? "").contains("NuvioIcon"))
+        XCTAssertFalse(String(describing: primary ?? "").contains("FlowNetIcon"))
     }
 
     func testThePreviewsWordmarkAndBannerShipWithTheApp() {

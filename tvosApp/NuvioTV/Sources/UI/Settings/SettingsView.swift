@@ -2656,7 +2656,7 @@ private struct AccountSettingsView: View {
                     title: L10n.string("profile_choose_avatar", fallback: "Choose Avatar"),
                     subtitle: L10n.string(
                         "tvos_profile_avatar_subtitle",
-                        fallback: "Choose the avatar shown across Nuvio"
+                        fallback: "Choose the avatar shown across FlowNet"
                     ),
                     value: L10n.string("profile_edit_label", fallback: "Edit"),
                     accentColor: accentColor
@@ -2713,7 +2713,7 @@ private struct AccountSettingsView: View {
                     ),
                     subtitle: L10n.string(
                         "profile_select_on_return_subtitle",
-                        fallback: "Ask who's watching whenever Nuvio returns from the background"
+                        fallback: "Ask who's watching whenever FlowNet returns from the background"
                     ),
                     isOn: $requireProfileSelectionAfterBackground,
                     accentColor: accentColor
@@ -3318,7 +3318,7 @@ private struct AppearanceSettingsView: View {
                     title: L10n.string("tvos_settings_double_back_to_exit", fallback: "Press Back Twice to Exit"),
                     subtitle: L10n.string(
                         "tvos_settings_double_back_to_exit_subtitle",
-                        fallback: "When Back would leave Nuvio, the first press shows a reminder. Press Back again within 3 seconds to leave."
+                        fallback: "When Back would leave FlowNet, the first press shows a reminder. Press Back again within 3 seconds to leave."
                     ),
                     isOn: $doubleBackToExit,
                     accentColor: accentColor
@@ -3360,26 +3360,19 @@ private struct AppearanceSettingsView: View {
                     title: L10n.string("tvos_settings_nuvio_branding", fallback: "Nuvio Branding"),
                     subtitle: L10n.string(
                         "tvos_settings_nuvio_branding_subtitle",
-                        fallback: "The Nuvio app icon, launch banner, sign-in screen and profile loading screen, as on Android TV. Kept on this Apple TV."
+                        fallback: "The Nuvio launch banner, sign-in screen and profile loading screen, as on Android TV. Kept on this Apple TV."
                     ),
                     isOn: $nuvioBranding,
                     accentColor: accentColor
                 )
-                .onChange(of: nuvioBranding) { _, _ in NuvioBranding.applyIcon() }
 
+                // Fork (FlowNet): FlowNet's icons, whatever Nuvio Branding is set to.
                 SettingsAppIconRow(
                     selection: $appIcon,
                     accentColor: accentColor,
                     title: L10n.string("tvos_settings_app_icon", fallback: "App Icon"),
-                    subtitle: nuvioBranding
-                        ? (NuvioAppIcon(rawValue: appIcon) ?? .original).label
-                        : L10n.string(
-                            "tvos_settings_app_icon_branding_off",
-                            fallback: "Turn on Nuvio Branding to use one of the Nuvio icons"
-                        )
+                    subtitle: (NuvioAppIcon(rawValue: appIcon) ?? .original).label
                 )
-                .disabled(!nuvioBranding)
-                .opacity(nuvioBranding ? 1 : 0.46)
                 .onChange(of: appIcon) { _, _ in NuvioBranding.applyIcon() }
             }
 
@@ -5644,7 +5637,7 @@ private struct TopShelfSettingsGroup: View {
             title: L10n.string("tvos_settings_topshelf_group", fallback: "Top Shelf"),
             subtitle: L10n.string(
                 "tvos_settings_topshelf_group_subtitle",
-                fallback: "What the Apple TV home screen shows when Nuvio is in the top row of the Dock"
+                fallback: "What the Apple TV home screen shows when FlowNet is in the top row of the Dock"
             )
         ) {
             if let problem = TopShelfSigningCheck.installed.problemDescription {
@@ -5671,7 +5664,7 @@ private struct TopShelfSettingsGroup: View {
                 title: L10n.string("tvos_settings_topshelf_enabled", fallback: "Home Screen Cards"),
                 subtitle: L10n.string(
                     "tvos_settings_topshelf_enabled_subtitle",
-                    fallback: "Show dynamic cards above Nuvio on the Apple TV Home Screen"),
+                    fallback: "Show dynamic cards above FlowNet on the Apple TV Home Screen"),
                 isOn: Binding(
                     get: { configuration.isEnabled },
                     set: { enabled in
@@ -8009,7 +8002,7 @@ private struct MALOptionsSheet: View {
                     paragraphs: [
                         L10n.string("settings_mal_why_1", fallback: "**Without logging in:** MAL catalogs on Home (top lists, seasons, airing days, genres, themes, studios, dubs, streaming services…) and MAL scores of series and episodes, from Tenrai, with no account or key needed."),
                         L10n.string("settings_mal_why_2", fallback: "**Logged in, you also get:** your MAL lists as Home rows (Watching, Completed, On-Hold, Dropped, Plan to Watch); watched episodes written to your MAL by themselves, progress only forward; \"+\" in details adding to your list; the MAL button in details (status, score, remove)."),
-                        L10n.string("settings_mal_why_3", fallback: "**Good to know:** the account is free. The login stays on this Apple TV for this profile and renews itself; after a month without using Nuvio you log in again. Nuvio writes to your MAL only when you finish an episode, mark one, press \"+\" or use the MAL button.")
+                        L10n.string("settings_mal_why_3", fallback: "**Good to know:** the account is free. The login stays on this Apple TV for this profile and renews itself; after a month without using FlowNet you log in again. FlowNet writes to your MAL only when you finish an episode, mark one, press \"+\" or use the MAL button.")
                     ]
                 )
 
@@ -8017,7 +8010,7 @@ private struct MALOptionsSheet: View {
                     title: L10n.string("settings_mal_howto_title", fallback: "How to Log In"),
                     paragraphs: [
                         L10n.string("settings_mal_howto_1", fallback: "1. Create a free account at **myanimelist.net/register.php**."),
-                        L10n.string("settings_mal_howto_2", fallback: "2. Open **myanimelist.net/apiconfig** → *Create ID*: App Type **other**, **App Redirect URL** = the address shown below, Homepage URL anything (e.g. github.com/david325345/NuvioTVOS), Non-Commercial, Hobbyist."),
+                        L10n.string("settings_mal_howto_2", fallback: "2. Open **myanimelist.net/apiconfig** → *Create ID*: App Type **other**, **App Redirect URL** = the address shown below, Homepage URL anything (e.g. github.com/Chav1a/FlowNetTV), Non-Commercial, Hobbyist."),
                         L10n.string("settings_mal_howto_3", fallback: "3. Copy the **Client ID** into the field below."),
                         L10n.string("settings_mal_howto_4", fallback: "4. Scan the QR code with your phone on the same Wi-Fi, log in to MAL and tap *Allow*.")
                     ]
@@ -8582,7 +8575,7 @@ private struct AniListOptionsSheet: View {
             paragraphs: [
                 L10n.string("settings_anilist_why_1", fallback: "**Without logging in:** AniList catalogs on Home (trending, seasons, genres, tags, studios…), search, details with episodes and AniList scores, the calendar's AniList anime, and streams from add-ons by anilist: ids or converted ids. All of it works with AniList on, no account needed."),
                 L10n.string("settings_anilist_why_2", fallback: "**Logged in, you also get:** your lists as Home rows (Watching, Planning, Completed, Favourites, custom lists…); watched episodes written to your AniList by themselves, progress only forward; \"+\" in details adding to your list; the AniList button in details (status, score, favourite); the calendar following your lists, with premieres from Planning."),
-                L10n.string("settings_anilist_why_3", fallback: "**Good to know:** the account is free and setting it up takes a few minutes. The login stays on this Apple TV for this profile. Nuvio writes to your AniList only when you finish an episode, mark one, press \"+\" or use the AniList button.")
+                L10n.string("settings_anilist_why_3", fallback: "**Good to know:** the account is free and setting it up takes a few minutes. The login stays on this Apple TV for this profile. FlowNet writes to your AniList only when you finish an episode, mark one, press \"+\" or use the AniList button.")
             ]
         )
 
@@ -8590,7 +8583,7 @@ private struct AniListOptionsSheet: View {
             title: L10n.string("settings_anilist_howto_title", fallback: "How to Log In"),
             paragraphs: [
                 L10n.string("settings_anilist_howto_1", fallback: "1. Create a free account at **anilist.co/signup**."),
-                L10n.string("settings_anilist_howto_2", fallback: "2. Open **anilist.co/settings/developer** → *Create New Client*. Name it e.g. \"Nuvio\" and set **Redirect URL** to the address shown below."),
+                L10n.string("settings_anilist_howto_2", fallback: "2. Open **anilist.co/settings/developer** → *Create New Client*. Name it e.g. \"FlowNet\" and set **Redirect URL** to the address shown below."),
                 L10n.string("settings_anilist_howto_3", fallback: "3. Copy the **Client ID** into the field below."),
                 L10n.string("settings_anilist_howto_4", fallback: "4. Scan the QR code with your phone on the same Wi-Fi, log in to AniList and tap *Authorize*. This Apple TV logs in by itself.")
             ]
@@ -10446,7 +10439,7 @@ private struct TraktConnectedSettingsSheet: View {
 
                         SettingsGroup(
                             title: L10n.string("tvos_settings_trakt_features", fallback: "Trakt Features"),
-                            subtitle: L10n.string("tvos_settings_trakt_features_subtitle", fallback: "Choose how Trakt is used throughout Nuvio")
+                            subtitle: L10n.string("tvos_settings_trakt_features_subtitle", fallback: "Choose how Trakt is used throughout FlowNet")
                         ) {
                             if watchProgressSource != .trakt {
                                 SettingsToggleRow(
@@ -10511,7 +10504,7 @@ private struct TraktConnectedSettingsSheet: View {
 
                         SettingsGroup(
                             title: L10n.string("account_login", fallback: "Account Login"),
-                            subtitle: L10n.string("tvos_settings_trakt_account_login_subtitle", fallback: "Manage the Trakt connection for this Nuvio profile")
+                            subtitle: L10n.string("tvos_settings_trakt_account_login_subtitle", fallback: "Manage the Trakt connection for this FlowNet profile")
                         ) {
                             SettingsActionRow(
                                 title: L10n.string("debrid_disconnect", fallback: "Disconnect"),
@@ -11165,7 +11158,7 @@ private struct MdbListConnectedSettingsSheet: View {
 
                         SettingsGroup(
                             title: L10n.string("account_login", fallback: "Account Login"),
-                            subtitle: L10n.string("tvos_settings_mdblist_account_login_subtitle", fallback: "Manage the MDBList connection for this Nuvio profile")
+                            subtitle: L10n.string("tvos_settings_mdblist_account_login_subtitle", fallback: "Manage the MDBList connection for this FlowNet profile")
                         ) {
                             SettingsActionRow(
                                 title: L10n.string("debrid_disconnect", fallback: "Disconnect"),
@@ -11455,7 +11448,7 @@ private struct SimklConnectedSettingsSheet: View {
 
                         SettingsGroup(
                             title: L10n.string("tvos_settings_simkl_features", fallback: "Simkl Features"),
-                            subtitle: L10n.string("tvos_settings_simkl_features_subtitle", fallback: "Choose how Simkl is used throughout Nuvio")
+                            subtitle: L10n.string("tvos_settings_simkl_features_subtitle", fallback: "Choose how Simkl is used throughout FlowNet")
                         ) {
                             if watchProgressSource != .simkl {
                                 SettingsToggleRow(
@@ -11647,7 +11640,7 @@ private struct SimklConnectedSettingsSheet: View {
 
                         SettingsGroup(
                             title: L10n.string("account_login", fallback: "Account Login"),
-                            subtitle: L10n.string("tvos_settings_simkl_account_login_subtitle", fallback: "Manage the Simkl connection for this Nuvio profile")
+                            subtitle: L10n.string("tvos_settings_simkl_account_login_subtitle", fallback: "Manage the Simkl connection for this FlowNet profile")
                         ) {
                             if viewModel.isLegacyV1, let onReconnect {
                                 SettingsActionRow(
@@ -12339,7 +12332,7 @@ private struct WeTrakrConnectedSettingsSheet: View {
 
                         SettingsGroup(
                             title: L10n.string("tvos_settings_wetrakr_features", fallback: "WeTrakr Features"),
-                            subtitle: L10n.string("tvos_settings_wetrakr_features_subtitle", fallback: "Choose how WeTrakr is used throughout Nuvio")
+                            subtitle: L10n.string("tvos_settings_wetrakr_features_subtitle", fallback: "Choose how WeTrakr is used throughout FlowNet")
                         ) {
                             if watchProgressSource != .wetrakr {
                                 SettingsToggleRow(
@@ -12375,7 +12368,7 @@ private struct WeTrakrConnectedSettingsSheet: View {
 
                         SettingsGroup(
                             title: L10n.string("account_login", fallback: "Account Login"),
-                            subtitle: L10n.string("tvos_settings_wetrakr_account_login_subtitle", fallback: "Manage the WeTrakr connection for this Nuvio profile")
+                            subtitle: L10n.string("tvos_settings_wetrakr_account_login_subtitle", fallback: "Manage the WeTrakr connection for this FlowNet profile")
                         ) {
                             SettingsActionRow(
                                 title: L10n.string("debrid_disconnect", fallback: "Disconnect"),
@@ -15367,7 +15360,7 @@ private struct AboutSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             // Fork (FlowNet TV): the app's own name. See FORK.md.
-            SettingsGroup(title: L10n.string("flownet_app_name", fallback: "FlowNet TV"), subtitle: L10n.string("tvos_settings_build_and_runtime_information", fallback: "Build and runtime information")) {
+            SettingsGroup(title: L10n.string("flownet_app_name", fallback: "FlowNet"), subtitle: L10n.string("tvos_settings_build_and_runtime_information", fallback: "Build and runtime information")) {
                 SettingsInfoRow(title: L10n.string("tvos_settings_app_version", fallback: "App Version"), value: appVersion)
                 SettingsInfoRow(
                     title: L10n.string("release_update_latest_version", fallback: "Latest Version"),
@@ -15391,7 +15384,7 @@ private struct AboutSettingsView: View {
                 }
                 SettingsToggleRow(
                     title: L10n.string("release_update_check_toggle", fallback: "Check for Updates"),
-                    subtitle: L10n.string("flownet_release_update_check_toggle_subtitle", fallback: "Check GitHub for a newer FlowNet TV release"), // Fork (FlowNet TV)
+                    subtitle: L10n.string("flownet_release_update_check_toggle_subtitle", fallback: "Check GitHub for a newer FlowNet release"), // Fork (FlowNet TV)
                     isOn: Binding(
                         get: { releaseUpdateService.isEnabled },
                         set: {
@@ -15439,7 +15432,7 @@ private struct AboutSettingsView: View {
 
             SettingsGroup(
                 title: L10n.string("announcements_title", fallback: "Announcements"),
-                subtitle: L10n.string("announcements_settings_subtitle", fallback: "Messages from the NuvioTV maintainers")
+                subtitle: L10n.string("announcements_settings_subtitle", fallback: "Messages from the FlowNet maintainers")
             ) {
                 SettingsInfoRow(
                     title: L10n.string("announcements_status", fallback: "Message Status"),
@@ -15447,7 +15440,7 @@ private struct AboutSettingsView: View {
                 )
                 SettingsToggleRow(
                     title: L10n.string("announcements_check_toggle", fallback: "Check for Announcements"),
-                    subtitle: L10n.string("announcements_check_toggle_subtitle", fallback: "Check for notices from the NuvioTV maintainers"),
+                    subtitle: L10n.string("announcements_check_toggle_subtitle", fallback: "Check for notices from the FlowNet maintainers"),
                     isOn: Binding(
                         get: { announcementService.isEnabled },
                         set: {
@@ -15552,7 +15545,7 @@ private struct SideloadUpdatesSheet: View {
 
                         Text(L10n.string(
                             "sideload_updates_description",
-                            fallback: "Install new NuvioTV versions with atvloadly, the self-hosted signer on your network. NuvioTV has to be linked to a source there (More → Track updates)."
+                            fallback: "Install new FlowNet versions with atvloadly, the self-hosted signer on your network. FlowNet has to be linked to a source there (More → Track updates)."
                         ))
                         .font(.system(size: 20, weight: .medium))
                         .foregroundColor(.white.opacity(0.62))
@@ -15588,7 +15581,7 @@ private struct SideloadUpdatesSheet: View {
                                 title: L10n.string("atvloadly_auto_install", fallback: "Install Updates Automatically"),
                                 subtitle: L10n.string(
                                     "atvloadly_auto_install_subtitle",
-                                    fallback: "Off by default. Installs a new version from the Home screen after a 10-second countdown, never during playback. NuvioTV closes while it updates."
+                                    fallback: "Off by default. Installs a new version from the Home screen after a 10-second countdown, never during playback. FlowNet closes while it updates."
                                 ),
                                 isOn: Binding(
                                     get: { atvloadlyService.installsAutomatically },
@@ -15599,7 +15592,7 @@ private struct SideloadUpdatesSheet: View {
                             if atvloadlyService.entries.count > 1 {
                                 SettingsActionRow(
                                     title: L10n.string("atvloadly_device", fallback: "Apple TV"),
-                                    subtitle: L10n.string("atvloadly_device_subtitle", fallback: "atvloadly has NuvioTV for several Apple TVs"),
+                                    subtitle: L10n.string("atvloadly_device_subtitle", fallback: "atvloadly has FlowNet for several Apple TVs"),
                                     value: atvloadlyService.selectedEntry?.deviceLabel
                                         ?? L10n.string("atvloadly_device_choose", fallback: "Choose"),
                                     accentColor: accentColor
@@ -15664,8 +15657,8 @@ private struct LicensesAttributionsSheet: View {
         // Fork (FlowNet TV): this fork's own entry; upstream's follows unchanged. See FORK.md.
         LicenseEntry(
             id: "flownet",
-            title: "FlowNet TV",
-            body: "An independent, unofficial fork of NuvioTVOS (github.com/bobsupra/NuvioTVOS) with built-in Newznab indexer support. Not affiliated with Nuvio. Source code: github.com/Chav1a/FlowNetTV",
+            title: "FlowNet",
+            body: "An independently maintained Apple TV media player, originally forked from NuvioTVOS (github.com/bobsupra/NuvioTVOS), with built-in Newznab indexer support. Thanks to the original Nuvio developers, the NuvioTVOS developers and all contributors. Not affiliated with Nuvio. Source code: github.com/Chav1a/FlowNetTV",
             license: "GPL-3.0"
         ),
         LicenseEntry(
@@ -15752,13 +15745,13 @@ private struct LicensesAttributionsSheet: View {
         LicenseEntry(
             id: "aetherengine",
             title: "AetherEngine 7.66.0",
-            body: "Primary playback engine, Copyright (C) 2026 Vincent Herbst. Source: github.com/superuser404notfound/AetherEngine/tree/7.66.0; the patched copy FlowNet TV builds is Vendor/AetherEngine in its source (github.com/Chav1a/FlowNetTV).",
+            body: "Primary playback engine, Copyright (C) 2026 Vincent Herbst. Source: github.com/superuser404notfound/AetherEngine/tree/7.66.0; the patched copy FlowNet builds is Vendor/AetherEngine in its source (github.com/Chav1a/FlowNetTV).",
             license: "LGPL-3.0 + App Store exception"
         ),
         LicenseEntry(
             id: "aether-ffmpeg",
             title: "FFmpegBuild 3.15.0 (AetherLib*)",
-            body: "Dynamically linked, relinkable FFmpeg n8.1.3 libraries used by AetherEngine, built without GPL or nonfree components, with dav1d, zimg and libzvbi. Build script, patches and record: Vendor/FFmpegBuild in FlowNet TV's source; github.com/superuser404notfound/FFmpegBuild/tree/3.15.0.",
+            body: "Dynamically linked, relinkable FFmpeg n8.1.3 libraries used by AetherEngine, built without GPL or nonfree components, with dav1d, zimg and libzvbi. Build script, patches and record: Vendor/FFmpegBuild in FlowNet's source; github.com/superuser404notfound/FFmpegBuild/tree/3.15.0.",
             license: "LGPL-2.1-or-later; dav1d BSD-2; zimg WTFPL"
         ),
         LicenseEntry(
@@ -18755,7 +18748,7 @@ private struct PluginsSettingsSection: View {
                     title: L10n.string("tvos_settings_plugins_auto_update", fallback: "Update Automatically"),
                     subtitle: L10n.string(
                         "tvos_settings_plugins_auto_update_subtitle",
-                        fallback: "Download new versions of the repositories at most once a day, when Nuvio starts"
+                        fallback: "Download new versions of the repositories at most once a day, when FlowNet starts"
                     ),
                     isOn: Binding(
                         get: { store.autoUpdates },
@@ -25179,7 +25172,7 @@ private struct UsenetConnectionsGuide: View {
         [
             L10n.string(
                 "usenet_connections_guide_plan",
-                fallback: "Never more than your plan allows: the server turns the rest away and Nuvio keeps to the ones it accepted."
+                fallback: "Never more than your plan allows: the server turns the rest away and FlowNet keeps to the ones it accepted."
             ),
             L10n.string(
                 "usenet_connections_guide_line",

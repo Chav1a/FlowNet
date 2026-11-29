@@ -48,7 +48,7 @@ let signingXCConfig: Path = .relativeToManifest("Configurations/Signing.xcconfig
 
 // MARK: - Shared values
 
-let bundleID = "com.pyksel.nuviotvos"
+let bundleID = "chav1a.flownet"
 let marketingVersion = "3.5.4"
 let projectVersion = "85"
 // LibTrueHD 3.0.0 requires tvOS 18; APAC rendering itself is gated to tvOS 26+.
@@ -182,9 +182,9 @@ let appTarget: Target = .target(
     settings: .settings(
         base: [
             "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
-            // Settings > Look > Appearance > App Icon: the six Nuvio icons, used
-            // while Nuvio Branding is on (`NuvioAppIcon`).
-            "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES": "NuvioIconOriginal NuvioIconArcticBlue NuvioIconEmerald NuvioIconRoseGold NuvioIconCopper NuvioIconGraphite",
+            // Settings > Look > Appearance > App Icon: Fork (FlowNet) FlowNet's five alternate
+            // icons (`NuvioAppIcon`); Original is the primary icon.
+            "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES": "FlowNetIconArcticBlue FlowNetIconEmerald FlowNetIconRoseGold FlowNetIconCopper FlowNetIconGraphite",
             "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
             "OTHER_LDFLAGS": ["$(inherited)", "-ObjC", "-lc++", "-framework", "SystemConfiguration"],
             "SWIFT_OBJC_BRIDGING_HEADER": "NuvioTV/NuvioTV-Bridging-Header.h",

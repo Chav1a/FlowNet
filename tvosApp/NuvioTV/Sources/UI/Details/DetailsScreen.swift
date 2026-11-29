@@ -13123,7 +13123,7 @@ private struct TvStreamPickerOverlay: View {
                 // Said with the picker's own unavailable alert. See FORK.md.
                 unavailableAlertMessage = L10n.string(
                     "flownet_torrent_source_unsupported",
-                    fallback: "This source is a torrent without a direct link. FlowNet TV doesn't play torrents; choose another source."
+                    fallback: "This source is a torrent without a direct link. FlowNet doesn't play torrents; choose another source."
                 )
                 return
             }
