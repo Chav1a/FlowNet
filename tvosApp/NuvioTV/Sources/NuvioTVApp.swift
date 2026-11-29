@@ -15918,10 +15918,11 @@ final class TVHomeStore: ObservableObject {
               isCurrentLoad(generation, for: identity) else { return }
 
         let homeVisibility = TVHomeCatalogOrder.homeVisibilityContext()
-        let previouslyLoadedCatalogSections = sections.filter {
-            !$0.isCollectionRow && !$0.isLoadingPlaceholder
-                && Self.isMainCatalogSectionFromEnabledSource($0, context: homeVisibility)
-        }
+        let previouslyLoadedCatalogSections = Self.catalogSectionsCarriedIntoRefresh(
+            sections,
+            visibility: homeVisibility,
+            removed: AddonCatalogRemovalStore.context(in: ProfileSettings.current)
+        )
         let isColdStart = previouslyLoadedCatalogSections.isEmpty
         mainCatalogSections = previouslyLoadedCatalogSections
         mainCollectionSections = collectionSections
@@ -16929,6 +16930,24 @@ final class TVHomeStore: ObservableObject {
 
     nonisolated private static func orderedMainHomeSections(_ sections: [TVHomeSection]) -> [TVHomeSection] {
         TVHomeCatalogOrder.applyKeepingPinnedCollectionsFirst(to: sections)
+    }
+
+    /// The loaded catalog rows a refresh shows until their own requests answer.
+    ///
+    /// Fork (FlowNet TV): without the rows of uninstalled add-ons. A refresh keeps the rows it
+    /// has not loaded again, and the viewport load never drops them at the end; an uninstalled
+    /// add-on's rows are never loaded again, so they stayed on Home until a restart. Its removal
+    /// receipt now leaves them behind, as it already does for the skeleton rows (`snapshotRows`).
+    static func catalogSectionsCarriedIntoRefresh(
+        _ sections: [TVHomeSection],
+        visibility: TVHomeCatalogOrder.HomeVisibilityContext,
+        removed: AddonCatalogRemovalStore.Context
+    ) -> [TVHomeSection] {
+        sections.filter {
+            !$0.isCollectionRow && !$0.isLoadingPlaceholder
+                && isMainCatalogSectionFromEnabledSource($0, context: visibility)
+                && !removed.removes(homeCatalogSnapshotRow(for: $0))
+        }
     }
 
     private static func isMainCatalogSectionFromEnabledSource(
