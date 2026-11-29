@@ -513,6 +513,17 @@ class AccountAndAppStyle(unittest.TestCase):
         self.assertIn('value: "AetherEngine / MPVKit"', about)
         self.assertIn('"tvos_settings_stremio_compatible", fallback: "Stremio compatible"', about)
 
+    def test_nuvio_account_after_local_profiles_starts_from_a_clean_slate(self):
+        # Checked in the source: the reset itself is the existing sign-out reset, which also clears
+        # what every profile shares, so a unit test running it would disturb the tests after it.
+        app = read("tvosApp/NuvioTV/Sources/NuvioTVApp.swift")
+        choose = region(app, "    private func chooseNuvioAccount() {", "\n    }\n")
+        self.assertIn("profileViewModel.hasLocalProfiles", choose)
+        self.assertIn("confirmingLocalAccountReset = true", choose)
+        reset = region(app, "    private func resetLocalAccountForNuvioSignIn() {", "\n    }\n")
+        self.assertLess(reset.index("profileViewModel.resetForSignedOut()"), reset.index("authManager.requireLogin()"))
+        self.assertIn("resetLocalAccountForNuvioSignIn()", region(app, "    private func accountEntry(", "\n    }\n\n"))
+
     def test_no_active_reference_to_the_old_repository_name(self):
         # The published v1.0.0 notes are history; this check names the old repository itself.
         allowed = {"release/flownet/v1.0.0.md", ".github/fork/checks/fork_checks.py"}

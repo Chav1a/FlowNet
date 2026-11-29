@@ -292,23 +292,4 @@ final class FlowNetLocalProfileTests: XCTestCase {
         XCTAssertFalse(viewModel.deleteLocalProfile(id: other.id))
         XCTAssertEqual(viewModel.profiles.count, 2)
     }
-
-    func testChoosingANuvioAccountStartsFromACleanSlate() throws {
-        let manager = try ProfileManager(baseDir: tempDir.path)
-        let viewModel = ProfileViewModel(profileManager: manager)
-        touchedProfileIDs.formUnion(["guest", ProfileViewModel.localMainProfileID])
-        viewModel.setUpLocalAccount()
-        ProfileSettings.store(for: ProfileViewModel.localMainProfileID).set("local", forKey: "flownet.tests.profileMarker")
-        XCTAssertTrue(viewModel.hasLocalProfiles)
-
-        // Nuvio Account after confirming: the same local reset as a Nuvio sign-out, so nothing
-        // local is left to merge into, or upload to, the account.
-        viewModel.resetForSignedOut()
-        XCTAssertFalse(viewModel.hasLocalProfiles)
-        XCTAssertEqual(viewModel.profiles.map(\.id), ["guest"])
-        XCTAssertNil(
-            ProfileSettings.store(for: ProfileViewModel.localMainProfileID)
-                .string(forKey: "flownet.tests.profileMarker")
-        )
-    }
 }
