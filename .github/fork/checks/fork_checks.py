@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """FlowNet TV's lightweight checks, run before the expensive tvOS build and tests.
 
-They need no Mac: they read the repository (and, for the comparisons with upstream, the upstream
-release being built on, `UPSTREAM_REF`, default the fork's base e461311e). Run from the
-repository root:
+They need no Mac and nothing outside this repository: the comparisons with NuvioTVOS use the
+fork's base commit e461311e in its history (`UPSTREAM_REF` names another commit of it). Run from
+the repository root:
 
-    UPSTREAM_REF=<ref> python3 -m unittest discover -s .github/fork/checks -p 'fork_checks.py' -v
+    python3 -m unittest discover -s .github/fork/checks -p 'fork_checks.py' -v
 """
 import hashlib
 import json
@@ -224,14 +224,50 @@ class Privacy(unittest.TestCase):
 
 
 class Workflows(unittest.TestCase):
+    WORKFLOWS = ("fork-ci.yml", "fork-release.yml")
+
+    def load(self, name):
+        import yaml  # PyYAML, preinstalled on GitHub's Ubuntu runners
+        workflow = yaml.safe_load(read(f".github/workflows/{name}"))
+        # YAML 1.1 reads the `on` key as true.
+        return workflow, workflow.get("on", workflow.get(True))
+
+    def test_only_flownet_workflows(self):
+        self.assertEqual(sorted(os.listdir(os.path.join(ROOT, ".github/workflows"))), sorted(self.WORKFLOWS))
+
     def test_repository_references(self):
-        for name in ("fork-ci.yml", "fork-release.yml"):
+        for name in self.WORKFLOWS:
             text = read(f".github/workflows/{name}")
             self.assertNotIn("Chav1a/NuvioTVOS", text, name)
             self.assertIn("github.repository == 'Chav1a/FlowNetTV'", text, name)
-        release = read(".github/workflows/fork-release.yml")
-        self.assertIn("UPSTREAM: bobsupra/NuvioTVOS", release)
-        self.assertIn("cron:", release)
+            # Independent: no workflow fetches, merges or watches NuvioTVOS.
+            self.assertNotIn("github.com/bobsupra/NuvioTVOS.git", text, name)
+            self.assertNotIn("repos/bobsupra", text, name)
+            self.assertIsNone(re.search(r"git merge(?!-base)", text), name)
+            self.assertNotIn("schedule", self.load(name)[1], name)
+
+    def test_releases_are_manual_tested_and_approved(self):
+        workflow, triggers = self.load("fork-release.yml")
+        self.assertEqual(set(triggers), {"workflow_dispatch"})
+        jobs = workflow["jobs"]
+        self.assertEqual(jobs["ci"]["uses"], "./.github/workflows/fork-ci.yml")
+        publish = jobs["publish"]
+        self.assertEqual(publish["environment"], "flownet-release")
+        self.assertEqual(set(publish["needs"]), {"prepare", "ci"})
+        # Only after a passing build and test: no status function overrides the default success().
+        for condition in (publish["if"], jobs["ci"]["if"]):
+            self.assertFalse(re.search(r"always\(\)|failure\(\)|cancelled\(\)", condition), condition)
+        steps = "\n".join(step.get("run", "") for step in publish["steps"])
+        self.assertIn("required_reviewers", steps)
+        self.assertIn('sha256sum "$ipa"', steps)
+        self.assertNotIn("--prerelease", steps)
+        self.assertIn("--latest", steps)
+
+    def test_ci_runs_the_full_gate_unless_asked_for_checks_only(self):
+        workflow, triggers = self.load("fork-ci.yml")
+        self.assertNotIn("checks_only", triggers["workflow_call"].get("inputs", {}))
+        for job in ("build", "test"):
+            self.assertIn("!inputs.checks_only", workflow["jobs"][job]["if"])
 
     def test_readme_merge_protection_stays_narrow(self):
         rules = [line for line in read(".gitattributes").splitlines() if line and not line.startswith("#")]

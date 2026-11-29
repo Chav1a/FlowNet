@@ -8,11 +8,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import release_version as rv  # noqa: E402
 
 
-def release(tag, build=None, source="abc", version=None):
+def release(tag, build=None, source="abc1234", version=None):
     body = "Notes"
     if build is not None:
-        body += "\n" + rv.marker(version or tag[1:], str(build), "tvos-beta-3.5.4", "ce4a9edf", source)
+        body += "\n" + rv.marker(version or tag[1:], str(build), source)
     return {"tag_name": tag, "body": body}
+
+
+# The marker of the published v1.0.0 release, as written (with its NuvioTVOS base).
+V1_0_0 = {"tag_name": "v1.0.0", "body": "Notes\n<!-- flownet-release version=1.0.0 build=100 "
+          "upstream=tvos-beta-3.5.4 upstream_commit=ce4a9edfdc1126d21c17faa66fddace88410cdf6 "
+          "source=7274c691ca03f02a07b8017f42f8c52ce7e61a04 -->"}
 
 
 class PlanTests(unittest.TestCase):
@@ -25,10 +31,18 @@ class PlanTests(unittest.TestCase):
         # The previous app was 3.5.4 (85.3); CFBundleVersion compares numerically, component by component.
         self.assertGreater((rv.FIRST_BUILD,), (85, 3))
 
-    def test_automatic_release_bumps_patch_and_build(self):
-        result = rv.plan([release("v1.0.0", 100, source="s1")], ["v1.0.0"])
+    def test_default_release_bumps_patch_and_build(self):
+        result = rv.plan([release("v1.0.0", 100, source="5e1e5e1")], ["v1.0.0"])
         self.assertEqual((result["version"], result["build"]), ("1.0.1", "101"))
-        self.assertEqual((result["previous_tag"], result["previous_source"]), ("v1.0.0", "s1"))
+        self.assertEqual((result["previous_tag"], result["previous_source"]), ("v1.0.0", "5e1e5e1"))
+
+    def test_the_published_v1_0_0_plans_1_0_1_build_101(self):
+        result = rv.plan([V1_0_0], ["v1.0.0"])
+        self.assertEqual((result["version"], result["tag"], result["build"]), ("1.0.1", "v1.0.1", "101"))
+        self.assertEqual((result["previous_tag"], result["previous_source"]),
+                         ("v1.0.0", "7274c691ca03f02a07b8017f42f8c52ce7e61a04"))
+        self.assertEqual(rv.plan([V1_0_0], ["v1.0.0"], "minor")["version"], "1.1.0")
+        self.assertEqual(rv.plan([V1_0_0, release("v1.0.1", 101)], ["v1.0.0", "v1.0.1"])["build"], "102")
 
     def test_minor_and_major_bumps(self):
         releases = [release("v1.0.0", 100), release("v1.0.3", 103)]
@@ -73,13 +87,20 @@ class PlanTests(unittest.TestCase):
         with self.assertRaises(rv.PlanError):
             rv.plan([release("v1.0.1", 101, version="1.0.2")], [])
 
-    def test_marker_records_upstream_and_source(self):
-        line = rv.marker("1.0.0", "100", "tvos-beta-3.5.4", "ce4a9edf", "deadbeef")
+    def test_marker_records_version_build_and_source(self):
+        line = rv.marker("1.0.1", "101", "deadbeef")
+        self.assertEqual(line, "<!-- flownet-release version=1.0.1 build=101 source=deadbeef -->")
         fields = rv.marker_fields("text\n" + line)
-        self.assertEqual(fields, {"version": "1.0.0", "build": "100", "upstream": "tvos-beta-3.5.4",
-                                  "upstream_commit": "ce4a9edf", "source": "deadbeef"})
+        self.assertEqual(fields, {"version": "1.0.1", "build": "101", "source": "deadbeef"})
         with self.assertRaises(rv.PlanError):
-            rv.marker("1.0.0", "85.3", "t", "c", "s")
+            rv.marker("1.0.0", "85.3", "deadbeef")
+        with self.assertRaises(rv.PlanError):
+            rv.marker("1.0.0", "100", "main")
+
+    def test_v1_0_0_marker_with_its_nuviotvos_base_still_reads(self):
+        fields = rv.marker_fields(V1_0_0["body"])
+        self.assertEqual((fields["version"], fields["build"], fields["source"]),
+                         ("1.0.0", "100", "7274c691ca03f02a07b8017f42f8c52ce7e61a04"))
 
     def test_release_names_agree(self):
         result = rv.plan([], [])

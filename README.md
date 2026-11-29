@@ -7,7 +7,7 @@
   <p>
     A native Apple TV media player.
     <br />
-    An independent, unofficial fork of <a href="https://github.com/bobsupra/NuvioTVOS">bobsupra/NuvioTVOS</a>.
+    Independently maintained, originally forked from <a href="https://github.com/bobsupra/NuvioTVOS">NuvioTVOS</a>.
   </p>
 
   <p>
@@ -35,10 +35,12 @@
 
 ## About
 
-FlowNet TV is a native Apple TV media player for browsing catalogs and playing media from sources
-you configure. It is built on [NuvioTVOS](https://github.com/bobsupra/NuvioTVOS) by **bobsupra**
-and its contributors, and adds direct Newznab indexer search modelled on the official
-[Nuvio Android TV app](https://github.com/NuvioMedia/NuvioTV).
+FlowNet TV is an independently maintained native Apple TV media player originally forked from
+[NuvioTVOS](https://github.com/bobsupra/NuvioTVOS). It browses catalogs and plays media from
+sources you configure, and adds direct Newznab indexer search modelled on the official
+[Nuvio Android TV app](https://github.com/NuvioMedia/NuvioTV). FlowNet TV follows its own
+development roadmap, feature selection and release schedule while respecting the original
+projects' authorship, licensing and contributions.
 
 ## Features
 
@@ -61,6 +63,18 @@ Set it up in **Settings → Integrations → Usenet**.
 The IPA is unsigned. It keeps NuvioTVOS's bundle identifier, so, signed with the same identity, it
 is expected to install over an existing NuvioTVOS app and keep its settings. This hasn't been
 verified on a physical Apple TV yet.
+
+## Acknowledgments
+
+Special thanks to the original Nuvio developers, the NuvioTVOS development team, and all
+contributors whose work made this project possible:
+
+- **[Nuvio](https://github.com/NuvioMedia)** by tapframe and the Nuvio contributors: the original
+  Nuvio apps ([Nuvio Mobile](https://github.com/NuvioMedia/NuvioMobile),
+  [Nuvio Android TV](https://github.com/NuvioMedia/NuvioTV)), the foundation these projects build on.
+- **[NuvioTVOS](https://github.com/bobsupra/NuvioTVOS)** by bobsupra and the NuvioTVOS
+  contributors: the Apple TV app FlowNet TV originated from. This repository keeps its history and
+  authors.
 
 ## Credits and license
 

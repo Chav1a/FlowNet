@@ -1,13 +1,14 @@
 # FlowNet TV maintenance notes
 
-FlowNet TV is a minimally customized fork of [bobsupra/NuvioTVOS](https://github.com/bobsupra/NuvioTVOS).
-It keeps upstream's app and adds four things: native Usenet/Newznab search, its own name and icon,
-the removal of a few integrations, and its own releases. Upstream's rules in
+FlowNet TV is an independently maintained native Apple TV media player, originally forked from
+[bobsupra/NuvioTVOS](https://github.com/bobsupra/NuvioTVOS). It follows its own roadmap, versions
+and release schedule. The engineering rules inherited from NuvioTVOS in
 [.agents/rules/tvos.md](.agents/rules/tvos.md), [memory.md](memory.md) and
-[CONTRIBUTING.md](CONTRIBUTING.md) apply here.
+[CONTRIBUTING.md](CONTRIBUTING.md) still apply.
 
-The repository holds upstream's real history (base `e461311e`, 7 commits after
-`tvos-beta-3.5.4`), so upstream releases merge into it like into a fork.
+The repository keeps NuvioTVOS's real history, with its authors and dates (fork base `e461311e`,
+7 commits after `tvos-beta-3.5.4`). Nothing merges NuvioTVOS changes automatically; see
+"NuvioTVOS changes" below.
 
 ## What the fork changes
 
@@ -41,8 +42,9 @@ and the bridging header. [NOTICE.md](NOTICE.md) lists dated changes.
 changes), on manual dispatch, and from the release workflow:
 
 1. Lightweight checks on Linux: `.github/fork/checks/fork_checks.py` (identity, icon, settings
-   against upstream, removed integrations, licenses), plus the gate and version tests.
-2. The unsigned IPA, built with upstream's `scripts/build-ipa.sh` and `.github/fork/Fork.xcconfig`
+   against the fork base, removed integrations, licenses, workflows), plus the gate and version
+   tests. A manual run with `checks_only` runs only these.
+2. The unsigned IPA, built with `scripts/build-ipa.sh` and `.github/fork/Fork.xcconfig`
    (`SWIFT_ENABLE_BATCH_MODE = NO`), then verified: identifiers, display name, version and build of
    the app and Top Shelf, icon, arm64, no `._` files, no team signature, no removed runtimes, and
    bundled license texts. Every resolved Swift package must appear in `THIRD_PARTY_NOTICES.md`.
@@ -53,21 +55,35 @@ changes), on manual dispatch, and from the release workflow:
    `known-upstream-test-failures.txt` may fail; those in `retryable-upstream-tests.txt` get one
    retry. Change either list only with evidence. The Usenet and FlowNet suites must pass.
 
-## Upstream sync and releases
+CI builds only from this repository and its declared Swift packages; it fetches nothing from
+NuvioTVOS.
 
-`.github/workflows/fork-release.yml` runs every six hours. It merges upstream **release tags** only
-(the root README is kept by the `fork-readme` merge driver), builds and tests the merge on a
-`fork-sync/…` branch, and fast-forwards `main` only if everything passes. A conflict or failure
-stops the sync, leaves `main` and the last release unchanged and reports it.
+## Releases
 
-Publication needs the repository variable `FLOWNET_PUBLICATION_APPROVED=true`. Without it, the
-sync still validates upstream releases, but nothing is published and idle runs build nothing.
-Releases use FlowNet TV's own versions (`vX.Y.Z`, patch by default) and build numbers from 100
-(`.github/fork/release_version.py`). Each release carries the IPA, its `Package.resolved` and the
-MPVKit source archive, and is checked against the verified size and SHA-256.
+`.github/workflows/fork-release.yml` (FlowNet TV release) runs only when started by hand
+(Actions → FlowNet TV release → Run workflow):
 
-If an upstream release changes `.github/workflows`, the workflow token can't push it: merge it
-locally and push.
+1. **Plan:** FlowNet TV's next version (`vX.Y.Z`, patch by default, or the `bump` or explicit
+   `version` given) and build number (one above the highest released build; 1.0.0 was build 100),
+   from FlowNet TV's own releases (`.github/fork/release_version.py`). The released commit must be
+   on `main` and not released yet. `dry_run` stops here.
+2. **Build and test:** FlowNet TV CI on that commit, including the relinking build. Any failure
+   stops the release.
+3. **Publish:** the `flownet-release` environment's required reviewer approves the run, then the
+   IPA, its `Package.resolved` and the MPVKit source archive are published as the latest release
+   (never a prerelease: the in-app update check ignores those) and checked against the verified
+   size and SHA-256. A `release/flownet/vX.Y.Z.md` file, if present, opens the notes; each
+   release records `version`, `build` and `source` in a hidden marker.
+
+v1.0.0 was published once by hand from the validated artifacts of CI run 46269507978, with one
+simulator test failure disclosed in its notes; later releases go through the full gate.
+
+## NuvioTVOS changes
+
+NuvioTVOS remains a reference project. Its changes are reviewed by hand when we choose to and
+adopted selectively, with their authorship kept (cherry-pick or a manual merge on a `feature/`
+branch, then the full CI). Before a manual merge, run `git config merge.fork-readme.driver true`
+so the root README is kept (`.gitattributes`).
 
 ## Needs a real Apple TV
 

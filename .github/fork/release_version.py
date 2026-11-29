@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
-"""FlowNet TV release versions, independent of upstream NuvioTVOS.
+"""FlowNet TV release versions.
 
 FlowNet TV publishes semantic versions `vX.Y.Z` (marketing version `X.Y.Z`) with integer build
 numbers that only go up. Each release records its identity in a hidden marker in its notes:
 
-    <!-- flownet-release version=1.0.0 build=100 upstream=tvos-beta-3.5.4 upstream_commit=<sha> source=<sha> -->
+    <!-- flownet-release version=1.0.1 build=101 source=<sha> -->
 
-so the next release can be planned from the published releases alone, and every release names
-the upstream release and commit it was built from. Usage:
+so the next release can be planned from the published releases alone. v1.0.0's marker also
+names the NuvioTVOS release it was built on (`upstream=… upstream_commit=…`); those fields are
+read as before and not written any more. Usage:
 
     release_version.py plan <releases.json> <existing-tags.txt> <bump> [<explicit version>]
-        bump: patch (default for automatic releases), minor or major.
+        bump: patch (default), minor or major.
         Prints key=value lines: version, tag, build, previous_version, previous_tag, previous_source.
-    release_version.py marker <version> <build> <upstream tag> <upstream commit> <source commit>
+    release_version.py marker <version> <build> <source commit>
         Prints the marker line for the release notes.
 
-Only tags `vX.Y.Z` are FlowNet TV releases. Upstream tags (`tvos-beta-…`) and the former fork's
+Only tags `vX.Y.Z` are FlowNet TV releases. NuvioTVOS tags (`tvos-beta-…`) and the former fork's
 tags (`…-usenet.N`) are never read as FlowNet TV versions.
 """
 import json
@@ -121,12 +122,13 @@ def plan(releases, existing_tags, bump="patch", explicit=""):
     }
 
 
-def marker(version, build, upstream_tag, upstream_commit, source):
+def marker(version, build, source):
     parse_version(version)
     if not build.isdigit():
         raise PlanError(f"Build must be an integer: {build!r}")
-    return (f"<!-- flownet-release version={version} build={build} upstream={upstream_tag} "
-            f"upstream_commit={upstream_commit} source={source} -->")
+    if not re.fullmatch(r"[0-9a-f]{7,40}", source):
+        raise PlanError(f"Source must be a commit hash: {source!r}")
+    return f"<!-- flownet-release version={version} build={build} source={source} -->"
 
 
 def main(argv):
@@ -141,8 +143,8 @@ def main(argv):
             for key, value in plan(releases, tags, bump, explicit).items():
                 print(f"{key}={value}")
             return 0
-        if len(argv) == 7 and argv[1] == "marker":
-            print(marker(*argv[2:7]))
+        if len(argv) == 5 and argv[1] == "marker":
+            print(marker(*argv[2:5]))
             return 0
     except PlanError as error:
         print(f"::error::{error}", file=sys.stderr)
