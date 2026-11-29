@@ -38,6 +38,25 @@ final class FlowNetEmptyHomeTests: XCTestCase {
         XCTAssertFalse(read)
     }
 
+    /// The add-on behind Home's only row is removed while one of its cards has focus: once the
+    /// refresh has taken the row away, the message shows and takes the focus the card had.
+    func testRemovingTheFocusedRowsAddOnHandsFocusToTheMessage() throws {
+        let card = try title("a")
+        let row = TVHomeSection(id: "addon_movie_top", title: "Popular", items: [card])
+        let focusedCard = TVHomeCardIdentity.key(rowID: row.id, item: card)
+        // Browsing the old row while the refresh runs: Home as it was.
+        XCTAssertFalse(TVHomeNoCatalogsView.isShown(isMainHome: true, isLoading: true, hasError: false, sections: [row]))
+        XCTAssertFalse(TVHomeNoCatalogsView.isShown(isMainHome: true, isLoading: false, hasError: false, sections: [row]))
+        // The refresh is done and the row is gone; Home still holds the removed card and title.
+        XCTAssertTrue(TVHomeNoCatalogsView.isShown(isMainHome: true, isLoading: false, hasError: false, sections: []))
+        XCTAssertTrue(TVHomeNoCatalogsView.takesFocus(focusedCardID: focusedCard, focusedMetaID: card.id))
+        XCTAssertTrue(TVHomeNoCatalogsView.takesFocus(focusedCardID: nil, focusedMetaID: card.id), "its backdrop still shows")
+    }
+
+    func testAnAlreadyEmptyHomeLeavesFocusWithTheNavigation() {
+        XCTAssertFalse(TVHomeNoCatalogsView.takesFocus(focusedCardID: nil, focusedMetaID: nil))
+    }
+
     func testTheMessageUsesUpstreamsText() {
         L10n.reload(languageTag: "en")
         XCTAssertEqual(L10n.string("home_no_catalog_addons", fallback: ""),

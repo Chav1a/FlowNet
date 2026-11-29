@@ -7820,6 +7820,8 @@ struct TVHomeView: View {
         "\(tmdbEnabled)|\(tmdbLanguage)|\(tmdbFollowAppLanguage)|\(TmdbDetailsService.preferredLanguage)|\(tmdbUseArtwork)|\(tmdbUseBasicInfo)|\(tmdbApplyToHome)"
     }
     @FocusState private var isLoadingFocusActive: Bool
+    /// Fork (FlowNet TV): the message Home shows without rows (`TVHomeNoCatalogsView`).
+    @FocusState private var isNoCatalogsFocused: Bool
     @FocusState private var focusedCardID: String?
     /// Home asking a row to put focus on one of its cards.
     @State private var rowFocusRequest = TVHomeRowFocusRequest()
@@ -8044,7 +8046,7 @@ struct TVHomeView: View {
                 } else if TVHomeNoCatalogsView.isShown(isMainHome: collectionHome == nil, isLoading: isLoading,
                                                        hasError: errorMessage != nil, sections: visibleSections) {
                     // Fork (FlowNet TV): something to focus when Home has no rows. See the view.
-                    TVHomeNoCatalogsView()
+                    TVHomeNoCatalogsView(focus: $isNoCatalogsFocused, onAppear: noCatalogsDidAppear)
                 } else {
                     // Header Hero Meta block (static, outside the rows). Folder
                     // focus swaps poster meta for emoji + folder title (browse-style).
@@ -11498,6 +11500,23 @@ struct TVHomeView: View {
             guard self.showsLoading, !self.useTopNavigation else { return }
             self.isLoadingFocusActive = true
             TVHomeDebugTrace.log("home.isLoadingFocusActive set to true")
+        }
+    }
+
+    /// Fork (FlowNet TV): the rows went while one of their cards had focus (their add-on was
+    /// removed). Ends that focus as a card's blur does (`noteRowCardBlur`), drops the removed
+    /// title, which was still the backdrop, and gives focus to the message instead.
+    private func noCatalogsDidAppear() {
+        guard TVHomeNoCatalogsView.takesFocus(focusedCardID: currentFocusedCardID, focusedMetaID: focusedMeta?.id) else { return }
+        if usesRowFocus, let key = focusWork.rowFocusedCardID {
+            focusWork.rowFocusedCardID = nil
+            handleFocusedCardIDChange(oldValue: key, newValue: nil)
+        }
+        focusedMeta = nil
+        DispatchQueue.main.async {
+            guard TVHomeNoCatalogsView.isShown(isMainHome: self.collectionHome == nil, isLoading: self.isLoading,
+                                               hasError: self.errorMessage != nil, sections: self.visibleSections) else { return }
+            self.isNoCatalogsFocused = true
         }
     }
 
