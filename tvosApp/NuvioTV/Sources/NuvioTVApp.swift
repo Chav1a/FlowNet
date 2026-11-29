@@ -4613,6 +4613,10 @@ private struct CrossfadingBackdrop: View {
     /// Crop anchor for `.fill`. Collection folder heroes use `.topTrailing`
     /// (Android `Alignment.TopEnd`); title posters keep center.
     var alignment: Alignment = .center
+    /// Fork (FlowNet TV): with no URL, fade the last image out instead of keeping it up. Home
+    /// sets this only while it shows no catalogs (`TVHomeNoCatalogsView`): the image kept was the
+    /// removed rows' title. Anywhere else a missing URL keeps the image, as before.
+    var clearsWithoutURL = false
 
     @State private var image: UIImage?
     @State private var loadedURL: String?
@@ -4651,8 +4655,18 @@ private struct CrossfadingBackdrop: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
         }
-        .task(id: url) {
+        .task(id: TVBackdropLoadID(url: url, clearsWithoutURL: clearsWithoutURL)) { // Fork (FlowNet TV)
             guard let url, url != loadedURL, let imageURL = URL(string: url) else {
+                // Fork (FlowNet TV): see `clearsWithoutURL`. Fades the last image out.
+                if url == nil, clearsWithoutURL, let shownImage = image {
+                    outgoingImage = shownImage
+                    outgoingOpacity = 1
+                    image = nil
+                    loadedURL = nil
+                    withAnimation(.easeInOut(duration: 0.30)) { outgoingOpacity = 0 }
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    guard !Task.isCancelled, image == nil else { return }
+                }
                 outgoingImage = nil
                 outgoingOpacity = 0
                 return
@@ -4711,6 +4725,7 @@ extension CrossfadingBackdrop: Equatable {
         lhs.url == rhs.url
             && lhs.placeholder == rhs.placeholder
             && lhs.alignment == rhs.alignment
+            && lhs.clearsWithoutURL == rhs.clearsWithoutURL // Fork (FlowNet TV)
     }
 }
 
@@ -7926,9 +7941,10 @@ struct TVHomeView: View {
             GeometryReader { proxy in
                 if fullscreenHeroBackdrop {
                     CrossfadingBackdrop(
-                        url: showsLoading || homeLayout == "Grid View" ? nil : homeBackdropURL,
+                        url: showsLoading || homeLayout == "Grid View" || showsNoCatalogsMessage ? nil : homeBackdropURL, // Fork (FlowNet TV)
                         placeholder: backdropColor,
-                        alignment: focusedCollectionFolder != nil ? .topTrailing : .center
+                        alignment: focusedCollectionFolder != nil ? .topTrailing : .center,
+                        clearsWithoutURL: showsNoCatalogsMessage // Fork (FlowNet TV)
                     )
                     .equatable()
                     .frame(width: proxy.size.width, height: proxy.size.height)
@@ -7941,9 +7957,10 @@ struct TVHomeView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                         CrossfadingBackdrop(
-                            url: showsLoading || homeLayout == "Grid View" ? nil : homeBackdropURL,
+                            url: showsLoading || homeLayout == "Grid View" || showsNoCatalogsMessage ? nil : homeBackdropURL, // Fork (FlowNet TV)
                             placeholder: backdropColor,
-                            alignment: .topTrailing
+                            alignment: .topTrailing,
+                            clearsWithoutURL: showsNoCatalogsMessage // Fork (FlowNet TV)
                         )
                         .equatable()
                         .frame(width: backdropWidth, height: backdropHeight, alignment: .topTrailing)
@@ -11506,6 +11523,12 @@ struct TVHomeView: View {
     /// Fork (FlowNet TV): the rows went while one of their cards had focus (their add-on was
     /// removed). Ends that focus as a card's blur does (`noteRowCardBlur`), drops the removed
     /// title, which was still the backdrop, and gives focus to the message instead.
+    /// Fork (FlowNet TV): whether Home shows `TVHomeNoCatalogsView`, as its branch decides.
+    private var showsNoCatalogsMessage: Bool {
+        !showsLoading && TVHomeNoCatalogsView.isShown(isMainHome: collectionHome == nil, isLoading: isLoading,
+                                                      hasError: errorMessage != nil, sections: visibleSections)
+    }
+
     private func noCatalogsDidAppear() {
         guard TVHomeNoCatalogsView.takesFocus(focusedCardID: currentFocusedCardID, focusedMetaID: focusedMeta?.id) else { return }
         if usesRowFocus, let key = focusWork.rowFocusedCardID {
@@ -11826,6 +11849,17 @@ struct TVHomeView: View {
                 TVHomeDebugTrace.log("home.publishHomeSections maintaining focus on newly loaded section=\(currentSectionID) target=\(targetCardKey)")
                 store.lastFocusedCardID = targetCardKey
                 setFocusedCardID(targetCardKey)
+            }
+        }
+        // Fork (FlowNet TV): the focused title's row left Home (its add-on was deleted or turned
+        // off). The hero and backdrop fall back to Home's hero, a title still on Home.
+        if focusedMeta != nil, let focusedSectionId,
+           TVHomeRemovedTitles.rowIsGone(focusedSectionId, from: visible) {
+            focusedMeta = nil
+            heroBackdropEnrichmentPendingMetaID = nil
+            if focusWork.pendingSectionId == focusedSectionId {
+                focusWork.focusSettleTask?.cancel()
+                focusWork.pendingFocusedMeta = nil
             }
         }
 
@@ -14754,7 +14788,8 @@ enum TVHomeCatalogOrder {
                 "addon_id": source.addonId,
                 "type": source.contentType,
                 "catalog_id": source.catalogId,
-                "enabled": isRowEnabled(row, context: visibility),
+                // Fork (FlowNet TV): the row's own choice. See `isRowEnabled(_:context:ignoringDisabledAddons:)`.
+                "enabled": isRowEnabled(row, context: visibility, ignoringDisabledAddons: true),
                 "order": items.count,
                 "custom_title": customTitle,
                 "is_collection": false,
@@ -14808,7 +14843,12 @@ enum TVHomeCatalogOrder {
         isRowEnabled(row, context: homeVisibilityContext())
     }
 
-    static func isRowEnabled(_ row: SnapshotRow, context: HomeVisibilityContext) -> Bool {
+    /// Fork (FlowNet TV): [ignoringDisabledAddons] leaves out a turned-off add-on, for the
+    /// row's own choice. Account sync sends that choice: a turned-off add-on's rows were sent as
+    /// disabled, and the next pull saved each of them as disabled, so turning the add-on back on
+    /// brought none back. The add-on's own on/off state syncs with the add-ons.
+    static func isRowEnabled(_ row: SnapshotRow, context: HomeVisibilityContext,
+                             ignoringDisabledAddons: Bool = false) -> Bool {
         if row.addonId == CinemetaCatalogRepository.cinemetaAddonId
             || (row.settingsKey?.hasPrefix(CinemetaCatalogRepository.cinemetaAddonId + "_") ?? false)
             || ["movie_top", "series_top", "movie_rating", "series_rating"].contains(row.id) {
@@ -14831,10 +14871,10 @@ enum TVHomeCatalogOrder {
                 return false
             }
         }
-        if let addonId = row.addonId, disabledAddonIDs().contains(addonId) {
+        if !ignoringDisabledAddons, let addonId = row.addonId, disabledAddonIDs().contains(addonId) {
             return false
         }
-        if let addonName = row.addonName,
+        if !ignoringDisabledAddons, let addonName = row.addonName,
            disabledAddonNames().contains(normalizedAddonSourceName(addonName)) {
             return false
         }
@@ -16765,6 +16805,10 @@ final class TVHomeStore: ObservableObject {
         }
         if let newHero = result.hero, hero?.id != newHero.id {
             hero = newHero
+        } else if result.hero == nil, !result.unchanged, let oldHero = hero,
+                  TVHomeRemovedTitles.titleIsGone(oldHero.id, from: result.visibleSections) {
+            // Fork (FlowNet TV): the hero's row left Home. See `TVHomeRemovedTitles`.
+            hero = nil
         }
         mainHomePublicationNeedsFocusSeed = result.wasEmpty && resetFocusIfEmpty
         mainHomePublicationRevision &+= 1

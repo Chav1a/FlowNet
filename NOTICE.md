@@ -26,6 +26,7 @@ carry a `Fork (FlowNet TV)` or `Fork (Chav1a/NuvioTVOS)` comment.
 | 2026-11-28 | Removed native torrent playback, the Real-Debrid, TorBox and Premiumize integrations and the built-in AIOStreams |
 | 2026-11-28 | Official MPVKit 1.0.0 for the compatibility player; license texts and notices bundled in the app; build and release automation |
 | 2026-11-28 | A deleted profile's Newznab settings are removed with it; Newznab search timing fixes; Home stays navigable without catalogs and drops a deleted add-on's rows |
+| 2026-11-29 | Home leaves no removed title as its backdrop; turning a catalog add-on off and on again keeps its rows on |
 
 ## Third-party components and trademarks
 

@@ -82,11 +82,13 @@ final class FlowNetHomeAddonRemovalTests: XCTestCase {
         TVHomeCatalogOrder.writeSnapshotRows([snapshotRow(of: a)], in: settings)
         let store = TVHomeStore()
         store.sections = [a]   // Home as loaded before the removal.
+        store.hero = a.items.first
 
         uninstall(keeping: [], knownIDs: [aURL: "a"], in: settings)
         await refresh(store, profile: id)
 
         XCTAssertEqual(store.sections.map(\.id), [], "the deleted add-on's row is gone")
+        XCTAssertNil(store.hero, "no removed title left as Home's hero or backdrop")
         XCTAssertNil(store.mainCatalogErrorMessage, "an empty Home, not a failed one")
         XCTAssertTrue(TVHomeNoCatalogsView.isShown(isMainHome: true, isLoading: store.mainCatalogIsLoading,
                                                    hasError: store.mainCatalogErrorMessage != nil, sections: store.sections))
@@ -100,12 +102,26 @@ final class FlowNetHomeAddonRemovalTests: XCTestCase {
         TVHomeCatalogOrder.writeSnapshotRows([snapshotRow(of: a), snapshotRow(of: b)], in: settings)
         let store = TVHomeStore()
         store.sections = [a, b]
+        store.hero = a.items.first
 
         uninstall(keeping: [bURL], knownIDs: [aURL: "a", bURL: "b"], in: settings)
         await refresh(store, profile: id)
 
         // B could not be asked again (its host never answers), so Home keeps its loaded row.
         XCTAssertEqual(store.sections.map(\.id), [b.id])
+        XCTAssertEqual(store.hero?.id, "b-1", "the hero is a title still on Home")
+        // Home's focused title came from A's row: that row is gone, so it no longer backs the backdrop.
+        XCTAssertTrue(TVHomeRemovedTitles.rowIsGone(a.id, from: store.sections))
+        XCTAssertFalse(TVHomeRemovedTitles.rowIsGone(b.id, from: store.sections))
+    }
+
+    /// A row that is only loading again keeps its id: its focused title is not dropped.
+    func testALoadingRowIsNotGone() throws {
+        let a = try loadedRow("a", url: aURL)
+        let loading = TVHomeSection(id: a.id, title: a.title, items: [], isLoadingPlaceholder: true)
+        XCTAssertFalse(TVHomeRemovedTitles.rowIsGone(a.id, from: [loading]))
+        XCTAssertTrue(TVHomeRemovedTitles.titleIsGone("a-1", from: [loading]))
+        XCTAssertFalse(TVHomeRemovedTitles.titleIsGone("a-1", from: [a]))
     }
 
     func testTheRefreshCarriesOverEverythingButTheRemovedAddOnsRows() throws {

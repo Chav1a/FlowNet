@@ -36,6 +36,7 @@ REQUIRED_SUITES = [
     "FlowNetReleaseTests",
     "FlowNetEmptyHomeTests",
     "FlowNetHomeAddonRemovalTests",
+    "FlowNetAddonToggleSyncTests",
     # FlowNet TV: the removed integrations stay removed (FORK.md, "Removed integrations").
     "FlowNetRemovedIntegrationsTests",
     "DebridStreamPresentationTests",
