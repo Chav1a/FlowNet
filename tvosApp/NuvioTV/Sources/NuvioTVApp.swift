@@ -1025,51 +1025,7 @@ struct ContentView: View {
             syncManager.attach(authManager: authManager, profileViewModel: profileViewModel)
             ICloudSettingsSyncManager.shared.startForAppLaunch()
             setupPictureInPicture()
-            guard !resolvedInitialScreen else { return }
-            resolvedInitialScreen = true
-            // Skip the login gate if a session was restored or the user has
-            // previously chosen to continue without an account.
-            if !authManager.shouldShowLoginGate {
-                // Fork (FlowNet): a Local Account always has its Main profile.
-                if authManager.accountMode == .local { profileViewModel.setUpLocalAccount() }
-                // Auto-select-last-profile (Settings → Profile) skips the
-                // who's-watching stop on launch; navigation is otherwise
-                // driven only by an explicit pick via `profileChosen`.
-                // Choose Profile on Return keeps the stop: tvOS often closes
-                // Nuvio while it is in the background, so coming back is
-                // often a fresh launch.
-                let autoSelectLast = Self.remembersLastProfile
-                    && !Self.requiresProfileSelectionOnEveryReturn
-                // Signed in with the startup pull still running, so real
-                // profiles are expected to land shortly and the local
-                // placeholder must not be mistaken for the account.
-                let awaitingRealProfiles = authManager.isAuthenticated
-                    && AuthConfig.isConfigured
-                    && syncManager.isPullingAccountProfiles
-                if awaitingRealProfiles, hasOnlyLocalGuestPlaceholder {
-                    // Nothing real to show or enter yet — a restored Keychain
-                    // session can outlive missing/corrupt local profile data.
-                    // Gate that startup pull exactly like a fresh login instead
-                    // of auto-entering the local Guest.
-                    awaitingPostLoginSync = true
-                    enterMainAfterPostLoginSync = autoSelectLast
-                    activeScreen = .profileSelection
-                } else if autoSelectLast,
-                          let activeProfile = profileViewModel.activeProfile,
-                          !activeProfile.isPinProtected,
-                          !(awaitingRealProfiles && isGuestPlaceholder(activeProfile)) {
-                    beginProfileGate()
-                    activeScreen = .main
-                    resumePendingDeepLinkIfPossible()
-                } else {
-                    // Profiles are already on disk, so the picker can be shown
-                    // right away and refreshes itself when the pull lands. This
-                    // is the ordinary cold launch: waiting behind the sync
-                    // screen every time taught nothing the picker didn't
-                    // already know.
-                    activeScreen = .profileSelection
-                }
-            }
+            resolveInitialScreenIfNeeded()
         }
         .onReceive(authManager.$authState.receive(on: RunLoop.main)) { state in
             let wasAuthenticated = previousAuthState?.isAuthenticated == true
@@ -1137,6 +1093,55 @@ struct ContentView: View {
             default:
                 break
             }
+        }
+    }
+
+    /// The first screen after launch. Kept out of ContentView's body, which is as long as the
+    /// compiler will check.
+    private func resolveInitialScreenIfNeeded() {
+        guard !resolvedInitialScreen else { return }
+        resolvedInitialScreen = true
+        // Skip the login gate if a session was restored or the user has
+        // previously chosen to continue without an account.
+        guard !authManager.shouldShowLoginGate else { return }
+        // Fork (FlowNet): a Local Account always has its Main profile.
+        if authManager.accountMode == .local { profileViewModel.setUpLocalAccount() }
+        // Auto-select-last-profile (Settings → Profile) skips the
+        // who's-watching stop on launch; navigation is otherwise
+        // driven only by an explicit pick via `profileChosen`.
+        // Choose Profile on Return keeps the stop: tvOS often closes
+        // Nuvio while it is in the background, so coming back is
+        // often a fresh launch.
+        let autoSelectLast = Self.remembersLastProfile
+            && !Self.requiresProfileSelectionOnEveryReturn
+        // Signed in with the startup pull still running, so real
+        // profiles are expected to land shortly and the local
+        // placeholder must not be mistaken for the account.
+        let awaitingRealProfiles = authManager.isAuthenticated
+            && AuthConfig.isConfigured
+            && syncManager.isPullingAccountProfiles
+        if awaitingRealProfiles, hasOnlyLocalGuestPlaceholder {
+            // Nothing real to show or enter yet — a restored Keychain
+            // session can outlive missing/corrupt local profile data.
+            // Gate that startup pull exactly like a fresh login instead
+            // of auto-entering the local Guest.
+            awaitingPostLoginSync = true
+            enterMainAfterPostLoginSync = autoSelectLast
+            activeScreen = .profileSelection
+        } else if autoSelectLast,
+                  let activeProfile = profileViewModel.activeProfile,
+                  !activeProfile.isPinProtected,
+                  !(awaitingRealProfiles && isGuestPlaceholder(activeProfile)) {
+            beginProfileGate()
+            activeScreen = .main
+            resumePendingDeepLinkIfPossible()
+        } else {
+            // Profiles are already on disk, so the picker can be shown
+            // right away and refreshes itself when the pull lands. This
+            // is the ordinary cold launch: waiting behind the sync
+            // screen every time taught nothing the picker didn't
+            // already know.
+            activeScreen = .profileSelection
         }
     }
 
@@ -6201,6 +6206,7 @@ private struct TVMainTabView: View {
     }
 }
 
+@available(tvOS 27.0, *)
 private struct TVSidebarProfileHeader: View {
     let profile: Profile?
     /// Opens the profile picker.
