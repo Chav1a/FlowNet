@@ -2,7 +2,13 @@
 """Focused tests of the fork's release gate (test_gate.py), without building the app.
 
 Run: python3 -m unittest discover -s .github/fork -p 'test_gate_test.py'
+
+The scenarios here fail on purpose. The gate's output is captured (`self.output`) rather than
+printed, so its `::error::` workflow commands for these synthetic failures are checked by the
+assertions and never become real error annotations on the CI run.
 """
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -50,15 +56,22 @@ class GateTests(unittest.TestCase):
         self.results = results if results is not None else required_results()
         for name in failing:
             self.results[name] = "Failed"
-        test_gate.sys.argv = ["test_gate.py", "first", self.log(failing, started), "bundle", self.known, status,
-                              self.retryable, self.retry_list]
-        return test_gate.main()
+        return self.gate(["first", self.log(failing, started), "bundle", self.known, status,
+                          self.retryable, self.retry_list])
 
     def retry(self, outcome, status):
         self.results = {RETRYABLE: outcome}
         log = self.log([RETRYABLE] if outcome == "Failed" else [])
-        test_gate.sys.argv = ["test_gate.py", "retry", log, "bundle", status, self.retry_list]
-        return test_gate.main()
+        return self.gate(["retry", log, "bundle", status, self.retry_list])
+
+    def gate(self, args):
+        """Runs the gate with its output captured in `self.output` (see the module docstring)."""
+        test_gate.sys.argv = ["test_gate.py"] + args
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            code = test_gate.main()
+        self.output = captured.getvalue()
+        return code
 
     def summary_text(self):
         with open(self.summary, encoding="utf-8") as handle:
@@ -66,6 +79,7 @@ class GateTests(unittest.TestCase):
 
     def test_only_known_failures_pass(self):
         self.assertEqual(self.first([KNOWN]), 0)
+        self.assertNotIn("::error::", self.output)
 
     def test_a_permitted_retry_that_passes_lets_the_gate_pass(self):
         self.assertEqual(self.first([KNOWN, RETRYABLE]), 3)
@@ -80,28 +94,33 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.first([RETRYABLE]), 3)
         self.assertEqual(self.retry("Failed", "65"), 1)
         self.assertIn("failed again, blocked", self.summary_text())
+        self.assertIn("::error::Failed again on retry: " + RETRYABLE, self.output)
 
     def test_a_retry_that_did_not_run_blocks(self):
         self.assertEqual(self.first([RETRYABLE]), 3)
         self.results = {}
         log = self.log([], started=False)
-        test_gate.sys.argv = ["test_gate.py", "retry", log, "bundle", "65", self.retry_list]
-        self.assertEqual(test_gate.main(), 1)
+        self.assertEqual(self.gate(["retry", log, "bundle", "65", self.retry_list]), 1)
+        self.assertIn("::error::The retry did not build or run.", self.output)
 
     def test_an_unlisted_failure_blocks_without_retry(self):
         self.assertEqual(self.first([OTHER, RETRYABLE]), 1)
         self.assertFalse(os.path.exists(self.retry_list))
+        self.assertIn("::error::Unexpected failing test: " + OTHER, self.output)
 
     def test_a_required_suite_failure_blocks_even_with_a_retryable_failure(self):
         self.assertEqual(self.first([RETRYABLE], results=required_results("BuiltInUsenetProtocolTests")), 1)
+        self.assertIn("::error::Required suite BuiltInUsenetProtocolTests has failures.", self.output)
 
     def test_a_missing_required_suite_blocks(self):
         results = required_results()
         del results["StreamRankingTests.testA()"]
         self.assertEqual(self.first([], status="0", results=results), 1)
+        self.assertIn("::error::Required suite StreamRankingTests did not run.", self.output)
 
     def test_a_compile_failure_blocks(self):
         self.assertEqual(self.first([], status="65", started=False, results={}), 1)
+        self.assertIn("::error::The tests did not build or run.", self.output)
 
 
 if __name__ == "__main__":

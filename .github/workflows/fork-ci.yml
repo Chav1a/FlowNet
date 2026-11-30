@@ -68,7 +68,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       build: ${{ steps.plan.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0
@@ -116,7 +116,7 @@ jobs:
       sha256: ${{ steps.version.outputs.sha256 }}
       ipa: ${{ steps.version.outputs.ipa }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref || github.sha }}
           submodules: recursive
@@ -127,7 +127,7 @@ jobs:
           xcrun --sdk appletvos --show-sdk-version
 
       - name: Install pinned Tuist (mise.toml)
-        uses: jdx/mise-action@v2
+        uses: jdx/mise-action@v4
 
       - name: FlowNet build settings (.github/fork/Fork.xcconfig)
         env:
@@ -255,7 +255,7 @@ jobs:
           echo "### IPA" >> "$GITHUB_STEP_SUMMARY"
           echo "$(basename "$ipa"): FlowNet $version ($build), $bundle, arm64, $size bytes, SHA-256 $sha" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Record the verified Swift package revisions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: build-package-pins
           path: ${{ runner.temp }}/flownet/FlowNet-tvOS-*-Package.resolved
@@ -264,7 +264,7 @@ jobs:
       # The verified production IPA, uploaded before the relinking build changes the workspace.
       # Downloadable by signed-in GitHub users for 14 days; an official release is separate (fork-release.yml).
       - name: Upload the verified IPA
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: unsigned-ipa
           path: |
@@ -294,10 +294,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref || github.sha }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: build-package-pins
           path: source-materials
@@ -306,7 +306,7 @@ jobs:
           python3 .github/fork/collect_mpvkit_sources.py \
             "source-materials/FlowNet-tvOS-${{ needs.build.outputs.version }}-MPVKit-source-inputs.zip" \
             source-materials/*-Package.resolved
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: corresponding-source
           path: source-materials/*.zip
@@ -322,13 +322,13 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref || github.sha }}
           submodules: recursive
 
       - name: Install pinned Tuist (mise.toml)
-        uses: jdx/mise-action@v2
+        uses: jdx/mise-action@v4
 
       - name: Generate Xcode project
         run: tuist generate --path tvosApp --no-open
@@ -369,7 +369,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: tvos-test-results
           path: |

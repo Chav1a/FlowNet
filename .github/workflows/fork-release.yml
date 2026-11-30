@@ -54,7 +54,7 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       previous_tag: ${{ steps.plan.outputs.previous_tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: main
           fetch-depth: 0
@@ -122,18 +122,18 @@ jobs:
           [ "$(echo "$environment" | jq '.can_admins_bypass')" = "false" ] ||
             { echo "::error::The flownet-release environment lets administrators bypass approval; nothing is published."; exit 1; }
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: unsigned-ipa
           path: ipa
 
       - name: Retrieve verified corresponding source materials
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: corresponding-source
           path: ipa
