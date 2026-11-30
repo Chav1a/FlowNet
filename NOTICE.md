@@ -12,8 +12,9 @@ developers or the Nuvio project.
 - **[NuvioTV](https://github.com/NuvioMedia/NuvioTV)** by the NuvioTV contributors (GPL-3.0):
   FlowNet's Newznab search, stream ranking and phone page are ported from it.
 - **[Nuvio Mobile](https://github.com/NuvioMedia/NuvioMobile)** by tapframe and the Nuvio
-  contributors (GPL-3.0): the original Nuvio app; the mobile code in `composeApp/` and `iosApp/`,
-  inherited through NuvioTVOS, comes from it.
+  contributors (GPL-3.0): the original Nuvio app. The mobile code inherited from it through
+  NuvioTVOS (`composeApp/`, `iosApp/` and the Gradle build) was removed from FlowNet's source tree
+  on 2026-11-30. It remains in this repository's Git history, for example at tag `v1.0.1`.
 
 Copyright in these works remains with their authors.
 
@@ -33,6 +34,7 @@ carry a `Fork (FlowNet TV)` or `Fork (Chav1a/NuvioTVOS)` comment.
 | 2026-11-29 | Independent development: manual, approved releases; NuvioTVOS's sync, distribution, community and AIOStreams build workflows removed |
 | 2026-11-29 | FlowNet name and own identity (`chav1a.flownet`, `flownet` scheme); FlowNet app icon colourways; FlowNet's own announcements feed |
 | 2026-11-29 | Welcome screen with Nuvio Account or Local Account; App Style replaces Nuvio Android TV Styling (Nuvio Icon Sidebar, Continue Watching Perish Animation and Nuvio Branding removed); About without Engine Core; repository renamed to Chav1a/FlowNet |
+| 2026-11-30 | Inherited code FlowNet doesn't use was removed from the source tree: the Nuvio mobile app (`composeApp/`, `iosApp/`, Gradle), the inactive Supabase Trakt function, NuvioTVOS's release notes and reports, and unused scripts and Swift files |
 
 ## Third-party components and trademarks
 

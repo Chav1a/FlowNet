@@ -57,7 +57,6 @@ For on-device signing, copy `tvosApp/Configurations/Signing.local.example.xcconf
 - Catalog, source, Cloud Library, and Top Shelf integrations benefit from real-account/device testing.
 - The main known issue is occasional horizontal scrolling stutter while artwork loads.
 - If login returns to the Apple TV Home screen, attach a device console or crash log.
-- The optional `NuvioTVandroid/` reference checkout is not required.
 
 ## Pull request checklist
 

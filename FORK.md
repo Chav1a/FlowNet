@@ -74,6 +74,17 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
 - **Compatibility player:** the regular product of official MPVKit 1.0.0 (`288527df`), pinned in
   `MPVKit/Package.swift`. See [RELINKING.md](RELINKING.md).
 
+- **Source tree (2026-11-30):** FlowNet targets Apple TV, and a future iPhone/iPad app will be a
+  separate Swift project. Inherited parts that no FlowNet target, test, script or workflow uses were
+  removed from the tree:
+  - the Nuvio mobile app (`composeApp/`, `iosApp/`, the Gradle build);
+  - the inactive Supabase Trakt function and its deploy script;
+  - NuvioTVOS's release notes (`release/tvos-beta-*.md`) and bug reports;
+  - scripts for the Android project and for removed components;
+  - three unreferenced Swift files.
+
+  All of it stays in Git history, for example at `v1.0.1`.
+
 Changed upstream files are marked `Fork (FlowNet TV)` or `Fork (Chav1a/NuvioTVOS)`. The main ones
 are `SettingsView.swift`, `DetailsScreen.swift`, `StreamsRepository.swift`, `UsenetSettings.swift`,
 `DomainModels.swift` (a deleted profile's Newznab settings go with it), `ReleaseUpdateService.swift`,
@@ -87,7 +98,9 @@ changes), on manual dispatch, and from the release workflow:
 
 1. Lightweight checks on Linux: `.github/fork/checks/fork_checks.py` (identity, icon, settings
    against the fork base, removed integrations, licenses, workflows), plus the gate and version
-   tests. A manual run with `checks_only` runs only these.
+   tests. A manual run with `checks_only` runs only these. The gate tests fail on purpose and
+   capture the gate's output, so their synthetic `::error::` lines are asserted rather than shown
+   as error annotations on the run. A real gate failure still reports its errors.
 2. The unsigned IPA, built with `scripts/build-ipa.sh` and `.github/fork/Fork.xcconfig`
    (`SWIFT_ENABLE_BATCH_MODE = NO`), then verified: identifiers, display name, version and build of
    the app and Top Shelf, icon, arm64, no `._` files, no team signature, no removed runtimes, and
@@ -100,7 +113,13 @@ changes), on manual dispatch, and from the release workflow:
    retry. Change either list only with evidence. The Usenet and FlowNet suites must pass.
 
 CI builds only from this repository and its declared Swift packages; it fetches nothing from
-NuvioTVOS.
+NuvioTVOS. The workflows use Node.js 24 action versions:
+- `actions/checkout@v6`, which keeps its credentials out of `.git/config`;
+- `actions/upload-artifact@v6`;
+- `actions/download-artifact@v8`, which fails on an artifact digest mismatch;
+- `jdx/mise-action@v4`.
+
+Change these deliberately, after reading the release notes.
 
 ## Code scanning
 
@@ -140,7 +159,9 @@ relinking (RELINKING.md); their alerts are dismissed as false positives with thi
    release records `version`, `build` and `source` in a hidden marker.
 
 v1.0.0 was published once by hand from the validated artifacts of CI run 46269507978, with one
-simulator test failure disclosed in its notes; later releases go through the full gate.
+simulator test failure disclosed in its notes; later releases go through the full gate. Its IPA
+was removed from the release on 2026-11-30, after 1.0.1 was published. Its tag, `Package.resolved`
+and MPVKit source archive remain for the binaries already distributed.
 
 ## NuvioTVOS changes
 

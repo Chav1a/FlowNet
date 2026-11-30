@@ -1,12 +1,7 @@
 *.iml
-.kotlin
-.gradle
 **/build/
-!composeApp/src/**/kotlin/com/nuvio/app/core/build/
-!composeApp/src/**/kotlin/com/nuvio/app/core/build/**
 xcuserdata
-!src/**/build/
-local.properties
+__pycache__/
 .idea
 .vscode/
 .freebuff/
@@ -35,13 +30,9 @@ Vendor/AetherEngine/docs/*
 keystore/
 scripts/build-distribution.sh
 asset
-scripts/scrape_android_compose_animation_docs.py
 tools
 AGENTS.md
 server
-
-# Local Android TV reference checkout; this tvOS repository does not track it
-/NuvioTVandroid/
 
 # Local implementation notes are not part of the product repository
 /IMPLEMENTATION_PLAN.md
@@ -55,10 +46,6 @@ artifacts/*-ipa/
 # Local Xcode/Swift build products
 /.build/
 *.xcarchive/
-
-# Local backend credentials
-supabase/functions/**/.env
-supabase/functions/**/.env.local
 
 # Tuist: the Xcode project is generated, not tracked. Run `tuist generate`.
 tvosApp/NuvioTV.xcodeproj/

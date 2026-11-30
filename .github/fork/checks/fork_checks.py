@@ -583,6 +583,28 @@ class AccountAndAppStyle(unittest.TestCase):
         self.assertEqual(set(found) - allowed, set())
 
 
+class SourceTree(unittest.TestCase):
+    """The inherited parts FlowNet doesn't build or use stay out of the tree (FORK.md, "Source tree").
+    They remain in Git history, and NOTICE.md keeps their attribution."""
+
+    def test_inherited_mobile_and_backend_trees_stay_removed(self):
+        tracked = git("ls-files").splitlines()
+        for prefix in ("composeApp/", "iosApp/", "gradle/", "supabase/", "Vendor/__pycache__/"):
+            self.assertFalse([p for p in tracked if p.startswith(prefix)], prefix)
+        for path in ("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew",
+                     "scripts/run-mobile.sh", "scripts/deploy_trakt_function.sh",
+                     "tvosApp/sentry.properties"):
+            self.assertNotIn(path, tracked, path)
+        self.assertFalse([p for p in tracked if p.endswith(".pyc")])
+        # Only FlowNet's own release notes are kept; NuvioTVOS's are in history.
+        self.assertFalse([p for p in tracked if p.startswith("release/") and not p.startswith("release/flownet/")])
+
+    def test_attribution_for_the_removed_mobile_code_stays(self):
+        notice = read("NOTICE.md")
+        self.assertIn("Nuvio Mobile", notice)
+        self.assertIn("Git history", notice)
+
+
 class LegalNotices(unittest.TestCase):
     def test_license_is_upstreams(self):
         self.assertEqual(read("LICENSE"), git("show", f"{UPSTREAM_REF}:LICENSE"))
