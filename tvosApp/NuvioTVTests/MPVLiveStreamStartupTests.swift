@@ -80,18 +80,29 @@ final class MPVLiveStreamStartupTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: file) }
 
         let request = PlaybackLoadRequest(videoURL: file, isLiveStream: true, autoplay: true)
-        func start(_ controller: MPVPlayerViewController, in window: UIWindow) async {
+        // Diagnostics only (FlowNet, CI timing investigation): when each step happened, recorded as
+        // XCTest activities the result bundle keeps for passing and failing runs alike. The waits
+        // and assertions below are unchanged.
+        func start(_ controller: MPVPlayerViewController, in window: UIWindow, label: String,
+                   createdAt: Date) async {
+            let timeline = MPVStartupTimeline(label: label, createdAt: createdAt)
             let ready = expectation(description: "First live video frame")
-            controller.onFirstFrameReady = { ready.fulfill() }
+            controller.onFirstFrameReady = { timeline.firstFrameAt = Date(); ready.fulfill() }
             window.rootViewController = controller
             window.makeKeyAndVisible()
+            timeline.loadAt = Date()
             controller.load(request)
+            let watcher = timeline.watch(controller)
             await fulfillment(of: [ready], timeout: 5)
+            watcher.cancel()
             controller.onFirstFrameReady = nil
+            timeline.record(controller)
         }
 
+        let previousCreatedAt = Date()
         let previous = MPVPlayerViewController()
         let previousWindow = UIWindow(frame: UIScreen.main.bounds)
+        let currentCreatedAt = Date()
         let current = MPVPlayerViewController()
         let currentWindow = UIWindow(frame: UIScreen.main.bounds)
         defer {
@@ -99,8 +110,8 @@ final class MPVLiveStreamStartupTests: XCTestCase {
             currentWindow.isHidden = true
             currentWindow.rootViewController = nil
         }
-        await start(previous, in: previousWindow)
-        await start(current, in: currentWindow)
+        await start(previous, in: previousWindow, label: "previous", createdAt: previousCreatedAt)
+        await start(current, in: currentWindow, label: "current", createdAt: currentCreatedAt)
         previous.destroyPlayer()
         previousWindow.isHidden = true
         previousWindow.rootViewController = nil
@@ -110,13 +121,67 @@ final class MPVLiveStreamStartupTests: XCTestCase {
         center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
         XCTAssertEqual(current.videoTrackSelectionForTesting, "no")
 
+        let restoreTimeline = MPVStartupTimeline(label: "current-after-foreground", createdAt: currentCreatedAt)
         let restored = expectation(description: "Live video frame after foreground reload")
-        current.onFirstFrameReady = { restored.fulfill() }
+        current.onFirstFrameReady = { restoreTimeline.firstFrameAt = Date(); restored.fulfill() }
+        restoreTimeline.loadAt = Date()
         center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
         center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        let restoreWatcher = restoreTimeline.watch(current)
         await fulfillment(of: [restored], timeout: 5)
+        restoreWatcher.cancel()
         current.onFirstFrameReady = nil
+        restoreTimeline.record(current)
         XCTAssertNotEqual(try XCTUnwrap(current.videoTrackSelectionForTesting), "no")
+    }
+
+    /// FlowNet, diagnostics only: the timeline of one player start (or the foreground restore) in
+    /// this test process, so CI shows whether a late first frame is a cold renderer start. Times are
+    /// milliseconds from `load` (or from posting the foreground notifications); "none" means not
+    /// within the wait. `renderer` is cold for the process's first MPV start, warm afterwards.
+    @MainActor
+    private final class MPVStartupTimeline {
+        private static var startsInProcess = 0
+
+        let label: String
+        let createdAt: Date
+        let renderer: String
+        var loadAt = Date()
+        var playingAt: Date?
+        var firstFrameAt: Date?
+
+        init(label: String, createdAt: Date) {
+            self.label = label
+            self.createdAt = createdAt
+            renderer = Self.startsInProcess == 0 ? "cold" : "warm"
+            Self.startsInProcess += 1
+        }
+
+        /// Notes when the player first reports playing, while the test waits.
+        func watch(_ controller: MPVPlayerViewController) -> Task<Void, Never> {
+            Task { @MainActor in
+                while !Task.isCancelled, playingAt == nil {
+                    if controller.isPlayerPlaying { playingAt = Date() }
+                    try? await Task.sleep(nanoseconds: 25_000_000)
+                }
+            }
+        }
+
+        func record(_ controller: MPVPlayerViewController) {
+            func ms(_ date: Date?) -> String {
+                date.map { String(Int(($0.timeIntervalSince(loadAt) * 1000).rounded())) } ?? "none"
+            }
+            let info = controller.playbackDebugInfo
+            let size = controller.videoFrameSize
+            let summary = "[MPVTiming] \(label) renderer=\(renderer)"
+                + " created_to_load_ms=\(Int((loadAt.timeIntervalSince(createdAt) * 1000).rounded()))"
+                + " load_to_playing_ms=\(ms(playingAt)) load_to_first_frame_ms=\(ms(firstFrameAt))"
+                + " playing=\(controller.isPlayerPlaying) pipeline=\(info.pipeline)"
+                + " resolution=\(info.resolution) frame=\(Int(size.width))x\(Int(size.height))"
+                + " vid=\(controller.videoTrackSelectionForTesting ?? "nil")"
+            print(summary)
+            XCTContext.runActivity(named: summary) { _ in }
+        }
     }
 
     // 6-second 64x36 H.264/AAC clip, embedded so the test needs no network.
