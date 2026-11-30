@@ -704,6 +704,11 @@ public struct LibraryView: View {
         }
     }
 
+    private func centeredMessage<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     /// Arms the restore flag only after focus has stayed off the cards long
     /// enough that the nil is a real departure (menu/tab) instead of the
     /// one-frame blip of a rapid vertical move between lazy cells.
