@@ -53,7 +53,16 @@ final class LocalAccountArchive {
         let failure: StepFailure
     }
 
+    /// Which account a slot keeps: the Local Account, or the Nuvio Account with its session.
+    enum Slot: Sendable {
+        case local
+        case nuvio
+    }
+
     struct Configuration {
+        var slot: Slot = .local
+        /// This slot's record in the standard defaults: `<keyPrefix>.archiveState` and so on.
+        var keyPrefix: String = "flownet.localAccount"
         /// The app's standard defaults and the name of their persistent domain.
         var defaults: UserDefaults
         var defaultsDomain: String
@@ -70,12 +79,13 @@ final class LocalAccountArchive {
         var keychain: LocalAccountKeychain
     }
 
-    static let stateKey = "flownet.localAccount.archiveState"
-    static let profileIDsKey = "flownet.localAccount.archivedProfileIDs"
-    static let directoryKey = "flownet.localAccount.archiveDirectory"
+    /// Each account slot keeps its own record: `<keyPrefix>.archiveState` and so on.
+    var stateKey: String { "\(configuration.keyPrefix).archiveState" }
+    var profileIDsKey: String { "\(configuration.keyPrefix).archivedProfileIDs" }
+    var directoryKey: String { "\(configuration.keyPrefix).archiveDirectory" }
     /// Folders whose live contents a restore already cleared, so an interrupted restore never clears
     /// what it had already put back.
-    static let clearedRootsKey = "flownet.localAccount.clearedRoots"
+    var clearedRootsKey: String { "\(configuration.keyPrefix).clearedRoots" }
     static let skippedLoginKey = "nuvio.auth.skippedLogin"
     static let installMarkerKey = "nuvio.auth.installMarker"
 
@@ -89,7 +99,7 @@ final class LocalAccountArchive {
     // MARK: - State
 
     var state: State? {
-        State(rawValue: configuration.defaults.string(forKey: Self.stateKey) ?? "")
+        State(rawValue: configuration.defaults.string(forKey: stateKey) ?? "")
     }
 
     /// A Local Account is set aside and can be brought back.
@@ -97,9 +107,9 @@ final class LocalAccountArchive {
 
     private func setState(_ state: State?) {
         if let state {
-            configuration.defaults.set(state.rawValue, forKey: Self.stateKey)
+            configuration.defaults.set(state.rawValue, forKey: stateKey)
         } else {
-            configuration.defaults.removeObject(forKey: Self.stateKey)
+            configuration.defaults.removeObject(forKey: stateKey)
         }
     }
 
@@ -114,7 +124,7 @@ final class LocalAccountArchive {
             archiveLog.error("archive: no archive folder could be created")
             throw ArchiveError.noArchiveFolder
         }
-        configuration.defaults.set(directory.path, forKey: Self.directoryKey)
+        configuration.defaults.set(directory.path, forKey: directoryKey)
         setState(.archiving)
         do {
             let standard = (configuration.defaults.persistentDomain(forName: configuration.defaultsDomain) ?? [:])
@@ -125,7 +135,7 @@ final class LocalAccountArchive {
                 setDomain(configuration.defaults.persistentDomain(forName: suiteName(id)) ?? [:],
                           named: archiveName("suite.\(id)"))
             }
-            configuration.defaults.set(ids, forKey: Self.profileIDsKey)
+            configuration.defaults.set(ids, forKey: profileIDsKey)
             for (name, root) in configuration.fileRoots.sorted(by: { $0.key < $1.key }) {
                 try archiveContents(of: root, named: name, into: directory)
             }
@@ -187,25 +197,39 @@ final class LocalAccountArchive {
     func recoverIfNeeded() {
         switch state {
         case .archiving?:
-            // The live data is still the Local Account's: put back what had already moved.
+            // The live data is still this account's: put back what had already moved.
             _ = rollBack()
         case .archived?:
-            // Still signed in to nothing and Local Account still chosen: the switch stopped before
-            // the live storage was cleared, so the live data is complete. Put the rest back.
-            if configuration.defaults.bool(forKey: Self.skippedLoginKey) {
+            // Local Account slot only: still signed in to nothing and Local Account still chosen,
+            // so the switch stopped before the live storage was cleared and the live data is
+            // complete. Put the rest back. (A set-aside Nuvio Account's session left with it, so
+            // nothing live can be mistaken for it.)
+            if configuration.slot == .local, configuration.defaults.bool(forKey: Self.skippedLoginKey) {
                 _ = rollBack()
             }
         case .restoring?:
-            if (try? restore()) != nil {
+            if (try? restore()) != nil, configuration.slot == .local {
                 configuration.defaults.set(true, forKey: Self.skippedLoginKey)
                 FlowNetAccountMode.set(.local, in: configuration.defaults)
             }
         case nil:
-            // A reinstall keeps Keychain items but not settings: Local Account items set aside by
-            // the deleted install are no one's any more.
-            if !configuration.defaults.bool(forKey: Self.installMarkerKey) {
-                configuration.keychain.discardArchivedItems()
-            }
+            break
+        }
+    }
+
+    /// Fork (FlowNet): the first launch after a reinstall. Deleting an app keeps its Keychain items
+    /// but not its settings, so items a previous install left (profile-scoped sign-ins and keys, a
+    /// Nuvio profile's Newznab indexers, set-aside accounts) belong to no account of this install:
+    /// a new profile reusing an id, such as Local Account's Main, would otherwise read them. They are
+    /// quarantined, not deleted: kept in the Keychain under `flownet.orphaned|`, read by nothing.
+    /// The Nuvio session is left to `AuthManager`, which drops it as it always has; synchronizable
+    /// items (Newznab in iCloud Keychain) belong to an account, not to the install, and stay.
+    static func quarantineLeftoversAfterReinstall(defaults: UserDefaults, keychain: LocalAccountKeychain) {
+        guard !defaults.bool(forKey: installMarkerKey) else { return }
+        do {
+            try keychain.quarantineLeftovers()
+        } catch {
+            archiveLog.error("reinstall: quarantine failed at \(stepFailure(error, step: "quarantine").description, privacy: .public)")
         }
     }
 
@@ -242,14 +266,14 @@ final class LocalAccountArchive {
     private func restoreContents(of root: URL, named name: String, from directory: URL) throws {
         let source = directory.appendingPathComponent(name, isDirectory: true)
         guard fileManager.fileExists(atPath: source.path) else { return }
-        var cleared = configuration.defaults.stringArray(forKey: Self.clearedRootsKey) ?? []
+        var cleared = configuration.defaults.stringArray(forKey: clearedRootsKey) ?? []
         if !cleared.contains(name) {
             for child in (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
             where fileManager.isWritableFile(atPath: child.path) {
                 try step("files.\(name).clear") { try fileManager.removeItem(at: child) }
             }
             cleared.append(name)
-            configuration.defaults.set(cleared, forKey: Self.clearedRootsKey)
+            configuration.defaults.set(cleared, forKey: clearedRootsKey)
         }
         try step("files.\(name).create") {
             try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
@@ -315,18 +339,18 @@ final class LocalAccountArchive {
         if let directory = archiveDirectory {
             try? fileManager.removeItem(at: directory)
         }
-        defaults.removeObject(forKey: Self.profileIDsKey)
-        defaults.removeObject(forKey: Self.directoryKey)
-        defaults.removeObject(forKey: Self.clearedRootsKey)
+        defaults.removeObject(forKey: profileIDsKey)
+        defaults.removeObject(forKey: directoryKey)
+        defaults.removeObject(forKey: clearedRootsKey)
         setState(nil)
     }
 
     private var archivedProfileIDs: [String] {
-        configuration.defaults.stringArray(forKey: Self.profileIDsKey) ?? []
+        configuration.defaults.stringArray(forKey: profileIDsKey) ?? []
     }
 
     private var archiveDirectory: URL? {
-        configuration.defaults.string(forKey: Self.directoryKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
+        configuration.defaults.string(forKey: directoryKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
 
     private func makeArchiveDirectory() -> URL? {
@@ -374,13 +398,31 @@ final class LocalAccountArchive {
     }
 }
 
-// MARK: - The app's archive
+// MARK: - The app's archives
 
 extension LocalAccountArchive {
+    /// The Local Account's slot: everything except the Nuvio session, which a Local Account never
+    /// has live anyway.
+    static let shared = LocalAccountArchive(configuration: appConfiguration(
+        slot: .local, keyPrefix: "flownet.localAccount", folder: "FlowNetLocalAccount",
+        keychain: SystemLocalAccountKeychain(archivePrefix: SystemLocalAccountKeychain.localPrefix,
+                                             keptServices: [SystemLocalAccountKeychain.sessionService])
+    ))
+
+    /// Fork (FlowNet): the Nuvio Account's slot, for Change Account. Its session's Keychain item goes
+    /// with it, still valid and never revoked, so choosing Nuvio Account again brings the account
+    /// back without signing in; Sign Out deletes the session as before.
+    static let nuvio = LocalAccountArchive(configuration: appConfiguration(
+        slot: .nuvio, keyPrefix: "flownet.nuvioAccount", folder: "FlowNetNuvioAccount",
+        keychain: SystemLocalAccountKeychain(archivePrefix: SystemLocalAccountKeychain.nuvioPrefix,
+                                             keptServices: [])
+    ))
+
     /// The app's own storage: standard defaults, the profile suites (`ProfileSettings`), the data
     /// folders the stores use (`Library/Nuvio`, `Caches/Nuvio`, Application Support, and the
-    /// fallbacks `ProfileManager` may pick), and its Keychain items except the Nuvio session.
-    static let shared: LocalAccountArchive = {
+    /// fallbacks `ProfileManager` may pick), and its Keychain items.
+    private static func appConfiguration(slot: Slot, keyPrefix: String, folder: String,
+                                         keychain: LocalAccountKeychain) -> Configuration {
         let fileManager = FileManager.default
         let library = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
             .appendingPathComponent("Library", isDirectory: true)
@@ -391,11 +433,13 @@ extension LocalAccountArchive {
         let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Documents")
         let temporary = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-        return LocalAccountArchive(configuration: Configuration(
+        return Configuration(
+            slot: slot,
+            keyPrefix: keyPrefix,
             defaults: .standard,
             defaultsDomain: Bundle.main.bundleIdentifier ?? "chav1a.flownet",
             profileSuitePrefix: "nuvio.tv.profile.settings",
-            archiveDomainPrefix: "flownet.localAccount.archive",
+            archiveDomainPrefix: "\(keyPrefix).archive",
             keptKeyPrefixes: [
                 "flownet.", "nuvio.auth.", "nuvio.tv.device.",
                 "releaseUpdates", "announcement", "atvloadly"
@@ -408,15 +452,16 @@ extension LocalAccountArchive {
                 "tmp-nuvio": temporary.appendingPathComponent("Nuvio", isDirectory: true)
             ],
             archiveDirectoryCandidates: [
-                library.appendingPathComponent("FlowNetLocalAccount", isDirectory: true),
-                caches.appendingPathComponent("FlowNetLocalAccount", isDirectory: true)
+                library.appendingPathComponent(folder, isDirectory: true),
+                caches.appendingPathComponent(folder, isDirectory: true)
             ],
-            keychain: SystemLocalAccountKeychain(keptServices: ["com.nuvio.app.tv.auth"])
-        ))
-    }()
+            keychain: keychain
+        )
+    }
 
     /// Forgets what the stores read from the Keychain and the profile suites they opened, after the
-    /// archive moved them. Nothing read for one account survives into the other.
+    /// archive moved them. Nothing read for one account survives into the other. A new account
+    /// context also ends any open Newznab phone page session.
     static func forgetCachedValues() {
         TraktKeychainStorage.forgetCachedValues()
         PlexCredentialStore.forgetCachedValues()
@@ -426,6 +471,7 @@ extension LocalAccountArchive {
         AniListKeychainTokenStorage.forgetCachedValues()
         BuiltInUsenetStore.forgetCachedValues()
         ProfileSettings.forgetCachedStores()
+        FlowNetAccountContext.advance()
     }
 }
 
@@ -435,7 +481,8 @@ extension LocalAccountArchive {
 protocol LocalAccountKeychain {
     func archiveItems() throws
     func restoreItems() throws
-    func discardArchivedItems()
+    /// After a reinstall: every item a previous install left, out of reach (`flownet.orphaned|`).
+    func quarantineLeftovers() throws
 }
 
 struct LocalAccountKeychainError: Error, Equatable {
@@ -448,52 +495,71 @@ struct LocalAccountKeychainError: Error, Equatable {
     }
 }
 
-/// Moves every generic password of the app, except `keptServices`, under
-/// `flownet.localAccount.archive|<service>`, and back. Each item is addressed by its persistent
-/// reference, so its account, data, accessibility and synchronizable attribute stay as they are,
+/// Moves the app's generic passwords under `<archivePrefix><service>`, and back. Each item is
+/// addressed by its persistent reference, so its account, data and accessibility stay as they are,
 /// whatever type its account attribute has. After moving, the Keychain is read again: a move that
 /// left anything behind fails rather than leaving an account half isolated.
+///
+/// Never moved: `keptServices`; FlowNet's own records (services starting `flownet.`: the other
+/// slot's set-aside items, quarantined items, Newznab in iCloud Keychain); and synchronizable items,
+/// which iCloud Keychain shares with the user's other devices, where a rename would follow.
 struct SystemLocalAccountKeychain: LocalAccountKeychain {
-    static let archivePrefix = "flownet.localAccount.archive|"
+    static let localPrefix = "flownet.localAccount.archive|"
+    static let nuvioPrefix = "flownet.nuvioAccount.archive|"
+    static let orphanPrefix = "flownet.orphaned|"
+    static let sessionService = "com.nuvio.app.tv.auth"
+
+    let archivePrefix: String
     let keptServices: Set<String>
 
+    init(archivePrefix: String = Self.localPrefix, keptServices: Set<String>) {
+        self.archivePrefix = archivePrefix
+        self.keptServices = keptServices
+    }
+
+    /// Whether [item] belongs to the live account and moves with it.
+    private func isAccountItem(_ item: Item) -> Bool {
+        !item.synchronizable && !item.service.hasPrefix("flownet.") && !keptServices.contains(item.service)
+    }
+
     func archiveItems() throws {
-        let items = try listItems()
         var moved = 0
-        for item in items where !item.service.hasPrefix(Self.archivePrefix) && !keptServices.contains(item.service) {
-            try move(item, to: Self.archivePrefix + item.service)
+        for item in try listItems() where isAccountItem(item) {
+            try move(item, to: archivePrefix + item.service)
             moved += 1
         }
-        let left = try listItems().filter {
-            !$0.service.hasPrefix(Self.archivePrefix) && !keptServices.contains($0.service)
-        }.count
+        let left = try listItems().filter(isAccountItem).count
         archiveLog.info("keychain: \(moved, privacy: .public) items set aside, \(left, privacy: .public) left")
         guard left == 0 else { throw LocalAccountKeychainError(operation: "verifyArchive", status: errSecDuplicateItem) }
     }
 
     func restoreItems() throws {
-        let items = try listItems()
         var moved = 0
-        for item in items where item.service.hasPrefix(Self.archivePrefix) {
-            try move(item, to: String(item.service.dropFirst(Self.archivePrefix.count)))
+        for item in try listItems() where item.service.hasPrefix(archivePrefix) {
+            try move(item, to: String(item.service.dropFirst(archivePrefix.count)))
             moved += 1
         }
-        let left = try listItems().filter { $0.service.hasPrefix(Self.archivePrefix) }.count
+        let left = try listItems().filter { $0.service.hasPrefix(archivePrefix) }.count
         archiveLog.info("keychain: \(moved, privacy: .public) items put back, \(left, privacy: .public) left")
         guard left == 0 else { throw LocalAccountKeychainError(operation: "verifyRestore", status: errSecDuplicateItem) }
     }
 
-    func discardArchivedItems() {
-        guard let items = try? listItems() else { return }
-        for item in items where item.service.hasPrefix(Self.archivePrefix) {
-            SecItemDelete([kSecValuePersistentRef as String: item.reference] as CFDictionary)
+    func quarantineLeftovers() throws {
+        var moved = 0
+        for item in try listItems()
+        where !item.synchronizable && !item.service.hasPrefix(Self.orphanPrefix)
+            && item.service != Self.sessionService && !item.service.hasPrefix("flownet.newznab.") {
+            try move(item, to: Self.orphanPrefix + item.service)
+            moved += 1
         }
+        archiveLog.info("reinstall: \(moved, privacy: .public) items from a previous install quarantined")
     }
 
     private struct Item {
         let service: String
         let account: Any?
         let reference: Data
+        let synchronizable: Bool
     }
 
     /// Every generic password of the app, synchronizable or not. An empty Keychain is no error.
@@ -515,7 +581,9 @@ struct SystemLocalAccountKeychain: LocalAccountKeychain {
         return (result as? [[String: Any]] ?? []).compactMap { attributes in
             guard let service = attributes[kSecAttrService as String] as? String,
                   let reference = attributes[kSecValuePersistentRef as String] as? Data else { return nil }
-            return Item(service: service, account: attributes[kSecAttrAccount as String], reference: reference)
+            let synchronizable = (attributes[kSecAttrSynchronizable as String] as? NSNumber)?.boolValue ?? false
+            return Item(service: service, account: attributes[kSecAttrAccount as String],
+                        reference: reference, synchronizable: synchronizable)
         }
     }
 
@@ -527,8 +595,7 @@ struct SystemLocalAccountKeychain: LocalAccountKeychain {
             // Left by an interrupted switch: the item being moved is the authoritative copy.
             var leftover: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: service,
-                kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+                kSecAttrService as String: service
             ]
             if let account = item.account { leftover[kSecAttrAccount as String] = account }
             SecItemDelete(leftover as CFDictionary)

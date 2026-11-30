@@ -606,7 +606,7 @@ public class ProfileViewModel: ObservableObject {
     @Published public var profiles: [Profile] = []
     @Published public var activeProfile: Profile? {
         willSet {
-            if newValue?.id != activeProfile?.id { contextWillChange.send(()) }
+            if newValue?.id != activeProfile?.id { contextWillChange.send(()); FlowNetAccountContext.advance() }
         }
         didSet {
             if let id = activeProfile?.id {
@@ -814,7 +814,7 @@ public class ProfileViewModel: ObservableObject {
 
     private func prepareProfileContextChange(to id: String?) {
         if activeProfile?.id != id || ProfileSettings.activeProfileID != id {
-            contextWillChange.send(())
+            contextWillChange.send(()); FlowNetAccountContext.advance()
         }
     }
 
@@ -1150,7 +1150,7 @@ public class ProfileViewModel: ObservableObject {
 
     public func resetForSignedOut() {
         // Even a repeated reset of the same guest erases its stores.
-        contextWillChange.send(())
+        contextWillChange.send(()); FlowNetAccountContext.advance()
         let guest = Profile(
             id: "guest",
             name: "Nuvio Guest",

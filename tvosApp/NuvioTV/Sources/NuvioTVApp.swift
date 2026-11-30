@@ -22,6 +22,12 @@ struct NuvioTVApp: App {
         // Fork (FlowNet): finish or undo an account switch a crash or forced quit interrupted, before
         // anything reads a profile.
         if NSClassFromString("XCTestCase") == nil {
+            // A reinstall's leftover Keychain items first, then each account slot.
+            LocalAccountArchive.quarantineLeftoversAfterReinstall(
+                defaults: .standard,
+                keychain: SystemLocalAccountKeychain(keptServices: [SystemLocalAccountKeychain.sessionService])
+            )
+            LocalAccountArchive.nuvio.recoverIfNeeded()
             LocalAccountArchive.shared.recoverIfNeeded()
         }
         TVHomeDebugTrace.enabled = ProcessInfo.processInfo.arguments.contains("-TVHomeDebugTrace")
@@ -659,6 +665,9 @@ struct ContentView: View {
     @State private var showsNuvioSignIn = false
     /// Fork (FlowNet): Nuvio Account was chosen while a Local Account is on this Apple TV.
     @State private var confirmingLocalAccountReset = false
+    /// Fork (FlowNet): Change Account from a signed-in Nuvio Account: the welcome screen shows with
+    /// the Nuvio Account still live until Local Account is chosen.
+    @State private var isChangingAccount = false
     /// Fork (FlowNet): setting the Local Account aside, or bringing it back, failed; nothing changed.
     @State private var accountSwitchFailed = false
     /// What happened, for that alert: always true to what is on this Apple TV.
@@ -1040,7 +1049,8 @@ struct ContentView: View {
             let wasAuthenticated = previousAuthState?.isAuthenticated == true
             previousAuthState = state
             syncManager.authStateChanged(state)
-            if wasAuthenticated, state == .signedOut, profileViewModel.activeProfile?.id != "guest" {
+            if wasAuthenticated, state == .signedOut, !authManager.consumeAccountSwitchDeactivation(),
+               profileViewModel.activeProfile?.id != "guest" {
                 profileViewModel.resetForSignedOut()
             }
         }
@@ -1161,7 +1171,7 @@ struct ContentView: View {
     @ViewBuilder
     private func accountEntry(onLoginContinue: @escaping () -> Void) -> some View {
         Group {
-            if showsNuvioSignIn || authManager.isAuthenticated {
+            if (showsNuvioSignIn || authManager.isAuthenticated) && !isChangingAccount {
                 LoginView(
                     auth: authManager,
                     onContinue: onLoginContinue,
@@ -1206,7 +1216,13 @@ struct ContentView: View {
     /// (`LocalAccountArchive`), never merged into or uploaded to the account.
     private func chooseNuvioAccount() {
         let archive = LocalAccountArchive.shared
-        if !authManager.isAuthenticated {
+        if authManager.isAuthenticated {
+            // Change Account from a Nuvio Account, then Nuvio Account again: nothing to switch.
+            isChangingAccount = false
+            withAnimation(.easeInOut(duration: 0.28)) { activeScreen = .profileSelection }
+            return
+        }
+        do {
             if archive.state == .archiving {
                 // An earlier attempt couldn't put everything back: finish that before anything else,
                 // and never sign in while Local Account data is half set aside.
@@ -1233,7 +1249,59 @@ struct ContentView: View {
             }
         }
         authManager.requireLogin()
-        withAnimation(.easeInOut(duration: 0.28)) { showsNuvioSignIn = true }
+        openNuvioAccount()
+    }
+
+    /// Fork (FlowNet): with the live storage clear, brings back a Nuvio Account set aside by Change
+    /// Account, session included, so no sign-in is needed while the session is valid; an expired one
+    /// is refreshed, a refused one leads to the existing reconnect sign-in. Otherwise the sign-in.
+    private func openNuvioAccount() {
+        let nuvio = LocalAccountArchive.nuvio
+        if nuvio.state == .archiving {
+            nuvio.recoverIfNeeded()
+        }
+        guard nuvio.hasArchive else {
+            withAnimation(.easeInOut(duration: 0.28)) { showsNuvioSignIn = true }
+            return
+        }
+        do {
+            try nuvio.restore()
+        } catch {
+            // The Nuvio Account stays set aside; the next try, or the next launch, finishes it.
+            LocalAccountArchive.forgetCachedValues()
+            showAccountSwitchFailure(error, restoring: true, account: .nuvio)
+            return
+        }
+        LocalAccountArchive.forgetCachedValues()
+        homeStore.reset()
+        profileViewModel.loadProfiles()
+        profileViewModel.loadActiveProfile()
+        libraryViewModel.loadLibrary()
+        TopShelfLibraryFeed.write()
+        guard authManager.reactivateRetainedSession() else {
+            // No usable session came back (another server, or none): sign in again.
+            withAnimation(.easeInOut(duration: 0.28)) { showsNuvioSignIn = true }
+            return
+        }
+        syncManager.beginPostLoginSync()
+        withAnimation(.easeInOut(duration: 0.28)) {
+            showsNuvioSignIn = false
+            awaitingPostLoginSync = syncManager.isPullingAccountProfiles
+            activeScreen = .profileSelection
+        }
+    }
+
+    /// Fork (FlowNet): Settings → Account → Change Account in a Nuvio Account. Nothing changes until
+    /// an account is chosen on the welcome screen: Nuvio Account goes back, Local Account sets the
+    /// Nuvio Account aside, session included, without signing out.
+    private func changeAccountFromNuvio() {
+        homeStore.reset()
+        withAnimation(.easeInOut(duration: 0.28)) {
+            isChangingAccount = true
+            showsNuvioSignIn = false
+            selectedTab = .home
+            activeScreen = .login
+        }
     }
 
     /// Sets the Local Account aside, then clears the live storage with the sign-out reset, so the
@@ -1250,25 +1318,36 @@ struct ContentView: View {
         // half-cleared Local Account.
         authManager.requireLogin()
         resetLiveAccountData()
-        withAnimation(.easeInOut(duration: 0.28)) { showsNuvioSignIn = true }
+        openNuvioAccount()
     }
 
     /// The account switch failed: says only what is true. A rolled-back switch changed nothing; one
     /// whose rollback couldn't finish keeps the rest in the archive, which the next launch puts back;
     /// a failed return keeps the archive for the next try. The failing step and its code follow, for
     /// support; they never contain a credential.
-    private func showAccountSwitchFailure(_ error: Error, restoring: Bool = false) {
+    private func showAccountSwitchFailure(_ error: Error, restoring: Bool = false,
+                                          account: FlowNetAccountMode = .local) {
         let message: String
         if restoring {
-            message = L10n.string(
-                "flownet_account_switch_restore_failed",
-                fallback: "Your Local Account is kept safely on this Apple TV. Choose Local Account again, or restart FlowNet, to finish bringing it back."
-            )
+            message = account == .nuvio
+                ? L10n.string(
+                    "flownet_account_switch_restore_nuvio_failed",
+                    fallback: "Your Nuvio Account is kept safely on this Apple TV. Choose Nuvio Account again, or restart FlowNet, to finish bringing it back."
+                )
+                : L10n.string(
+                    "flownet_account_switch_restore_failed",
+                    fallback: "Your Local Account is kept safely on this Apple TV. Choose Local Account again, or restart FlowNet, to finish bringing it back."
+                )
         } else if error is LocalAccountArchive.RollbackIncomplete {
-            message = L10n.string(
-                "flownet_account_switch_rollback_incomplete",
-                fallback: "Some Local Account data couldn't be put back yet. Nothing is lost: it is kept safely, and FlowNet puts it back the next time it starts."
-            )
+            message = account == .nuvio
+                ? L10n.string(
+                    "flownet_account_switch_nuvio_rollback_incomplete",
+                    fallback: "Some Nuvio Account data couldn't be put back yet. Nothing is lost: it is kept safely, and FlowNet puts it back the next time it starts."
+                )
+                : L10n.string(
+                    "flownet_account_switch_rollback_incomplete",
+                    fallback: "Some Local Account data couldn't be put back yet. Nothing is lost: it is kept safely, and FlowNet puts it back the next time it starts."
+                )
         } else {
             message = L10n.string(
                 "flownet_account_switch_failed_message",
@@ -1302,6 +1381,22 @@ struct ContentView: View {
     /// was; otherwise its profiles (Main on first use) go straight to who's watching.
     private func chooseLocalAccount() {
         let archive = LocalAccountArchive.shared
+        if authManager.isAuthenticated {
+            // Change Account from a Nuvio Account: set it aside, session included, without signing
+            // out. On failure it stays live and nothing changed.
+            let nuvio = LocalAccountArchive.nuvio
+            if nuvio.state != nil { nuvio.recoverIfNeeded() }
+            do {
+                try nuvio.archive(profileIDs: profileViewModel.profiles.map { $0.id })
+            } catch {
+                LocalAccountArchive.forgetCachedValues()
+                showAccountSwitchFailure(error, account: .nuvio)
+                return
+            }
+            authManager.deactivateSessionForAccountSwitch()
+            resetLiveAccountData()
+            isChangingAccount = false
+        }
         if archive.state == .archiving {
             // An earlier attempt left items in the archive: put them back first.
             archive.recoverIfNeeded()
@@ -3604,6 +3699,7 @@ struct ContentView: View {
                 }
             },
             onDeleteLocalProfile: { deleteLocalProfile($0) },
+            onChangeAccount: { changeAccountFromNuvio() },
             onNavigateToDetails: { contentId, contentType in
                 // Home defers its focus-restoration render until Details closes,
                 // so every tab can now use the same presentation transaction.
@@ -5682,6 +5778,8 @@ private struct TVMainTabView: View {
     let onSignOut: () -> Void
     /// Fork (FlowNet): Settings → Account → Delete Profile (Local Account).
     var onDeleteLocalProfile: ((String) -> Void)? = nil
+    /// Fork (FlowNet): Settings → Account → Change Account in a Nuvio Account.
+    var onChangeAccount: (() -> Void)? = nil
     let onNavigateToDetails: (String, String) -> Void
     var onNavigateToLibraryDetails: ((String, String, LibraryWatchedContext) -> Void)? = nil
     let onPlayTitle: (String, String) -> Void
@@ -5996,7 +6094,8 @@ private struct TVMainTabView: View {
                 syncManager.flushPendingPushes()
                 onSwitchProfile()
             },
-            onDeleteProfile: onDeleteLocalProfile
+            onDeleteProfile: onDeleteLocalProfile,
+            onChangeAccount: onChangeAccount
         )
     }
 

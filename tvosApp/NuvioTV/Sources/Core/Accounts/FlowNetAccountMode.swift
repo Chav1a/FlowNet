@@ -56,3 +56,26 @@ enum FlowNetAccountMode: String, Sendable {
     /// the same local stores, which a Nuvio Account would otherwise sync.
     static let localSourceLabel = "Local"
 }
+
+/// Fork (FlowNet): a counter that moves whenever the account or the active profile changes (a
+/// profile switch, a sign-in or sign-out, Change Account). Work bound to one profile of one account,
+/// such as an open Newznab phone page, records it when it starts and stops serving once it moves.
+enum FlowNetAccountContext {
+    static let changedNotification = Notification.Name("flownet.accountContext.changed")
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var value: UInt64 = 0
+
+    static var generation: UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+
+    static func advance() {
+        lock.lock()
+        value &+= 1
+        lock.unlock()
+        NotificationCenter.default.post(name: changedNotification, object: nil)
+    }
+}

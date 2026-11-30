@@ -537,6 +537,44 @@ class AccountAndAppStyle(unittest.TestCase):
             self.assertNotIn(wording, entry, wording)
         self.assertNotIn("resetLocalAccountForNuvioSignIn", app)
 
+    def test_account_ownership_invariants_are_enforced_in_the_source(self):
+        app = read("tvosApp/NuvioTV/Sources/NuvioTVApp.swift")
+        init = region(app, "    init() {", "\n    }\n")
+        # A reinstall's leftovers are quarantined before either account slot is recovered.
+        self.assertLess(init.index("quarantineLeftoversAfterReinstall"), init.index("LocalAccountArchive.nuvio.recoverIfNeeded()"))
+        self.assertLess(init.index("LocalAccountArchive.nuvio.recoverIfNeeded()"), init.index("LocalAccountArchive.shared.recoverIfNeeded()"))
+        # Change Account away from Nuvio sets the account aside before its session is put away.
+        local = region(app, "    private func chooseLocalAccount() {", "\n    }\n")
+        self.assertLess(local.index("try nuvio.archive("), local.index("authManager.deactivateSessionForAccountSwitch()"))
+        # The sign-out observer leaves an account switch alone; Sign Out still signs out and resets.
+        self.assertIn("!authManager.consumeAccountSwitchDeactivation()", app)
+        sign_out = region(app, "            onSignOut: {", "\n            },\n")
+        self.assertIn("authManager.signOut()", sign_out)
+        self.assertIn("profileViewModel.resetForSignedOut()", sign_out)
+        # iCloud Settings Sync belongs to a Nuvio Account; Newznab credentials never enter its payload.
+        icloud = read("tvosApp/NuvioTV/Sources/Core/Sync/ICloudSettingsSyncManager.swift")
+        self.assertIn("isEnabled && FlowNetAccountMode.current == .nuvio", icloud)
+        newznab = read("tvosApp/NuvioTV/Sources/Core/Usenet/BuiltIn/NewznabCloudSync.swift")
+        self.assertNotIn("NSUbiquitousKeyValueStore", newznab)
+        self.assertIn("kSecAttrSynchronizable as String: kCFBooleanTrue", newznab)
+        self.assertIn("SHA256.hash(data: Data(accountID.utf8))", newznab)
+        # Archives and the reinstall quarantine never move synchronizable items.
+        archive = read("tvosApp/NuvioTV/Sources/Core/Accounts/LocalAccountArchive.swift")
+        self.assertIn("!item.synchronizable && !item.service.hasPrefix(\"flownet.\")", archive)
+
+    def test_phone_page_session_is_bound_to_its_profile_account_and_network(self):
+        page = read("tvosApp/NuvioTV/Sources/Core/Usenet/BuiltIn/BuiltInUsenetPhonePage.swift")
+        authorized = region(page, "    private func authorized(", "\n    }\n")
+        self.assertIn("contextGeneration == FlowNetAccountContext.generation", authorized)
+        self.assertIn("constantTimeEqual", authorized)
+        self.assertIn("UIApplication.didEnterBackgroundNotification", page)
+        self.assertIn("FlowNetAccountContext.changedNotification", page)
+        self.assertIn("Self.isLocalNetworkPeer(host)", region(page, "    private func accept(", "\n    }\n"))
+        # The QR link carries the address and the session key, nothing stored.
+        self.assertIn('URL(string: "http://\\(host):\\(port)/?t=\\(self.key)")', page)
+        api = read("tvosApp/NuvioTV/Sources/Core/Usenet/BuiltIn/BuiltInUsenetPhoneAPI.swift")
+        self.assertIn("hasKey = !indexer.apiKey.isEmpty", api)
+
     def test_no_active_reference_to_the_old_repository_name(self):
         # The published v1.0.0 notes are history; this check names the old repository itself.
         allowed = {"release/flownet/v1.0.0.md", ".github/fork/checks/fork_checks.py"}

@@ -72,6 +72,24 @@ final class FlowNetAccountModeTests: XCTestCase {
         XCTAssertEqual(FlowNetAccountMode.local.title, "Local Account")
     }
 
+    /// Change Account away from Nuvio puts the session away rather than signing out: the sign-out
+    /// observer recognises it once (and so leaves the account being switched to alone), and with no
+    /// session to bring back, Nuvio Account asks for a sign-in. A real retained session coming back
+    /// needs the Keychain, so a device.
+    @MainActor
+    func testChangeAccountPutsTheSessionAwayWithoutSigningOut() {
+        UserDefaults.standard.set(false, forKey: Self.skippedLoginKey)
+        let auth = AuthManager()
+        FlowNetAccountMode.current = .nuvio
+        auth.deactivateSessionForAccountSwitch()
+        XCTAssertFalse(auth.isAuthenticated)
+        XCTAssertNil(FlowNetAccountMode.current, "no account is active until one is chosen")
+        XCTAssertTrue(auth.consumeAccountSwitchDeactivation())
+        XCTAssertFalse(auth.consumeAccountSwitchDeactivation(), "answers once")
+        XCTAssertFalse(auth.reactivateRetainedSession(), "without a retained session, sign in")
+        XCTAssertTrue(auth.shouldShowLoginGate)
+    }
+
     @MainActor
     func testLocalAccountNeedsNoSignInAndChangeAccountReturnsToTheWelcomeScreen() {
         // The test host has no stored Nuvio session.

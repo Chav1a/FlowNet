@@ -54,6 +54,16 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
   compiles unchanged; the removed paths can't run. Stored Debrid and AIOStreams values are kept
   and passed through the Nuvio account sync unchanged. External add-ons, including hosted
   AIOStreams, still work.
+- **Account ownership (1.0.1):** only one account's data is ever live. Change Account works both
+  ways: the Local Account and the Nuvio Account (session included, never revoked) each have an
+  archive slot (`LocalAccountArchive.shared`, `.nuvio`); Sign Out still deletes the session and the
+  account's live data. On the first launch after a reinstall, Keychain items a previous install left
+  (which outlive the app, and which a new profile reusing an id such as Main would otherwise read)
+  are quarantined under `flownet.orphaned|`, kept but read by nothing. iCloud Settings Sync runs
+  only in a Nuvio Account; built-in Usenet's Newznab configuration, API keys included, syncs
+  through it as one iCloud Keychain item per Nuvio account (hashed) and profile number
+  (`NewznabCloudSync`), never in the iCloud settings payload. The Newznab phone page serves only
+  the home network and stops when the app leaves the foreground or the profile or account changes.
 - **Built-in Usenet readiness:** Settings and stream discovery share one answer
   (`BuiltInUsenetReadiness`): the Built-in Usenet switch, an enabled server and an enabled indexer.
   Built-in Usenet never needs a stream add-on; when it is set up but can't search, the stream list

@@ -42,7 +42,7 @@ final class AuthManager: ObservableObject {
     /// rather than one that needs signing in again.
     @Published private(set) var sessionNeedsReauthentication = false {
         willSet {
-            if newValue && !sessionNeedsReauthentication { contextWillChange.send(()) }
+            if newValue && !sessionNeedsReauthentication { contextWillChange.send(()); FlowNetAccountContext.advance() }
         }
     }
 
@@ -293,7 +293,7 @@ final class AuthManager: ObservableObject {
 
     private func apply(session: AuthSession) {
         guard isSession(session, for: currentAuthOperation()) else { return }
-        if currentSession?.userId != session.userId { contextWillChange.send(()) }
+        if currentSession?.userId != session.userId { contextWillChange.send(()); FlowNetAccountContext.advance() }
         currentSession = session
         // A working session, however it was obtained, retires the warning.
         sessionNeedsReauthentication = false
@@ -325,8 +325,44 @@ final class AuthManager: ObservableObject {
         }
     }
 
+    // MARK: - Fork (FlowNet): Change Account
+
+    /// Set when the session was put away for Change Account rather than signed out, until the
+    /// sign-out observer has seen it: that observer must not wipe the account being switched to.
+    private var deactivatedForAccountSwitch = false
+
+    /// Change Account away from Nuvio Account: forgets the session in memory and stops every auth
+    /// operation, without revoking the session. Its Keychain item has been set aside with the Nuvio
+    /// Account (`LocalAccountArchive.nuvio`), so nothing of it is live while another account is.
+    func deactivateSessionForAccountSwitch() {
+        contextWillChange.send(()); FlowNetAccountContext.advance()
+        invalidateAuthOperations()
+        currentSession = nil
+        clearQrState()
+        sessionNeedsReauthentication = false
+        deactivatedForAccountSwitch = true
+        authState = .signedOut
+        FlowNetAccountMode.current = nil
+    }
+
+    /// Whether the last `.signedOut` came from `deactivateSessionForAccountSwitch`; answers once.
+    func consumeAccountSwitchDeactivation() -> Bool {
+        defer { deactivatedForAccountSwitch = false }
+        return deactivatedForAccountSwitch
+    }
+
+    /// Change Account back to Nuvio Account: the set-aside session is in the Keychain again. It is
+    /// restored as at launch: refreshed when expired, and when the server refuses it, the existing
+    /// reconnect flow asks for a new sign-in. False when there is no usable session: sign in.
+    @discardableResult
+    func reactivateRetainedSession() -> Bool {
+        restoreSession()
+        reconcileAccountMode()
+        return isAuthenticated
+    }
+
     func signOut() {
-        contextWillChange.send(())
+        contextWillChange.send(()); FlowNetAccountContext.advance()
         let operation = beginAuthOperation()
         let service = makeService()
         pollTask?.cancel()
@@ -383,7 +419,7 @@ final class AuthManager: ObservableObject {
 
     @discardableResult
     func activateCustomConfiguration(_ configuration: ServerConfiguration) -> Bool {
-        contextWillChange.send(())
+        contextWillChange.send(()); FlowNetAccountContext.advance()
         invalidateAuthOperations()
         clearQrState()
         discoveredServer = nil
@@ -401,7 +437,7 @@ final class AuthManager: ObservableObject {
     }
 
     func useOfficialServer() {
-        contextWillChange.send(())
+        contextWillChange.send(()); FlowNetAccountContext.advance()
         invalidateAuthOperations()
         clearQrState()
         currentSession = nil

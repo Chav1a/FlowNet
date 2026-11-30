@@ -260,6 +260,10 @@ final class NuvioSyncManager: ObservableObject {
             }
             return try await self.verifyRemoteProfilePin(profileId: profileId, pin: pin)
         }
+        // Fork (FlowNet): built-in Usenet's Newznab sync asks who is active: a signed-in Nuvio
+        // Account's profile, by its number in the account.
+        NewznabCloudSync.identityProvider = { [weak self] in self?.newznabSyncIdentity() }
+        NewznabCloudSync.startObserving()
         guard !didAttach else { return }
         didAttach = true
 
@@ -602,12 +606,25 @@ final class NuvioSyncManager: ObservableObject {
         schedulePull(force: true)
     }
 
+    /// Fork (FlowNet): the signed-in Nuvio Account and its active profile's number (1–6), for
+    /// `NewznabCloudSync`. Nil in a Local Account, without a session, or mid profile switch.
+    func newznabSyncIdentity() -> NewznabCloudSync.Identity? {
+        guard FlowNetAccountMode.current == .nuvio,
+              let authManager, case let .fullAccount(userId, _) = authManager.authState, !userId.isEmpty,
+              let profileViewModel, let profile = profileViewModel.activeProfile,
+              ProfileSettings.activeProfileID == profile.id else { return nil }
+        let index = ProfileSyncIndexStore.remoteId(for: profile, in: profileViewModel.profiles)
+        return NewznabCloudSync.Identity(accountID: userId, profileIndex: index, profileScope: profile.id)
+    }
+
     func activeProfileChanged(_ profile: Profile?) {
         let profileId = profile?.id
         guard profileId != observedActiveProfileId else { return }
         observedActiveProfileId = profileId
         lastKnownSettingsSnapshot = snapshotSettingsKeys(for: profileId)
         guard profile != nil, !isApplyingRemoteProfiles else { return }
+        // Fork (FlowNet): this profile's Newznab configuration from iCloud, when allowed.
+        NewznabCloudSync.syncActiveProfile()
         ContinueWatchingBuilder.cancelScheduledRebuild()
         // A delayed snapshot captured the previous profile and must not resume
         // by reading the newly-active profile's global stores.

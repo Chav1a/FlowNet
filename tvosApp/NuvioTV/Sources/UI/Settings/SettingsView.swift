@@ -1796,6 +1796,8 @@ struct SettingsView: View {
     let onSwitchProfile: (() -> Void)?
     /// Fork (FlowNet): deletes a Local Account profile.
     var onDeleteProfile: ((String) -> Void)? = nil
+    /// Fork (FlowNet): Change Account in a Nuvio Account.
+    var onChangeAccount: (() -> Void)? = nil
 
     init(
         selectedCategory: Binding<SettingsCategory>,
@@ -1811,9 +1813,11 @@ struct SettingsView: View {
         onSignIn: (() -> Void)? = nil,
         onSignOut: (() -> Void)? = nil,
         onSwitchProfile: (() -> Void)? = nil,
-        onDeleteProfile: ((String) -> Void)? = nil
+        onDeleteProfile: ((String) -> Void)? = nil,
+        onChangeAccount: (() -> Void)? = nil
     ) {
         self.onDeleteProfile = onDeleteProfile
+        self.onChangeAccount = onChangeAccount
         self._selectedCategory = selectedCategory
         self.activeProfile = activeProfile
         self.accountEmail = accountEmail
@@ -2172,7 +2176,8 @@ struct SettingsView: View {
                 onPresentPin: { mode in
                     presentedProfilePinMode = mode
                 },
-                onDeleteProfile: onDeleteProfile
+                onDeleteProfile: onDeleteProfile,
+                onChangeAccount: onChangeAccount
             )
         case .appearance:
             AppearanceSettingsView(
@@ -2305,6 +2310,8 @@ private struct AccountSettingsView: View {
     /// Fork (FlowNet): deletes the active profile of a Local Account (a Nuvio Account manages its
     /// profiles on the account).
     var onDeleteProfile: ((String) -> Void)? = nil
+    /// Fork (FlowNet): Change Account in a Nuvio Account, without signing out.
+    var onChangeAccount: (() -> Void)? = nil
 
     @AppStorage(SettingsKey.profileName) private var profileName = "Nuvio User"
     @AppStorage(SettingsKey.profileAutoSelectLast, store: .standard) private var autoSelectLastProfile = true
@@ -2592,6 +2599,22 @@ private struct AccountSettingsView: View {
                         }
                         .opacity(onSignIn != nil ? 1 : 0.46)
                         .disabled(onSignIn == nil)
+                    }
+
+                    // Fork (FlowNet): switch to Local Account and back without signing out; the Nuvio
+                    // Account, session included, is kept on this Apple TV meanwhile.
+                    if let onChangeAccount {
+                        SettingsActionRow(
+                            title: L10n.string("flownet_account_change", fallback: "Change Account"),
+                            subtitle: L10n.string(
+                                "flownet_account_change_nuvio_subtitle",
+                                fallback: "Switch to Local Account and back without signing out of this Nuvio Account"
+                            ),
+                            value: L10n.string("flownet_account_change_action", fallback: "Change"),
+                            accentColor: accentColor
+                        ) {
+                            onChangeAccount()
+                        }
                     }
 
                     SettingsActionRow(

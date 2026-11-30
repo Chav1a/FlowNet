@@ -45,7 +45,8 @@ final class FlowNetLocalAccountArchiveTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
-        for domain in ["standard", "profile.1", "profile.2", "archive.standard", "archive.suite.1", "archive.suite.2"] {
+        for domain in ["standard", "profile.1", "profile.2", "archive.standard", "archive.suite.1", "archive.suite.2",
+                       "nuvioArchive.standard", "nuvioArchive.suite.1", "nuvioArchive.suite.2"] {
             UserDefaults.standard.removePersistentDomain(forName: "\(scratchName).\(domain)")
         }
         try? FileManager.default.removeItem(at: folder)
@@ -127,7 +128,7 @@ final class FlowNetLocalAccountArchiveTests: XCTestCase {
 
     func testASwitchInterruptedWhileArchivingIsUndoneAtLaunch() throws {
         try archive.archive(profileIDs: ["1", "2"])
-        defaults.set(LocalAccountArchive.State.archiving.rawValue, forKey: LocalAccountArchive.stateKey)
+        defaults.set(LocalAccountArchive.State.archiving.rawValue, forKey: archive.stateKey)
         archive.recoverIfNeeded()
         XCTAssertNil(archive.state)
         assertLocalAccountIsLive()
@@ -155,7 +156,7 @@ final class FlowNetLocalAccountArchiveTests: XCTestCase {
         try archive.archive(profileIDs: ["1", "2"])
         defaults.set(false, forKey: "nuvio.auth.skippedLogin")
         signOutReset()
-        defaults.set(LocalAccountArchive.State.restoring.rawValue, forKey: LocalAccountArchive.stateKey)
+        defaults.set(LocalAccountArchive.State.restoring.rawValue, forKey: archive.stateKey)
         archive.recoverIfNeeded()
         XCTAssertNil(archive.state)
         XCTAssertTrue(defaults.bool(forKey: "nuvio.auth.skippedLogin"))
@@ -164,16 +165,107 @@ final class FlowNetLocalAccountArchiveTests: XCTestCase {
         XCTAssertEqual(keychain.live["trakt|1"], "local-trakt")
     }
 
-    func testAReinstallDropsLocalAccountItemsNoOneOwns() {
-        keychain.archived = ["trakt|1": "orphan"]
-        archive.recoverIfNeeded()           // no install marker: a fresh install
+    /// The fresh Local Main that showed NZBGeek: a reinstall keeps Keychain items, and Main reuses
+    /// profile id 1, so it read the Nuvio profile's leftover built-in Usenet item. Leftovers are now
+    /// quarantined on the first launch: kept, never deleted, and read by no account.
+    func testAReinstallQuarantinesWhatAPreviousInstallLeft() {
+        let newznab = "com.nuvio.tv.fork.builtinUsenet|configuration.1"
+        keychain.live[newznab] = "NZBGeek with its API key"
+        keychain.archived = ["plex|9": "a set-aside account of the deleted install"]
+
+        LocalAccountArchive.quarantineLeftoversAfterReinstall(defaults: defaults, keychain: keychain)
+
+        XCTAssertNil(keychain.live[newznab], "a new profile 1 must not read it")
+        XCTAssertEqual(keychain.live, ["session|session": "device"], "the session is left to AuthManager")
         XCTAssertTrue(keychain.archived.isEmpty)
+        XCTAssertEqual(keychain.quarantined[newznab], "NZBGeek with its API key", "nothing is deleted")
+        XCTAssertEqual(keychain.quarantined["flownet.localAccount.archive|plex|9"], "a set-aside account of the deleted install")
+
+        // After the first launch nothing is quarantined: the items are this install's own.
         defaults.set(true, forKey: "nuvio.auth.installMarker")
-        keychain.archived = ["trakt|1": "kept"]
-        archive.recoverIfNeeded()
-        XCTAssertEqual(keychain.archived["trakt|1"], "kept")
+        keychain.live["trakt|1"] = "this install's"
+        LocalAccountArchive.quarantineLeftoversAfterReinstall(defaults: defaults, keychain: keychain)
+        XCTAssertEqual(keychain.live["trakt|1"], "this install's")
     }
 
+    // MARK: - Change Account both ways
+
+    /// Local → Nuvio → Local → Nuvio: each account comes back as it was, the Nuvio session included,
+    /// and neither sees the other's data, though both use profile id 1.
+    func testChangingAccountsBothWaysKeepsEachAccountAndTheNuvioSession() throws {
+        keychain.live["session|session"] = nil          // a Local Account has no session
+        let nuvioKeychain = FakeLocalAccountKeychain(store: keychain.store, prefix: "flownet.nuvioAccount.archive|", kept: [])
+        let nuvio = LocalAccountArchive(configuration: .init(
+            slot: .nuvio,
+            keyPrefix: "flownet.nuvioAccount",
+            defaults: defaults,
+            defaultsDomain: "\(scratchName).standard",
+            profileSuitePrefix: "\(scratchName).profile",
+            archiveDomainPrefix: "\(scratchName).nuvioArchive",
+            keptKeyPrefixes: ["flownet.", "nuvio.auth."],
+            fileRoots: ["data": dataRoot, "cache": cacheRoot],
+            archiveDirectoryCandidates: [folder.appendingPathComponent("nuvioArchive", isDirectory: true)],
+            keychain: nuvioKeychain
+        ))
+
+        // Local → Nuvio: Local set aside; the Nuvio Account signs in on the clean slate.
+        try archive.archive(profileIDs: ["1", "2"])
+        signOutReset()
+        defaults.set("nuvio", forKey: "theme")
+        defaults.setPersistentDomain(["name": "Nuvio profile 1"], forName: suite("1"))
+        try write("nuvio profiles", to: dataRoot.appendingPathComponent("profiles.json"))
+        keychain.live = ["session|session": "nuvio-session", "trakt|1": "nuvio-trakt",
+                         "com.nuvio.tv.fork.builtinUsenet|configuration.1": "nuvio-newznab"]
+
+        // Nuvio → Local with Change Account: the Nuvio Account, session included, set aside.
+        try nuvio.archive(profileIDs: ["1"])
+        XCTAssertNil(keychain.live["session|session"], "no Nuvio session is live in Local Account")
+        signOutReset()
+        try archive.restore()
+        XCTAssertEqual(defaults.string(forKey: "theme"), "local")
+        XCTAssertEqual(defaults.persistentDomain(forName: suite("1"))?["name"] as? String, "Main")
+        XCTAssertEqual(keychain.live, ["trakt|1": "local-trakt", "plex|2": "local-plex"])
+        XCTAssertNil(keychain.live["com.nuvio.tv.fork.builtinUsenet|configuration.1"], "Local Main never reads Nuvio's indexers")
+
+        // Local → Nuvio again: the Nuvio Account comes back with its session, without signing in.
+        try archive.archive(profileIDs: ["1", "2"])
+        signOutReset()
+        try nuvio.restore()
+        XCTAssertEqual(defaults.string(forKey: "theme"), "nuvio")
+        XCTAssertEqual(defaults.persistentDomain(forName: suite("1"))?["name"] as? String, "Nuvio profile 1")
+        XCTAssertEqual(try read(dataRoot.appendingPathComponent("profiles.json")), "nuvio profiles")
+        XCTAssertEqual(keychain.live["session|session"], "nuvio-session")
+        XCTAssertEqual(keychain.live["com.nuvio.tv.fork.builtinUsenet|configuration.1"], "nuvio-newznab")
+        XCTAssertNil(keychain.live["plex|2"], "nothing of the Local Account is live")
+        XCTAssertEqual(keychain.archived["plex|2"], "local-plex", "the Local Account stays set aside")
+        XCTAssertNil(nuvio.state)
+        XCTAssertEqual(archive.state, .archived)
+    }
+
+    /// An interrupted Change Account to Local Account leaves the Nuvio Account recoverable: its
+    /// partial set-aside is undone at launch, session included.
+    func testAnInterruptedChangeAwayFromNuvioIsUndoneAtLaunch() throws {
+        let nuvioKeychain = FakeLocalAccountKeychain(store: keychain.store, prefix: "flownet.nuvioAccount.archive|", kept: [])
+        let nuvio = LocalAccountArchive(configuration: .init(
+            slot: .nuvio,
+            keyPrefix: "flownet.nuvioAccount",
+            defaults: defaults,
+            defaultsDomain: "\(scratchName).standard",
+            profileSuitePrefix: "\(scratchName).profile",
+            archiveDomainPrefix: "\(scratchName).nuvioArchive",
+            keptKeyPrefixes: ["flownet.", "nuvio.auth."],
+            fileRoots: ["data": dataRoot, "cache": cacheRoot],
+            archiveDirectoryCandidates: [folder.appendingPathComponent("nuvioArchive", isDirectory: true)],
+            keychain: nuvioKeychain
+        ))
+        keychain.live["session|session"] = "nuvio-session"
+        try nuvio.archive(profileIDs: ["1", "2"])
+        defaults.set(LocalAccountArchive.State.archiving.rawValue, forKey: nuvio.stateKey)
+        nuvio.recoverIfNeeded()
+        XCTAssertNil(nuvio.state)
+        XCTAssertEqual(keychain.live["session|session"], "nuvio-session")
+        XCTAssertEqual(try read(dataRoot.appendingPathComponent("profiles.json")), "local profiles")
+    }
     // MARK: - What a physical Apple TV does differently
 
     /// The failure seen on device: physical Apple TVs refuse writes to Application Support (and
@@ -279,24 +371,61 @@ final class FlowNetLocalAccountArchiveTests: XCTestCase {
     }
 }
 
-/// The Keychain as `service|account` → secret, with the system implementation's rules: kept
-/// services never move, and a moved item replaces a leftover with the same name.
+/// The Keychain as `service|account` → secret, with the system implementation's rules: one
+/// Keychain for every slot; a slot's items move under its prefix and back; kept services and
+/// FlowNet's own records (`flownet.`) never move; a moved item replaces a leftover of the same name.
+private final class FakeKeychainStore {
+    var items: [String: String] = [:]
+}
+
 private final class FakeLocalAccountKeychain: LocalAccountKeychain {
-    var live: [String: String] = [:]
-    var archived: [String: String] = [:]
+    let store: FakeKeychainStore
+    let prefix: String
     var failAfterMoving: Int?
     var failNextRestore = false
     private let kept: Set<String>
 
-    init(kept: Set<String>) { self.kept = kept }
+    init(store: FakeKeychainStore = FakeKeychainStore(), prefix: String = "flownet.localAccount.archive|",
+         kept: Set<String>) {
+        self.store = store
+        self.prefix = prefix
+        self.kept = kept
+    }
+
+    /// The live account's items.
+    var live: [String: String] {
+        get { store.items.filter { !$0.key.hasPrefix("flownet.") } }
+        set {
+            store.items = store.items.filter { $0.key.hasPrefix("flownet.") }
+            newValue.forEach { store.items[$0.key] = $0.value }
+        }
+    }
+
+    /// This slot's set-aside items, without the prefix.
+    var archived: [String: String] {
+        get {
+            Dictionary(uniqueKeysWithValues: store.items.filter { $0.key.hasPrefix(prefix) }
+                .map { (String($0.key.dropFirst(prefix.count)), $0.value) })
+        }
+        set {
+            store.items = store.items.filter { !$0.key.hasPrefix(prefix) }
+            newValue.forEach { store.items[prefix + $0.key] = $0.value }
+        }
+    }
+
+    var quarantined: [String: String] {
+        Dictionary(uniqueKeysWithValues: store.items.filter { $0.key.hasPrefix("flownet.orphaned|") }
+            .map { (String($0.key.dropFirst("flownet.orphaned|".count)), $0.value) })
+    }
+
+    private func service(_ key: String) -> String { String(key.split(separator: "|").first ?? "") }
 
     func archiveItems() throws {
         var moved = 0
-        for (key, secret) in live.sorted(by: { $0.key < $1.key }) {
-            guard let service = key.split(separator: "|").first, !kept.contains(String(service)) else { continue }
+        for (key, secret) in live.sorted(by: { $0.key < $1.key }) where !kept.contains(service(key)) {
             if let limit = failAfterMoving, moved == limit { throw LocalAccountKeychainError(status: -25300) }
-            archived[key] = secret
-            live[key] = nil
+            store.items[prefix + key] = secret
+            store.items[key] = nil
             moved += 1
         }
     }
@@ -306,9 +435,16 @@ private final class FakeLocalAccountKeychain: LocalAccountKeychain {
             failNextRestore = false
             throw LocalAccountKeychainError(operation: "move", status: -25299)
         }
-        for (key, secret) in archived { live[key] = secret }
-        archived.removeAll()
+        for (key, secret) in archived {
+            store.items[key] = secret
+            store.items[prefix + key] = nil
+        }
     }
 
-    func discardArchivedItems() { archived.removeAll() }
+    func quarantineLeftovers() throws {
+        for (key, secret) in store.items where !key.hasPrefix("flownet.orphaned|") && service(key) != "session" {
+            store.items["flownet.orphaned|" + key] = secret
+            store.items[key] = nil
+        }
+    }
 }

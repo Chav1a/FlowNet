@@ -22,6 +22,10 @@ enum BuiltInUsenetStore {
                                       delete: { SecItemDelete(BuiltInUsenetStore.query($0) as CFDictionary) })
     }
 
+    /// Fork (FlowNet): `builtInUsenetChanged` says which profile changed, and whether iCloud did it.
+    static let changedProfileScopeKey = "profileScope"
+    static let changedFromCloudKey = "fromCloud"
+
     private static let service = "com.nuvio.tv.fork.builtinUsenet"
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [String: BuiltInUsenetConfiguration] = [:]
@@ -44,7 +48,9 @@ enum BuiltInUsenetStore {
     }
 
     /// Validates, normalizes (priority order) and saves; throws the first validation message.
-    static func save(_ value: BuiltInUsenetConfiguration, profileScope: String = ProfileSettings.activeProfileScope) throws {
+    /// [fromCloud]: restored by `NewznabCloudSync`, so not a local change to send back.
+    static func save(_ value: BuiltInUsenetConfiguration, profileScope: String = ProfileSettings.activeProfileScope,
+                     fromCloud: Bool = false) throws {
         try value.validate()
         let normalized = value.normalized()
         let data = try JSONEncoder().encode(normalized)
@@ -53,7 +59,9 @@ enum BuiltInUsenetStore {
         if saved { cache[profileScope] = normalized }
         lock.unlock()
         guard saved else { throw BuiltInUsenetError.invalid("Could not save the Usenet sources") }
-        NotificationCenter.default.post(name: .builtInUsenetChanged, object: nil)
+        NotificationCenter.default.post(name: .builtInUsenetChanged, object: nil, userInfo: [
+            changedProfileScopeKey: profileScope, changedFromCloudKey: fromCloud
+        ])
     }
 
     static func removeProfile(_ profileScope: String) {

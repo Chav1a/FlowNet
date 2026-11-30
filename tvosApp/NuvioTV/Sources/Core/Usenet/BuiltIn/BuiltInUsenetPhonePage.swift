@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import Network
 import Security
+import UIKit
 
 // Fork addition (Chav1a/NuvioTVOS): serves official NuvioTV's phone page for indexers and sorting
 // (BuiltInUsenetPhonePageHTML) and its API (BuiltInUsenetPhoneAPI) on the home network while the
@@ -25,6 +26,25 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
     /// Requests with a wrong key; past [maxBadRequests] the page stops (no guessing the key).
     private var badRequests = 0
     private static let maxBadRequests = 20
+    /// Fork (FlowNet): the account context the page was started in (`FlowNetAccountContext`). Once
+    /// the profile or the account changes, the page stops: the same profile id may now belong to
+    /// another profile or account.
+    private var contextGeneration: UInt64 = 0
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        let center = NotificationCenter.default
+        // Leaving the app, or another account or profile, ends the session at once.
+        for name in [UIApplication.didEnterBackgroundNotification, FlowNetAccountContext.changedNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                self?.stop()
+            })
+        }
+    }
+
+    deinit {
+        observers.forEach(NotificationCenter.default.removeObserver)
+    }
 
     /// A new key each start: 16 characters from the system's secure generator (about 79 bits),
     /// from an alphabet that can't be mistaken when typed. Never stored.
@@ -55,6 +75,7 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
             guard let key = Self.makeKey() else { return changed(.failed) }
             self.key = key
             self.backend = .live(profileScope: profileScope)
+            self.contextGeneration = FlowNetAccountContext.generation
             changed(.starting)
             guard let host = Self.localIPv4Address() else { return changed(.failed) }
             let parameters = NWParameters.tcp
@@ -105,6 +126,10 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
     // MARK: HTTP
 
     private func accept(_ connection: NWConnection) {
+        // Fork (FlowNet): only the home network. Another address never gets a reply.
+        guard case let .hostPort(host, _) = connection.endpoint, Self.isLocalNetworkPeer(host) else {
+            return connection.cancel()
+        }
         connection.start(queue: queue)
         receive(connection, buffer: Data())
         queue.asyncAfter(deadline: .now() + 20) { connection.cancel() }
@@ -172,6 +197,12 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
     private func authorized(_ given: String?) -> BuiltInUsenetPhoneBackend? {
         queue.sync {
             guard !key.isEmpty, let backend else { return nil }
+            guard contextGeneration == FlowNetAccountContext.generation else {
+                let changed = self.changed
+                stopOnQueue()
+                changed?(.stopped)
+                return nil
+            }
             if let given, Self.constantTimeEqual(given, key) { return backend }
             badRequests += 1
             if badRequests > Self.maxBadRequests {
@@ -180,6 +211,35 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
                 changed?(.stopped)
             }
             return nil
+        }
+    }
+
+    /// Fork (FlowNet): whether a peer is on the home network: a private IPv4 address (10/8,
+    /// 172.16/12, 192.168/16), link-local (169.254/16, fe80::/10), shared address space (100.64/10),
+    /// an IPv6 unique local address (fc00::/7), or loopback. Anything else is refused.
+    static func isLocalNetworkPeer(_ host: NWEndpoint.Host) -> Bool {
+        switch host {
+        case .ipv4(let address):
+            return isLocalIPv4(Array(address.rawValue))
+        case .ipv6(let address):
+            if let mapped = address.asIPv4 { return isLocalIPv4(Array(mapped.rawValue)) }
+            let bytes = Array(address.rawValue)
+            guard bytes.count == 16 else { return false }
+            if address.isLoopback { return true }
+            if bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80 { return true }  // fe80::/10
+            return (bytes[0] & 0xFE) == 0xFC                                   // fc00::/7
+        default:
+            return false
+        }
+    }
+
+    private static func isLocalIPv4(_ bytes: [UInt8]) -> Bool {
+        guard bytes.count == 4 else { return false }
+        switch (bytes[0], bytes[1]) {
+        case (10, _), (127, _), (192, 168), (169, 254): return true
+        case (172, 16...31): return true
+        case (100, 64...127): return true
+        default: return false
         }
     }
 
