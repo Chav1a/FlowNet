@@ -50,10 +50,28 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
 - **About:** without the "Engine Core: Pure Swift" row.
 - **Announcements:** read from this repository's `announcements.json` (ANNOUNCEMENTS.md).
 - **Removed integrations:** native torrent playback (LibTorrentEngine), Real-Debrid, TorBox,
-  Premiumize and the built-in AIOStreams (Node.js). Shared interfaces stay so upstream code
-  compiles unchanged; the removed paths can't run. Stored Debrid and AIOStreams values are kept
-  and passed through the Nuvio account sync unchanged. External add-ons, including hosted
-  AIOStreams, still work.
+  Premiumize and the built-in AIOStreams (Node.js).
+  - **Since 2026-11-30, the code is gone too,** not only switched off: the torrent engine and
+    settings, debrid resolving, cache checks and presentation, the built-in AIOStreams host and
+    settings sync, and the plugins' bridge to it.
+  - **What stays is needed for compatibility:**
+    - add-on torrent and debrid streams are still recognised, shown as unplayable and skipped,
+      through `TorrentSourceParser`, `NuvioStream.isDebridResolvable` and `isTorrentStream`;
+    - `DebridProviderKind` and `DebridCredentials` read stored debrid values so the Nuvio account
+      sync carries them through unchanged;
+    - the account's `tvos_aio_settings` feature is pulled and pushed back as it was;
+    - `AIOStreamsHost.isAIOAddon` makes the stream list skip a leftover local AIOStreams address;
+    - `PluginScraperRecord.throughAIO` keeps stored plugin records intact;
+    - saved P2P settings are left untouched.
+  - **The debrid Cloud Library is removed** too (2026-11-30): its screen, the Library tab, its
+    playback origin, service, models and tests. The account's `cloud_library_enabled` debrid value
+    still round-trips through the Nuvio sync (`SettingsKey.cloudLibraryEnabled`).
+  - **Shared helpers kept:** the torrent folder still holds what Usenet streaming and the playback
+    cache server use (`NetworkIO`, `OnceGate`, `TorrentStreamServer.mimeType`,
+    `TorrentEngineError`). Usenet releases use `DebridVideo`.
+  - **Still working:** external add-ons, including hosted AIOStreams.
+  - **Home still reloads plugin catalogs** when the plugins are turned on or off
+    (`PluginStore.catalogsChangedNotification`).
 - **Account ownership (1.0.1):** only one account's data is ever live. Change Account works both
   ways: the Local Account and the Nuvio Account (session included, never revoked) each have an
   archive slot (`LocalAccountArchive.shared`, `.nuvio`); Sign Out still deletes the session and the
@@ -81,14 +99,21 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
   - the inactive Supabase Trakt function and its deploy script;
   - NuvioTVOS's release notes (`release/tvos-beta-*.md`) and bug reports;
   - scripts for the Android project and for removed components;
-  - three unreferenced Swift files.
+  - unreferenced Swift files: `IPTVGoogleDriveService`, `ContinueWatchingTestData`,
+    `PlaybackEngineState` and `WatchPartySourceMatcher`;
+  - the unwired Reshaped IPTV sync (`IPTVReshapedSourceMapping`, `ReshapedSyncDoc`) and its tests;
+  - `NuvioTV/AppDelegate.swift`, which was never compiled because `@main` is in `NuvioTVApp.swift`.
+    `Project.swift` only had a comment about it. Its two startup calls never ran.
+  - 1,223 localization keys that nothing looks up, removed from all 38 languages. Keys are
+    looked up by exact name, and every key built at runtime was traced and kept.
 
-  All of it stays in Git history, for example at `v1.0.1`.
+  All of it stays in Git history, for example at `v1.0.1`. Watch Party itself is a working
+  feature and stays.
 
 Changed upstream files are marked `Fork (FlowNet TV)` or `Fork (Chav1a/NuvioTVOS)`. The main ones
 are `SettingsView.swift`, `DetailsScreen.swift`, `StreamsRepository.swift`, `UsenetSettings.swift`,
 `DomainModels.swift` (a deleted profile's Newznab settings go with it), `ReleaseUpdateService.swift`,
-`Core/Torrent/`, `Core/Debrid/`, `Core/Cloud/CloudLibraryService.swift`, `Core/AIO/`, `Project.swift`
+`Core/Torrent/`, `Core/Debrid/`, `Core/AIO/`, `Project.swift`
 and the bridging header. [NOTICE.md](NOTICE.md) lists dated changes.
 
 ## CI
@@ -111,6 +136,8 @@ changes), on manual dispatch, and from the release workflow:
 4. The tvOS unit tests with `.github/fork/test_gate.py`. Only the tests in
    `known-upstream-test-failures.txt` may fail; those in `retryable-upstream-tests.txt` get one
    retry. Change either list only with evidence. The Usenet and FlowNet suites must pass.
+   `DebridStreamPresentationTests` left the required list on 2026-11-30 with the code it tested;
+   `DebridVideoTests` (shared video-file and sample checks) replaced it.
 
 CI builds only from this repository and its declared Swift packages; it fetches nothing from
 NuvioTVOS. The workflows use Node.js 24 action versions:
