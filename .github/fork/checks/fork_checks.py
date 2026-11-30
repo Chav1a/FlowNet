@@ -478,7 +478,7 @@ class AccountAndAppStyle(unittest.TestCase):
             body = body[:body.index("\n    }\n")]
             self.assertIn("FlowNetAccountMode.isLocal", body, function)
         icloud = read("tvosApp/NuvioTV/Sources/Core/Sync/ICloudSettingsSyncManager.swift")
-        self.assertIn("isEnabled && !FlowNetAccountMode.isLocal", icloud)
+        self.assertIn("isEnabled && FlowNetAccountMode.current == .nuvio", icloud)
         self.assertEqual(icloud.count("guard isActive"), 3)
 
     def test_inherited_styling_features_are_gone(self):
