@@ -5,7 +5,7 @@ import XCTest
 /// (`LocalAccountArchive`). Everything here runs on scratch defaults domains, a temporary folder and
 /// an in-memory Keychain: no test touches the app's own settings, files or credentials.
 final class FlowNetLocalAccountArchiveTests: XCTestCase {
-    private var name = ""
+    private var scratchName = ""
     private var defaults: UserDefaults!
     private var folder: URL!
     private var keychain: FakeLocalAccountKeychain!
@@ -14,19 +14,19 @@ final class FlowNetLocalAccountArchiveTests: XCTestCase {
     private var dataRoot: URL { folder.appendingPathComponent("data", isDirectory: true) }
     private var cacheRoot: URL { folder.appendingPathComponent("cache", isDirectory: true) }
     private var archiveFolder: URL { folder.appendingPathComponent("archive", isDirectory: true) }
-    private func suite(_ id: String) -> String { "\(name).profile.\(id)" }
+    private func suite(_ id: String) -> String { "\(scratchName).profile.\(id)" }
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        name = "flownet.tests.localAccountArchive.\(UUID().uuidString)"
-        defaults = try XCTUnwrap(UserDefaults(suiteName: "\(name).standard"))
-        folder = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
+        scratchName = "flownet.tests.localAccountArchive.\(UUID().uuidString)"
+        defaults = try XCTUnwrap(UserDefaults(suiteName: "\(scratchName).standard"))
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(scratchName, isDirectory: true)
         keychain = FakeLocalAccountKeychain(kept: ["session"])
         archive = LocalAccountArchive(configuration: .init(
             defaults: defaults,
-            defaultsDomain: "\(name).standard",
-            profileSuitePrefix: "\(name).profile",
-            archiveDomainPrefix: "\(name).archive",
+            defaultsDomain: "\(scratchName).standard",
+            profileSuitePrefix: "\(scratchName).profile",
+            archiveDomainPrefix: "\(scratchName).archive",
             keptKeyPrefixes: ["flownet.", "nuvio.auth."],
             fileRoots: ["data": dataRoot, "cache": cacheRoot],
             archiveDirectoryCandidates: [archiveFolder],
@@ -46,7 +46,7 @@ final class FlowNetLocalAccountArchiveTests: XCTestCase {
 
     override func tearDownWithError() throws {
         for domain in ["standard", "profile.1", "profile.2", "archive.standard", "archive.suite.1", "archive.suite.2"] {
-            UserDefaults.standard.removePersistentDomain(forName: "\(name).\(domain)")
+            UserDefaults.standard.removePersistentDomain(forName: "\(scratchName).\(domain)")
         }
         try? FileManager.default.removeItem(at: folder)
         try super.tearDownWithError()
@@ -90,7 +90,7 @@ final class FlowNetLocalAccountArchiveTests: XCTestCase {
         XCTAssertEqual(keychain.live, ["trakt|1": "local-trakt", "plex|2": "local-plex", "session|session": "device"])
         XCTAssertTrue(keychain.archived.isEmpty)
         // The archive is gone once the Local Account is back.
-        XCTAssertTrue(defaults.persistentDomain(forName: "\(name).archive.standard")?.isEmpty ?? true)
+        XCTAssertTrue(defaults.persistentDomain(forName: "\(scratchName).archive.standard")?.isEmpty ?? true)
         XCTAssertFalse(FileManager.default.fileExists(atPath: archiveFolder.path))
         // Device keys are never archived or restored: the app sets Local Account itself.
         XCTAssertFalse(defaults.bool(forKey: "nuvio.auth.skippedLogin"))
@@ -196,7 +196,7 @@ final class FlowNetLocalAccountArchiveTests: XCTestCase {
         XCTAssertEqual(keychain.live, ["trakt|1": "local-trakt", "plex|2": "local-plex", "session|session": "device"],
                        file: file, line: line)
         XCTAssertTrue(keychain.archived.isEmpty, file: file, line: line)
-        XCTAssertTrue(defaults.persistentDomain(forName: "\(name).archive.standard")?.isEmpty ?? true,
+        XCTAssertTrue(defaults.persistentDomain(forName: "\(scratchName).archive.standard")?.isEmpty ?? true,
                       file: file, line: line)
         XCTAssertFalse(FileManager.default.fileExists(atPath: archiveFolder.path), file: file, line: line)
     }
