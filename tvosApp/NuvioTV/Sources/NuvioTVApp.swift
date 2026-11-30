@@ -19,6 +19,11 @@ import AetherEngine
 @main
 struct NuvioTVApp: App {
     init() {
+        // Fork (FlowNet): finish or undo an account switch a crash or forced quit interrupted, before
+        // anything reads a profile.
+        if NSClassFromString("XCTestCase") == nil {
+            LocalAccountArchive.shared.recoverIfNeeded()
+        }
         TVHomeDebugTrace.enabled = ProcessInfo.processInfo.arguments.contains("-TVHomeDebugTrace")
         let totalRam = ProcessInfo.processInfo.physicalMemory
         let isLegacyDevice = totalRam <= 2_500_000_000 // <= 2.5 GB (Apple TV HD)
@@ -652,8 +657,10 @@ struct ContentView: View {
     @State private var resolvedInitialScreen = false
     /// Fork (FlowNet): the Nuvio sign-in is showing in place of the welcome screen.
     @State private var showsNuvioSignIn = false
-    /// Fork (FlowNet): Nuvio Account was chosen while Local Account profiles are on this Apple TV.
+    /// Fork (FlowNet): Nuvio Account was chosen while a Local Account is on this Apple TV.
     @State private var confirmingLocalAccountReset = false
+    /// Fork (FlowNet): setting the Local Account aside, or bringing it back, failed; nothing changed.
+    @State private var accountSwitchFailed = false
     /// `nil` until tvOS has actually backgrounded the app, so the initial
     /// `.active` callback is never treated as a resume.
     @State private var backgroundedAt: Date?
@@ -1172,46 +1179,106 @@ struct ContentView: View {
             isPresented: $confirmingLocalAccountReset
         ) {
             Button(L10n.string("action_cancel", fallback: "Cancel"), role: .cancel) {}
-            Button(L10n.string("flownet_account_switch_confirm", fallback: "Remove and Continue"), role: .destructive) {
-                resetLocalAccountForNuvioSignIn()
+            Button(L10n.string("flownet_account_switch_continue", fallback: "Continue")) {
+                keepLocalAccountAndShowNuvioSignIn()
             }
         } message: {
             Text(L10n.string(
-                "flownet_account_switch_message",
-                fallback: "Your Local Account profiles and their library, history, settings and sign-ins are removed from this Apple TV first, so nothing is merged into or uploaded to the Nuvio Account. This can't be undone."
+                "flownet_account_switch_keep_message",
+                fallback: "Your Local Account stays on this Apple TV, separate from the Nuvio Account: nothing is merged or uploaded. Choose Local Account later to return to it."
             ))
         }
+        .background(
+            Color.clear.alert(
+                L10n.string("flownet_account_switch_failed_title", fallback: "Couldn't switch accounts"),
+                isPresented: $accountSwitchFailed
+            ) {
+                Button(L10n.string("action_ok", fallback: "OK"), role: .cancel) {}
+            } message: {
+                Text(L10n.string(
+                    "flownet_account_switch_failed_message",
+                    fallback: "Nothing was changed or lost. Try again."
+                ))
+            }
+        )
     }
 
-    /// Nuvio Account: the existing Nuvio sign-in. Local Account profiles on this Apple TV are never
-    /// merged into the account: they are removed first, after confirmation.
+    /// Nuvio Account: the existing Nuvio sign-in. A Local Account on this Apple TV is set aside first
+    /// (`LocalAccountArchive`), never merged into or uploaded to the account.
     private func chooseNuvioAccount() {
-        if !authManager.isAuthenticated, profileViewModel.hasLocalProfiles {
-            confirmingLocalAccountReset = true
-            return
+        let archive = LocalAccountArchive.shared
+        if !authManager.isAuthenticated {
+            if archive.state == .restoring {
+                // An interrupted return to Local Account comes first: its data is half back.
+                chooseLocalAccount()
+                return
+            }
+            if archive.state == nil, profileViewModel.hasLocalProfiles {
+                confirmingLocalAccountReset = true
+                return
+            }
+            if archive.hasArchive {
+                // The Local Account is already set aside: start from the sign-out clean slate.
+                resetLiveAccountData()
+            }
         }
         authManager.requireLogin()
         withAnimation(.easeInOut(duration: 0.28)) { showsNuvioSignIn = true }
     }
 
-    /// The same local reset a Nuvio sign-out performs. Nothing is sent anywhere: there is no
-    /// session, and Nuvio sync is off for Local Account.
-    private func resetLocalAccountForNuvioSignIn() {
+    /// Sets the Local Account aside, then clears the live storage with the sign-out reset, so the
+    /// Nuvio Account starts from a clean slate. On failure nothing changes.
+    private func keepLocalAccountAndShowNuvioSignIn() {
+        do {
+            try LocalAccountArchive.shared.archive(profileIDs: profileViewModel.profiles.map { $0.id })
+        } catch {
+            print("Local Account could not be set aside: " + String(describing: error))
+            accountSwitchFailed = true
+            return
+        }
+        // Before the reset: an interruption from here on leaves the welcome screen, not a
+        // half-cleared Local Account.
+        authManager.requireLogin()
+        resetLiveAccountData()
+        withAnimation(.easeInOut(duration: 0.28)) { showsNuvioSignIn = true }
+    }
+
+    /// The sign-out reset of the live storage, without signing out (there is no session here).
+    private func resetLiveAccountData() {
+        LocalAccountArchive.forgetCachedValues()
         profileViewModel.resetForSignedOut()
+        LocalAccountArchive.forgetCachedValues()
         homeStore.reset()
         libraryViewModel.loadLibrary()
         searchViewModel.clear()
         searchViewModel.clearRecent()
         netflixSearchViewModel.clear()
         netflixSearchViewModel.clearRecent()
-        authManager.requireLogin()
-        withAnimation(.easeInOut(duration: 0.28)) { showsNuvioSignIn = true }
+        TopShelfLibraryFeed.write()
     }
 
-    /// Local Account: no sign-in. Its profiles (Main on first use) go straight to who's watching.
+    /// Local Account: no sign-in. A Local Account set aside for a Nuvio Account comes back as it
+    /// was; otherwise its profiles (Main on first use) go straight to who's watching.
     private func chooseLocalAccount() {
+        let archive = LocalAccountArchive.shared
+        if !authManager.isAuthenticated, archive.hasArchive {
+            if archive.state == .archived { resetLiveAccountData() }
+            do {
+                try archive.restore()
+            } catch {
+                // The archive stays; the next try, or the next launch, finishes it.
+                print("Local Account could not be brought back: " + String(describing: error))
+                LocalAccountArchive.forgetCachedValues()
+                accountSwitchFailed = true
+                return
+            }
+            LocalAccountArchive.forgetCachedValues()
+            homeStore.reset()
+        }
         authManager.skipLogin()
         profileViewModel.setUpLocalAccount()
+        libraryViewModel.loadLibrary()
+        TopShelfLibraryFeed.write()
         withAnimation(.easeInOut(duration: 0.28)) {
             showsNuvioSignIn = false
             awaitingPostLoginSync = false

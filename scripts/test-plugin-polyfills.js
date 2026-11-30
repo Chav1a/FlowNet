@@ -150,7 +150,10 @@ async function test(name, fn) {
       ['https://h.com', undefined],
     ];
     for (const [input, b] of cases) {
-      const ours = JSON.parse(env.run(`(function(){ var u = new URL(${JSON.stringify(input)}${b ? ', ' + JSON.stringify(b) : ''});
+      // Passed in as values, not pasted into the code (CodeQL js/bad-code-sanitization).
+      env.ctx.__urlInput = input;
+      env.ctx.__urlBase = b;
+      const ours = JSON.parse(env.run(`(function(){ var u = __urlBase === undefined ? new URL(__urlInput) : new URL(__urlInput, __urlBase);
         return JSON.stringify({href:u.href, protocol:u.protocol, host:u.host, hostname:u.hostname, port:u.port, pathname:u.pathname, search:u.search, hash:u.hash, origin:u.origin, username:u.username}); })()`));
       const node = new URL(input, b);
       for (const key of Object.keys(ours)) assert.equal(ours[key], node[key], `${input} ${key}`);

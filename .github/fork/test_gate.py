@@ -42,6 +42,7 @@ REQUIRED_SUITES = [
     "FlowNetAccountModeTests",
     "FlowNetLocalProfileTests",
     "FlowNetBrandingTests",
+    "FlowNetLocalAccountArchiveTests",
     # FlowNet: the removed integrations stay removed (FORK.md, "Removed integrations").
     "FlowNetRemovedIntegrationsTests",
     "DebridStreamPresentationTests",

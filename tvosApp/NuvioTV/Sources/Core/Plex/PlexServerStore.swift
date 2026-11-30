@@ -172,6 +172,11 @@ enum PlexCredentialStore {
     private static var cachedValues: [String: String] = [:]
     private static var missingAccounts: Set<String> = []
 
+    /// Fork (FlowNet): forgets what was read from the Keychain, after Local Account items moved.
+    static func forgetCachedValues() {
+        lock.lock(); cachedValues.removeAll(); missingAccounts.removeAll(); lock.unlock()
+    }
+
     static func accountToken(profileScope: String = ProfileSettings.activeProfileScope) -> String {
         read(account: "\(accountKey).\(profileScope)") ?? ""
     }

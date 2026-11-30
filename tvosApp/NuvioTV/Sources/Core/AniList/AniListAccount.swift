@@ -756,6 +756,11 @@ final class AniListKeychainTokenStorage: AniListTokenStorage {
     private static var cache: [String: AniListAccount.Login] = [:]
     private static var missing: Set<String> = []
 
+    /// Fork (FlowNet): forgets what was read from the Keychain, after Local Account items moved.
+    static func forgetCachedValues() {
+        lock.lock(); cache.removeAll(); missing.removeAll(); lock.unlock()
+    }
+
     init(keychain: ProviderCredentialKeychain = SystemProviderCredentialKeychain.shared) {
         self.keychain = keychain
     }

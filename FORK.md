@@ -34,9 +34,13 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
   sessions stay Nuvio Accounts. With Local Account, Nuvio sync and iCloud settings sync don't run
   (guards in `NuvioSyncService` and `ICloudSettingsSyncManager`, not only in the interface),
   Continue Watching and Library sources read "Local", and Settings → Account can delete a
-  non-primary profile with its data. Choosing Nuvio Account while Local Account profiles exist
-  first runs, after confirmation, the same local reset as a Nuvio sign-out, so local data is never
-  merged into or uploaded to an account.
+  non-primary profile with its data. Choosing Nuvio Account sets the Local Account aside
+  (`Core/Accounts/LocalAccountArchive.swift`): its settings are copied to separate archive domains,
+  its data folders move to an archive folder and its Keychain items move under an archive service
+  name, then the sign-out reset clears the live storage. Only one account is ever live, so profile
+  ids can't collide, nothing is merged or uploaded, and sync, iCloud and the sign-out reset never
+  see the archive. Choosing Local Account again (after a sign-out, or Back on the sign-in) brings
+  it back as it was. Each step is recorded; an interrupted switch is finished or undone at launch.
 - **App Style:** Settings → Appearance → App Style holds only the App Icon picker: the FlowNet logo
   in six colourways (`make-icon-variants.ps1`). Upstream's Nuvio Android TV Styling (Nuvio Icon
   Sidebar, Continue Watching Perish Animation and Nuvio Branding, with its banner, sign-in and
@@ -82,6 +86,26 @@ changes), on manual dispatch, and from the release workflow:
 
 CI builds only from this repository and its declared Swift packages; it fetches nothing from
 NuvioTVOS.
+
+## Code scanning
+
+CodeQL scans the repository with GitHub's default setup. Findings reviewed for 1.0.1:
+
+- **`scripts/test-plugin-polyfills.js` (js/bad-code-sanitization, fixed):** the URL test pasted its
+  inputs into the JavaScript it runs. They are now passed into the sandbox as values, and Lightweight
+  checks run the test.
+- **`Vendor/AetherEngine/Scripts/hls-burst-origin.py` (py/path-injection, false positive):** a
+  developer tool of AetherEngine's CLI, never built into the app or run by CI. It listens on
+  127.0.0.1 only and serves `os.path.join(--dir, os.path.basename(path))` for `.ts` requests:
+  `basename` drops every directory, so a request can only name a `.ts` file inside the folder it
+  was started with.
+- **`Vendor/AetherEngine/Scripts/throttle-origin.py` (py/bind-socket-all-network-interfaces,
+  false positive):** another AetherEngine developer tool, never built into the app or run by CI. It
+  binds 127.0.0.1 unless started with `--lan`, which exists for testing a separate device (an Apple
+  TV) and is documented as an opt-in exposure.
+
+Both scripts stay in `Vendor/AetherEngine`, the AetherEngine source FlowNet distributes for
+relinking (RELINKING.md); their alerts are dismissed as false positives with this evidence.
 
 ## Releases
 

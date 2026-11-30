@@ -30,6 +30,13 @@ final class TraktKeychainStorage {
     private static var sessionCache: [String: TraktStoredSession] = [:]
     private static var negativeCache: Set<String> = []
 
+    /// Fork (FlowNet): forgets what was read from the Keychain, after Local Account items moved.
+    static func forgetCachedValues() {
+        lock.lock()
+        stringCache.removeAll(); missingStrings.removeAll(); sessionCache.removeAll(); negativeCache.removeAll()
+        lock.unlock()
+    }
+
     private let keychain: ProviderCredentialKeychain
 
     init(keychain: ProviderCredentialKeychain = SystemProviderCredentialKeychain.shared) {

@@ -141,6 +141,11 @@ final class MdbListKeychainTokenStorage: MdbListTokenStorage {
     private static let lock = NSLock()
     private static var tokenCache: [String: MdbListStoredTokens] = [:]
     private static var negativeCache: Set<String> = []
+
+    /// Fork (FlowNet): forgets what was read from the Keychain, after Local Account items moved.
+    static func forgetCachedValues() {
+        lock.lock(); tokenCache.removeAll(); negativeCache.removeAll(); lock.unlock()
+    }
     private let keychain: ProviderCredentialKeychain
 
     init(keychain: ProviderCredentialKeychain = SystemProviderCredentialKeychain.shared) {

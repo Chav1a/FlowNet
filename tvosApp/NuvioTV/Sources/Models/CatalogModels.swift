@@ -13581,6 +13581,14 @@ enum ProfileSettings {
     private static let storesLock = NSLock()
     nonisolated(unsafe) private static var stores: [String: UserDefaults] = [:]
 
+    /// Fork (FlowNet): drops the cached suites after the Local Account archive rewrote them, so the
+    /// next read opens them again. `current` is reassigned by the next `setActiveProfile`.
+    static func forgetCachedStores() {
+        storesLock.lock()
+        stores.removeAll()
+        storesLock.unlock()
+    }
+
     /// Point reads/writes at a profile. Called on launch and on every switch.
     /// Seeds the profile from the pre-profile global settings the first time it
     /// is used so existing installs keep their preferences.

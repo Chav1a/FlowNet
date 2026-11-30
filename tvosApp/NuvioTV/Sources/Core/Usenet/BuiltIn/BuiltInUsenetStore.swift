@@ -25,6 +25,10 @@ enum BuiltInUsenetStore {
     private static let service = "com.nuvio.tv.fork.builtinUsenet"
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [String: BuiltInUsenetConfiguration] = [:]
+    /// Fork (FlowNet): forgets what was read from the Keychain, after Local Account items moved.
+    static func forgetCachedValues() {
+        lock.lock(); cache.removeAll(); lock.unlock()
+    }
     nonisolated(unsafe) static var storage = Storage.keychain {
         didSet { lock.lock(); cache.removeAll(); lock.unlock() }
     }

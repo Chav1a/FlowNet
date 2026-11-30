@@ -343,6 +343,10 @@ public class ProfileManager {
         let stored = Self.sanitizedProfiles(profiles).map { StoredProfile(from: $0) }
         let data = try JSONEncoder().encode(stored)
         if let profilesURL {
+            // Fork (FlowNet): the folder may have been set aside with a Local Account.
+            try FileManager.default.createDirectory(
+                at: profilesURL.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
             try data.write(to: profilesURL, options: [.atomic])
         }
         UserDefaults.standard.set(data, forKey: Self.profilesKey)

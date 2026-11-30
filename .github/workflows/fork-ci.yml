@@ -79,6 +79,8 @@ jobs:
       - name: FlowNet checks (identity, icon, Integrations navigation, Newznab Indexers screen, privacy, workflows)
         # Comparisons with NuvioTVOS use the fork's base commit e461311e in this repository's history.
         run: python3 -m unittest discover -s .github/fork/checks -p 'fork_checks.py' -v
+      - name: Plugin polyfills in Node (the JavaScript the plugin runtime ships)
+        run: node scripts/test-plugin-polyfills.js
       - name: Version for this build
         id: plan
         env:
