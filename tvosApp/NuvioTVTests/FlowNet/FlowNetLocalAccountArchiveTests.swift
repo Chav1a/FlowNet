@@ -174,6 +174,70 @@ final class FlowNetLocalAccountArchiveTests: XCTestCase {
         XCTAssertEqual(keychain.archived["trakt|1"], "kept")
     }
 
+    // MARK: - What a physical Apple TV does differently
+
+    /// The failure seen on device: physical Apple TVs refuse writes to Application Support (and
+    /// Documents), Cocoa error 513, while the Simulator allows them. Archiving used to move that whole
+    /// folder, so it failed at its first step. A folder the app can't write to can't hold anything it
+    /// saved: it is left where it is, and the rest is still set aside and brought back.
+    func testAReadOnlySystemFolderIsLeftWhereItIs() throws {
+        let system = folder.appendingPathComponent("system", isDirectory: true)
+        try write("system's", to: system.appendingPathComponent("Info.plist"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: system.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: system.path) }
+        XCTAssertFalse(FileManager.default.isWritableFile(atPath: system.path), "the test folder must be read-only")
+        archive = LocalAccountArchive(configuration: .init(
+            defaults: defaults,
+            defaultsDomain: "\(scratchName).standard",
+            profileSuitePrefix: "\(scratchName).profile",
+            archiveDomainPrefix: "\(scratchName).archive",
+            keptKeyPrefixes: ["flownet.", "nuvio.auth."],
+            fileRoots: ["application-support": system, "data": dataRoot, "cache": cacheRoot],
+            archiveDirectoryCandidates: [archiveFolder],
+            keychain: keychain
+        ))
+
+        try archive.archive(profileIDs: ["1", "2"])
+        XCTAssertEqual(archive.state, .archived)
+        XCTAssertEqual(try read(system.appendingPathComponent("Info.plist")), "system's")
+        XCTAssertEqual(try contents(of: dataRoot), [])
+
+        signOutReset()
+        try archive.restore()
+        XCTAssertEqual(try read(system.appendingPathComponent("Info.plist")), "system's")
+        XCTAssertEqual(try read(dataRoot.appendingPathComponent("profiles.json")), "local profiles")
+        XCTAssertEqual(keychain.live["trakt|1"], "local-trakt")
+    }
+
+    /// "Nothing was changed or lost" is said only when it is true. When putting back fails too,
+    /// the switch reports it, keeps what didn't go back in the archive, and the next launch finishes.
+    func testARollbackThatFailsLosesNothingAndIsFinishedAtLaunch() throws {
+        keychain.failAfterMoving = 1
+        keychain.failNextRestore = true
+        XCTAssertThrowsError(try archive.archive(profileIDs: ["1", "2"])) { error in
+            XCTAssertTrue(error is LocalAccountArchive.RollbackIncomplete, "\(error)")
+        }
+        XCTAssertEqual(archive.state, .archiving)
+        // Every credential is either live or set aside: none is lost.
+        XCTAssertEqual(keychain.live.merging(keychain.archived) { live, _ in live },
+                       ["trakt|1": "local-trakt", "plex|2": "local-plex", "session|session": "device"])
+        XCTAssertEqual(try read(dataRoot.appendingPathComponent("profiles.json")), "local profiles")
+
+        keychain.failAfterMoving = nil
+        archive.recoverIfNeeded()
+        XCTAssertNil(archive.state)
+        assertLocalAccountIsLive()
+    }
+
+    func testAFailureNamesItsStepAndCodeButNoCredential() {
+        let keychainFailure = LocalAccountArchive.stepFailure(
+            LocalAccountKeychainError(operation: "list", status: -34018), step: "archive")
+        XCTAssertEqual(keychainFailure.description, "keychain.list (-34018)")
+        let fileFailure = LocalAccountArchive.stepFailure(
+            NSError(domain: NSCocoaErrorDomain, code: 513), step: "files.application-support.move")
+        XCTAssertEqual(fileFailure.description, "files.application-support.move (513)")
+    }
+
     // MARK: - Helpers
 
     /// What the sign-out reset does to the storage the archive covers: settings, suites, files and
@@ -221,6 +285,7 @@ private final class FakeLocalAccountKeychain: LocalAccountKeychain {
     var live: [String: String] = [:]
     var archived: [String: String] = [:]
     var failAfterMoving: Int?
+    var failNextRestore = false
     private let kept: Set<String>
 
     init(kept: Set<String>) { self.kept = kept }
@@ -237,6 +302,10 @@ private final class FakeLocalAccountKeychain: LocalAccountKeychain {
     }
 
     func restoreItems() throws {
+        if failNextRestore {
+            failNextRestore = false
+            throw LocalAccountKeychainError(operation: "move", status: -25299)
+        }
         for (key, secret) in archived { live[key] = secret }
         archived.removeAll()
     }

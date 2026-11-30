@@ -36,8 +36,9 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
   Continue Watching and Library sources read "Local", and Settings → Account can delete a
   non-primary profile with its data. Choosing Nuvio Account sets the Local Account aside
   (`Core/Accounts/LocalAccountArchive.swift`): its settings are copied to separate archive domains,
-  its data folders move to an archive folder and its Keychain items move under an archive service
-  name, then the sign-out reset clears the live storage. Only one account is ever live, so profile
+  the contents of its data folders move to an archive folder (folders the app can't write to, such
+  as Application Support and Documents on a physical Apple TV, can't hold its data and stay as
+  they are) and its Keychain items move under an archive service name, then the sign-out reset clears the live storage. Only one account is ever live, so profile
   ids can't collide, nothing is merged or uploaded, and sync, iCloud and the sign-out reset never
   see the archive. Choosing Local Account again (after a sign-out, or Back on the sign-in) brings
   it back as it was. Each step is recorded; an interrupted switch is finished or undone at launch.
@@ -53,6 +54,10 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
   compiles unchanged; the removed paths can't run. Stored Debrid and AIOStreams values are kept
   and passed through the Nuvio account sync unchanged. External add-ons, including hosted
   AIOStreams, still work.
+- **Built-in Usenet readiness:** Settings and stream discovery share one answer
+  (`BuiltInUsenetReadiness`): the Built-in Usenet switch, an enabled server and an enabled indexer.
+  Built-in Usenet never needs a stream add-on; when it is set up but can't search, the stream list
+  says what it needs instead of an add-on message.
 - **Settings:** Integrations is a compact overview with Usenet first; upstream's groups keep their
   code, wrapped in `if pane == …` in `IntegrationSettingsView`.
 - **Updates:** the in-app update check follows this repository (`Core/Updates/FlowNetRelease.swift`).

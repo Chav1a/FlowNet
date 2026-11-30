@@ -45,8 +45,25 @@ enum BuiltInUsenetService {
                         profileScope: String = ProfileSettings.activeProfileScope) -> Session? {
         let config = BuiltInUsenetStore.configuration(profileScope: profileScope)
         guard types.contains(type.lowercased()),
-              config.ready(hasProviders: !UsenetSettings.configuredServers(store: store).isEmpty) else { return nil }
+              config.ready(hasProviders: hasEnabledProviders(store: store)) else { return nil }
         return Session(config: config, tmdbKey: TmdbDetailsService.currentApiKey)
+    }
+
+    /// At least one enabled server under Settings → Usenet: what search needs, and what Settings checks.
+    static func hasEnabledProviders(store: UserDefaults = ProfileSettings.current) -> Bool {
+        UsenetSettings.servers(store: store).contains { $0.isEnabled }
+    }
+
+    /// Fork (FlowNet): why built-in Usenet doesn't search this title though it is set up (an indexer
+    /// is saved). Nil when it searches, isn't set up, or doesn't search this type. The stream list
+    /// shows it instead of an add-on message, since built-in Usenet never needs a stream add-on.
+    static func notReadyReason(type: String, store: UserDefaults = ProfileSettings.current,
+                               profileScope: String = ProfileSettings.activeProfileScope) -> BuiltInUsenetReadiness? {
+        guard types.contains(type.lowercased()) else { return nil }
+        let config = BuiltInUsenetStore.configuration(profileScope: profileScope)
+        let readiness = config.readiness(hasProviders: hasEnabledProviders(store: store))
+        guard readiness != .ready, config.isSetUp else { return nil }
+        return readiness
     }
 
     /// The whole search as a stream group, for StreamsRepository: partial lists while indexers

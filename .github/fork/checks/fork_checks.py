@@ -525,7 +525,10 @@ class AccountAndAppStyle(unittest.TestCase):
                                  keep.index("authManager.requireLogin()"), keep.index("resetLiveAccountData()"))
         self.assertLess(archive, login)
         self.assertLess(login, reset)
-        self.assertIn("accountSwitchFailed = true", keep[archive:login])
+        self.assertIn("showAccountSwitchFailure(error)", keep[archive:login])
+        # Settings and stream discovery share one answer for whether built-in Usenet searches.
+        built_in = read("tvosApp/NuvioTV/Sources/UI/Settings/BuiltInUsenetSettingsView.swift")
+        self.assertIn(".readiness(hasProviders:", region(built_in, "    private var readiness: String {", end))
         local = region(app, "    private func chooseLocalAccount() {", end)
         self.assertLess(local.index("try archive.restore()"), local.index("authManager.skipLogin()"))
         entry = region(app, "    private func accountEntry(", end + "\n")

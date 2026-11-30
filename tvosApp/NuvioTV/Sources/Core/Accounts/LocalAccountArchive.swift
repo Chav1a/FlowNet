@@ -1,5 +1,8 @@
 import Foundation
 import Security
+import os
+
+private let archiveLog = Logger(subsystem: "chav1a.flownet", category: "localAccountArchive")
 
 /// Fork (FlowNet): keeps a Local Account on this Apple TV while a Nuvio Account is in use, and
 /// brings it back when Local Account is chosen again.
@@ -10,13 +13,17 @@ import Security
 ///
 /// - **Settings:** the app's standard defaults (except device keys, `keptKeyPrefixes`) and each
 ///   profile's settings suite are copied into separate archive domains.
-/// - **Files:** the app's data folders (`fileRoots`) move into the archive folder.
+/// - **Files:** the contents of the app's data folders (`fileRoots`) move into the archive folder.
+///   The folders themselves stay: some are the system's (Application Support, Documents), which a
+///   physical Apple TV doesn't let the app rename or write to. A folder or item the app can't write
+///   to can't hold anything the app saved, so it is left where it is.
 /// - **Keychain:** the app's items move under an archive service name; they stay in the Keychain.
 ///
 /// Nothing reads the archive: not Nuvio sync, iCloud settings sync, the sign-out reset or any
 /// profile. Profile ids can't collide and no credential is visible to the other account. Every step
 /// is recorded (`stateKey`), so a switch interrupted by a crash or a forced quit is finished or
-/// rolled back on the next launch (`recoverIfNeeded`), never left half-done.
+/// rolled back on the next launch (`recoverIfNeeded`), never left half-done. Failures are logged
+/// with the step and its error code, never with a credential or its account name.
 final class LocalAccountArchive {
     enum State: String {
         /// Copying and moving the Local Account aside; the live data is still authoritative.
@@ -33,6 +40,19 @@ final class LocalAccountArchive {
         case noArchiveFolder
     }
 
+    /// A step that failed, and its error code (an `NSError` code, or an `OSStatus` for the Keychain).
+    struct StepFailure: Error, Equatable, CustomStringConvertible {
+        let step: String
+        let code: Int
+        var description: String { "\(step) (\(code))" }
+    }
+
+    /// Setting the Local Account aside failed, and putting back what had already moved failed too.
+    /// Nothing is lost: what didn't go back stays in the archive, and the next launch puts it back.
+    struct RollbackIncomplete: Error, Equatable {
+        let failure: StepFailure
+    }
+
     struct Configuration {
         /// The app's standard defaults and the name of their persistent domain.
         var defaults: UserDefaults
@@ -45,7 +65,7 @@ final class LocalAccountArchive {
         var keptKeyPrefixes: [String]
         /// The app's data folders, by a stable name used inside the archive folder.
         var fileRoots: [String: URL]
-        /// Where the folders go: the first that exists or can be created.
+        /// Where the folders' contents go: the first that exists or can be created.
         var archiveDirectoryCandidates: [URL]
         var keychain: LocalAccountKeychain
     }
@@ -53,6 +73,9 @@ final class LocalAccountArchive {
     static let stateKey = "flownet.localAccount.archiveState"
     static let profileIDsKey = "flownet.localAccount.archivedProfileIDs"
     static let directoryKey = "flownet.localAccount.archiveDirectory"
+    /// Folders whose live contents a restore already cleared, so an interrupted restore never clears
+    /// what it had already put back.
+    static let clearedRootsKey = "flownet.localAccount.clearedRoots"
     static let skippedLoginKey = "nuvio.auth.skippedLogin"
     static let installMarkerKey = "nuvio.auth.installMarker"
 
@@ -83,10 +106,14 @@ final class LocalAccountArchive {
     // MARK: - Setting the Local Account aside
 
     /// Sets the Local Account aside. The caller then clears the live storage with the sign-out
-    /// reset. On any failure everything is put back and the error is rethrown: nothing is lost.
+    /// reset. On failure everything is put back and the step that failed is thrown; if putting back
+    /// fails too, `RollbackIncomplete` is thrown and the next launch finishes it.
     func archive(profileIDs: [String]) throws {
         guard state == nil else { throw ArchiveError.alreadyArchived }
-        guard let directory = makeArchiveDirectory() else { throw ArchiveError.noArchiveFolder }
+        guard let directory = makeArchiveDirectory() else {
+            archiveLog.error("archive: no archive folder could be created")
+            throw ArchiveError.noArchiveFolder
+        }
         configuration.defaults.set(directory.path, forKey: Self.directoryKey)
         setState(.archiving)
         do {
@@ -100,71 +127,73 @@ final class LocalAccountArchive {
             }
             configuration.defaults.set(ids, forKey: Self.profileIDsKey)
             for (name, root) in configuration.fileRoots.sorted(by: { $0.key < $1.key }) {
-                try moveIfPresent(root, to: directory.appendingPathComponent(name, isDirectory: true))
-                try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+                try archiveContents(of: root, named: name, into: directory)
             }
             try configuration.keychain.archiveItems()
             setState(.archived)
+            archiveLog.info("archive: Local Account set aside (\(ids.count, privacy: .public) profiles)")
         } catch {
-            rollBack()
-            throw error
+            let failure = Self.stepFailure(error, step: "archive")
+            archiveLog.error("archive failed at \(failure.description, privacy: .public)")
+            guard rollBack() else { throw RollbackIncomplete(failure: failure) }
+            throw failure
         }
     }
 
     // MARK: - Bringing the Local Account back
 
     /// Brings the Local Account back over the live storage, which the caller has cleared with the
-    /// sign-out reset. Safe to run again after an interruption.
+    /// sign-out reset. Safe to run again after an interruption; on failure the archive stays.
     func restore() throws {
         guard hasArchive else { throw ArchiveError.nothingToRestore }
         setState(.restoring)
-
-        let defaults = configuration.defaults
-        let archived = domain(named: archiveName("standard"))
-        let live = defaults.persistentDomain(forName: configuration.defaultsDomain) ?? [:]
-        for key in live.keys where !isKept(key) && archived[key] == nil {
-            defaults.removeObject(forKey: key)
-        }
-        for (key, value) in archived where !isKept(key) {
-            defaults.set(value, forKey: key)
-        }
-        for id in archivedProfileIDs {
-            let suite = domain(named: archiveName("suite.\(id)"))
-            if suite.isEmpty {
-                defaults.removePersistentDomain(forName: suiteName(id))
-            } else {
-                defaults.setPersistentDomain(suite, forName: suiteName(id))
+        do {
+            let defaults = configuration.defaults
+            let archived = domain(named: archiveName("standard"))
+            let live = defaults.persistentDomain(forName: configuration.defaultsDomain) ?? [:]
+            for key in live.keys where !isKept(key) && archived[key] == nil {
+                defaults.removeObject(forKey: key)
             }
-        }
-        if let directory = archiveDirectory {
-            for (name, root) in configuration.fileRoots.sorted(by: { $0.key < $1.key }) {
-                let source = directory.appendingPathComponent(name, isDirectory: true)
-                guard fileManager.fileExists(atPath: source.path) else { continue }
-                if fileManager.fileExists(atPath: root.path) {
-                    try fileManager.removeItem(at: root)
+            for (key, value) in archived where !isKept(key) {
+                defaults.set(value, forKey: key)
+            }
+            for id in archivedProfileIDs {
+                let suite = domain(named: archiveName("suite.\(id)"))
+                if suite.isEmpty {
+                    defaults.removePersistentDomain(forName: suiteName(id))
+                } else {
+                    defaults.setPersistentDomain(suite, forName: suiteName(id))
                 }
-                try fileManager.createDirectory(at: root.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try fileManager.moveItem(at: source, to: root)
             }
+            if let directory = archiveDirectory {
+                for (name, root) in configuration.fileRoots.sorted(by: { $0.key < $1.key }) {
+                    try restoreContents(of: root, named: name, from: directory)
+                }
+            }
+            try configuration.keychain.restoreItems()
+        } catch {
+            let failure = Self.stepFailure(error, step: "restore")
+            archiveLog.error("restore failed at \(failure.description, privacy: .public); the archive stays")
+            throw failure
         }
-        try configuration.keychain.restoreItems()
         discardArchive()
+        archiveLog.info("restore: Local Account back")
     }
 
     // MARK: - Recovery
 
-    /// Finishes or undoes a switch a crash or a forced quit interrupted. Run at launch, before the
-    /// app reads any profile.
+    /// Finishes or undoes a switch a crash, a forced quit or an earlier failure interrupted. Run at
+    /// launch, before the app reads any profile.
     func recoverIfNeeded() {
         switch state {
         case .archiving?:
             // The live data is still the Local Account's: put back what had already moved.
-            rollBack()
+            _ = rollBack()
         case .archived?:
             // Still signed in to nothing and Local Account still chosen: the switch stopped before
             // the live storage was cleared, so the live data is complete. Put the rest back.
             if configuration.defaults.bool(forKey: Self.skippedLoginKey) {
-                rollBack()
+                _ = rollBack()
             }
         case .restoring?:
             if (try? restore()) != nil {
@@ -180,22 +209,101 @@ final class LocalAccountArchive {
         }
     }
 
+    // MARK: - Files
+
+    /// Moves what the app saved in [root] into `<archive>/<name>`. The folder itself stays.
+    private func archiveContents(of root: URL, named name: String, into directory: URL) throws {
+        let children = (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        guard !children.isEmpty else { return }
+        guard fileManager.isWritableFile(atPath: root.path) else {
+            // Physical Apple TVs refuse writes to Application Support and Documents (Cocoa 513):
+            // nothing the app saved can be in such a folder.
+            archiveLog.info("archive: \(name, privacy: .public) is read-only here; nothing of the app's to move")
+            return
+        }
+        let target = directory.appendingPathComponent(name, isDirectory: true)
+        try step("files.\(name).create") {
+            try fileManager.createDirectory(at: target, withIntermediateDirectories: true)
+        }
+        for child in children {
+            guard fileManager.isWritableFile(atPath: child.path) else { continue }
+            let destination = target.appendingPathComponent(child.lastPathComponent)
+            try step("files.\(name).move") {
+                if fileManager.fileExists(atPath: destination.path) {
+                    try fileManager.removeItem(at: destination)
+                }
+                try fileManager.moveItem(at: child, to: destination)
+            }
+        }
+    }
+
+    /// Replaces what is live in [root] with `<archive>/<name>`: first clears the live contents (once,
+    /// even across interruptions), then moves the archived items back.
+    private func restoreContents(of root: URL, named name: String, from directory: URL) throws {
+        let source = directory.appendingPathComponent(name, isDirectory: true)
+        guard fileManager.fileExists(atPath: source.path) else { return }
+        var cleared = configuration.defaults.stringArray(forKey: Self.clearedRootsKey) ?? []
+        if !cleared.contains(name) {
+            for child in (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            where fileManager.isWritableFile(atPath: child.path) {
+                try step("files.\(name).clear") { try fileManager.removeItem(at: child) }
+            }
+            cleared.append(name)
+            configuration.defaults.set(cleared, forKey: Self.clearedRootsKey)
+        }
+        try step("files.\(name).create") {
+            try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        }
+        try putBack(from: source, to: root, name: name)
+    }
+
+    /// Moves every item of [source] back into [root], replacing anything with the same name, and
+    /// removes [source] once it is empty.
+    private func putBack(from source: URL, to root: URL, name: String) throws {
+        for child in (try? fileManager.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)) ?? [] {
+            let destination = root.appendingPathComponent(child.lastPathComponent)
+            try step("files.\(name).putBack") {
+                if fileManager.fileExists(atPath: destination.path) {
+                    try fileManager.removeItem(at: destination)
+                }
+                try fileManager.moveItem(at: child, to: destination)
+            }
+        }
+        try? fileManager.removeItem(at: source)
+    }
+
     // MARK: - Helpers
 
-    /// Undoes `archive`: the folders and Keychain items go back, the copies are deleted. The live
-    /// settings were only copied, never removed, so they are already in place.
-    private func rollBack() {
+    /// Undoes `archive`: the moved items and Keychain items go back, the copies are deleted. The
+    /// live settings were only copied, never removed, so they are already in place. Returns false,
+    /// keeping the state and the archive for the next launch, when anything couldn't go back.
+    private func rollBack() -> Bool {
+        var complete = true
         if let directory = archiveDirectory {
             for (name, root) in configuration.fileRoots {
                 let source = directory.appendingPathComponent(name, isDirectory: true)
                 guard fileManager.fileExists(atPath: source.path) else { continue }
-                try? fileManager.removeItem(at: root)
-                try? fileManager.createDirectory(at: root.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? fileManager.moveItem(at: source, to: root)
+                do {
+                    try putBack(from: source, to: root, name: name)
+                } catch {
+                    complete = false
+                    archiveLog.error("rollback: \(Self.stepFailure(error, step: "files.\(name)").description, privacy: .public)")
+                }
             }
         }
-        try? configuration.keychain.restoreItems()
-        discardArchive()
+        do {
+            try configuration.keychain.restoreItems()
+        } catch {
+            complete = false
+            archiveLog.error("rollback: \(Self.stepFailure(error, step: "keychain").description, privacy: .public)")
+        }
+        if complete {
+            discardArchive()
+            archiveLog.info("rollback: Local Account unchanged")
+        } else {
+            setState(.archiving)
+        }
+        return complete
     }
 
     private func discardArchive() {
@@ -209,6 +317,7 @@ final class LocalAccountArchive {
         }
         defaults.removeObject(forKey: Self.profileIDsKey)
         defaults.removeObject(forKey: Self.directoryKey)
+        defaults.removeObject(forKey: Self.clearedRootsKey)
         setState(nil)
     }
 
@@ -222,19 +331,28 @@ final class LocalAccountArchive {
 
     private func makeArchiveDirectory() -> URL? {
         for candidate in configuration.archiveDirectoryCandidates {
-            if (try? fileManager.createDirectory(at: candidate, withIntermediateDirectories: true)) != nil {
+            if (try? fileManager.createDirectory(at: candidate, withIntermediateDirectories: true)) != nil,
+               fileManager.isWritableFile(atPath: candidate.path) {
                 return candidate
             }
         }
         return nil
     }
 
-    private func moveIfPresent(_ source: URL, to destination: URL) throws {
-        guard fileManager.fileExists(atPath: source.path) else { return }
-        if fileManager.fileExists(atPath: destination.path) {
-            try fileManager.removeItem(at: destination)
+    private func step(_ name: String, _ body: () throws -> Void) throws {
+        do {
+            try body()
+        } catch {
+            throw Self.stepFailure(error, step: name)
         }
-        try fileManager.moveItem(at: source, to: destination)
+    }
+
+    static func stepFailure(_ error: Error, step: String) -> StepFailure {
+        switch error {
+        case let failure as StepFailure: return failure
+        case let failure as LocalAccountKeychainError: return StepFailure(step: "keychain.\(failure.operation)", code: Int(failure.status))
+        default: return StepFailure(step: step, code: (error as NSError).code)
+        }
     }
 
     private func isKept(_ key: String) -> Bool {
@@ -321,79 +439,105 @@ protocol LocalAccountKeychain {
 }
 
 struct LocalAccountKeychainError: Error, Equatable {
+    let operation: String
     let status: OSStatus
+
+    init(operation: String = "move", status: OSStatus) {
+        self.operation = operation
+        self.status = status
+    }
 }
 
 /// Moves every generic password of the app, except `keptServices`, under
-/// `flownet.localAccount.archive|<service>`, and back. The account, data and accessibility of each
-/// item are unchanged.
+/// `flownet.localAccount.archive|<service>`, and back. Each item is addressed by its persistent
+/// reference, so its account, data, accessibility and synchronizable attribute stay as they are,
+/// whatever type its account attribute has. After moving, the Keychain is read again: a move that
+/// left anything behind fails rather than leaving an account half isolated.
 struct SystemLocalAccountKeychain: LocalAccountKeychain {
     static let archivePrefix = "flownet.localAccount.archive|"
     let keptServices: Set<String>
 
     func archiveItems() throws {
-        for item in items() {
-            guard !item.service.hasPrefix(Self.archivePrefix), !keptServices.contains(item.service) else { continue }
+        let items = try listItems()
+        var moved = 0
+        for item in items where !item.service.hasPrefix(Self.archivePrefix) && !keptServices.contains(item.service) {
             try move(item, to: Self.archivePrefix + item.service)
+            moved += 1
         }
+        let left = try listItems().filter {
+            !$0.service.hasPrefix(Self.archivePrefix) && !keptServices.contains($0.service)
+        }.count
+        archiveLog.info("keychain: \(moved, privacy: .public) items set aside, \(left, privacy: .public) left")
+        guard left == 0 else { throw LocalAccountKeychainError(operation: "verifyArchive", status: errSecDuplicateItem) }
     }
 
     func restoreItems() throws {
-        for item in items() where item.service.hasPrefix(Self.archivePrefix) {
+        let items = try listItems()
+        var moved = 0
+        for item in items where item.service.hasPrefix(Self.archivePrefix) {
             try move(item, to: String(item.service.dropFirst(Self.archivePrefix.count)))
+            moved += 1
         }
+        let left = try listItems().filter { $0.service.hasPrefix(Self.archivePrefix) }.count
+        archiveLog.info("keychain: \(moved, privacy: .public) items put back, \(left, privacy: .public) left")
+        guard left == 0 else { throw LocalAccountKeychainError(operation: "verifyRestore", status: errSecDuplicateItem) }
     }
 
     func discardArchivedItems() {
-        for item in items() where item.service.hasPrefix(Self.archivePrefix) {
-            SecItemDelete([
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: item.service,
-                kSecAttrAccount as String: item.account
-            ] as CFDictionary)
+        guard let items = try? listItems() else { return }
+        for item in items where item.service.hasPrefix(Self.archivePrefix) {
+            SecItemDelete([kSecValuePersistentRef as String: item.reference] as CFDictionary)
         }
     }
 
     private struct Item {
         let service: String
-        let account: String
+        let account: Any?
+        let reference: Data
     }
 
-    private func items() -> [Item] {
+    /// Every generic password of the app, synchronizable or not. An empty Keychain is no error.
+    private func listItems() throws -> [Item] {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
             kSecReturnAttributes as String: kCFBooleanTrue as Any,
+            kSecReturnPersistentRef as String: kCFBooleanTrue as Any,
             kSecMatchLimit as String: kSecMatchLimitAll
         ]
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let attributes = result as? [[String: Any]] else { return [] }
-        return attributes.compactMap { item in
-            guard let service = item[kSecAttrService as String] as? String,
-                  let account = item[kSecAttrAccount as String] as? String else { return nil }
-            return Item(service: service, account: account)
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess else {
+            archiveLog.error("keychain: listing failed (\(status, privacy: .public))")
+            throw LocalAccountKeychainError(operation: "list", status: status)
+        }
+        return (result as? [[String: Any]] ?? []).compactMap { attributes in
+            guard let service = attributes[kSecAttrService as String] as? String,
+                  let reference = attributes[kSecValuePersistentRef as String] as? Data else { return nil }
+            return Item(service: service, account: attributes[kSecAttrAccount as String], reference: reference)
         }
     }
 
     private func move(_ item: Item, to service: String) throws {
-        let source: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: item.service,
-            kSecAttrAccount as String: item.account
-        ]
-        let destination: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: item.account
-        ]
-        var status = SecItemUpdate(source as CFDictionary, [kSecAttrService as String: service] as CFDictionary)
+        let source: [String: Any] = [kSecValuePersistentRef as String: item.reference]
+        let change: [String: Any] = [kSecAttrService as String: service]
+        var status = SecItemUpdate(source as CFDictionary, change as CFDictionary)
         if status == errSecDuplicateItem {
             // Left by an interrupted switch: the item being moved is the authoritative copy.
-            SecItemDelete(destination as CFDictionary)
-            status = SecItemUpdate(source as CFDictionary, [kSecAttrService as String: service] as CFDictionary)
+            var leftover: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+            ]
+            if let account = item.account { leftover[kSecAttrAccount as String] = account }
+            SecItemDelete(leftover as CFDictionary)
+            status = SecItemUpdate(source as CFDictionary, change as CFDictionary)
         }
+        // Not found: the item went away meanwhile; there is nothing left to move.
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw LocalAccountKeychainError(status: status)
+            archiveLog.error("keychain: moving an item failed (\(status, privacy: .public))")
+            throw LocalAccountKeychainError(operation: "move", status: status)
         }
     }
 }

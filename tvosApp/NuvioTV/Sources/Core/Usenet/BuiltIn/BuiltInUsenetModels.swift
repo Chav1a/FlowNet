@@ -174,7 +174,18 @@ struct BuiltInUsenetConfiguration: Codable, Hashable, Sendable {
     }
 
     /// Switched on with an indexer and a provider (a server in Settings → Usenet).
-    func ready(hasProviders: Bool) -> Bool { enabled && hasProviders && indexers.contains(where: \.enabled) }
+    func ready(hasProviders: Bool) -> Bool { readiness(hasProviders: hasProviders) == .ready }
+
+    /// Fork (FlowNet): why search does or doesn't run, the one answer Settings and stream discovery both
+    /// use. [hasProviders]: at least one enabled server under Settings → Usenet.
+    func readiness(hasProviders: Bool) -> BuiltInUsenetReadiness {
+        if !hasProviders { return .needsProvider }
+        if !indexers.contains(where: { $0.enabled }) { return .needsIndexer }
+        return enabled ? .ready : .off
+    }
+
+    /// Something of built-in Usenet is set up here: an indexer.
+    var isSetUp: Bool { !indexers.isEmpty }
 
     /// How many results are listed.
     var resultLimit: Int { maxResults == Self.unlimitedResults ? Int.max : maxResults }
@@ -207,5 +218,49 @@ struct BuiltInUsenetConfiguration: Codable, Hashable, Sendable {
                         (maxResults == Self.unlimitedResults || (1...Self.maxListedResults).contains(maxResults)) &&
                         (Self.autoIndexerResults...Self.maxIndexerResults).contains(indexerResultsLimit),
                     "Invalid search limits")
+    }
+}
+
+/// Fork (FlowNet): whether built-in Usenet searches, and if not, what is missing. Settings shows it
+/// under the Built-in Usenet switch and the stream list shows it when no source can search, so the
+/// two never disagree.
+enum BuiltInUsenetReadiness: Equatable, Sendable {
+    case ready
+    /// Set up, but the Built-in Usenet switch is off.
+    case off
+    /// No enabled server under Settings → Usenet.
+    case needsProvider
+    /// No enabled indexer.
+    case needsIndexer
+
+    var message: String {
+        switch self {
+        case .ready:
+            return L10n.string("fork_usenet_ready", fallback: "Ready")
+        case .off:
+            return L10n.string("fork_usenet_off", fallback: "Off. Turn on Built-in Usenet to search your indexers.")
+        case .needsProvider:
+            return L10n.string("fork_usenet_needs_enabled_server",
+                               fallback: "Add a server under Settings → Usenet, or turn one on.")
+        case .needsIndexer:
+            return L10n.string("fork_usenet_needs_indexer", fallback: "Add an indexer below.")
+        }
+    }
+
+    /// The same answer on the stream list, which points to where it is fixed.
+    var streamListMessage: String {
+        switch self {
+        case .ready:
+            return L10n.string("fork_usenet_ready", fallback: "Ready")
+        case .off:
+            return L10n.string("flownet_details_usenet_off",
+                               fallback: "Turn on Built-in Usenet in Settings → Integrations → Usenet.")
+        case .needsProvider:
+            return L10n.string("flownet_details_usenet_needs_server",
+                               fallback: "Add a server under Settings → Usenet, or turn one on.")
+        case .needsIndexer:
+            return L10n.string("flownet_details_usenet_needs_indexer",
+                               fallback: "Turn on an indexer in Settings → Integrations → Usenet.")
+        }
     }
 }

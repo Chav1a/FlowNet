@@ -2346,6 +2346,8 @@ enum StreamsEmptyStateReason: Equatable {
     case noAddonsConfigured
     case noCompatibleAddons
     case noStreamsFound
+    /// Fork (FlowNet): no source searches this title, and built-in Usenet is set up but not ready.
+    case builtInUsenetNotReady(BuiltInUsenetReadiness)
 }
 
 /// Shared stream-discovery snapshot observed by Details and reused when

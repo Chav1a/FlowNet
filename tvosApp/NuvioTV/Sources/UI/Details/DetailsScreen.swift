@@ -13880,6 +13880,8 @@ private struct TvStreamPickerOverlay: View {
             return L10n.string("details_no_stream_addons_configured", fallback: "No stream add-ons configured")
         case .noCompatibleAddons:
             return L10n.string("details_no_compatible_addons", fallback: "No compatible add-ons")
+        case .some(.builtInUsenetNotReady):
+            return L10n.string("flownet_details_usenet_not_ready", fallback: "Built-in Usenet isn't searching")
         case .noStreamsFound, .none:
             return isLoading
                 ? L10n.string("details_finding_streams", fallback: "Finding streams")
@@ -13896,6 +13898,8 @@ private struct TvStreamPickerOverlay: View {
             return L10n.string("details_enable_stream_addon_settings", fallback: "Enable a stream add-on in Settings.")
         case .noCompatibleAddons:
             return L10n.string("details_addons_do_not_support_title", fallback: "Installed add-ons do not support this title.")
+        case .some(.builtInUsenetNotReady(let readiness)):
+            return readiness.streamListMessage
         case .noStreamsFound:
             return isLoading ? nil : L10n.string("details_try_another_addon_later", fallback: "Try another add-on or check back later.")
         case .none:

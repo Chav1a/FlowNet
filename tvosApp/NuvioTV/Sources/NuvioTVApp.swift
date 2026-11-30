@@ -661,6 +661,8 @@ struct ContentView: View {
     @State private var confirmingLocalAccountReset = false
     /// Fork (FlowNet): setting the Local Account aside, or bringing it back, failed; nothing changed.
     @State private var accountSwitchFailed = false
+    /// What happened, for that alert: always true to what is on this Apple TV.
+    @State private var accountSwitchMessage = ""
     /// `nil` until tvOS has actually backgrounded the app, so the initial
     /// `.active` callback is never treated as a resume.
     @State private var backgroundedAt: Date?
@@ -1195,10 +1197,7 @@ struct ContentView: View {
             ) {
                 Button(L10n.string("action_ok", fallback: "OK"), role: .cancel) {}
             } message: {
-                Text(L10n.string(
-                    "flownet_account_switch_failed_message",
-                    fallback: "Nothing was changed or lost. Try again."
-                ))
+                Text(accountSwitchMessage)
             }
         )
     }
@@ -1208,6 +1207,17 @@ struct ContentView: View {
     private func chooseNuvioAccount() {
         let archive = LocalAccountArchive.shared
         if !authManager.isAuthenticated {
+            if archive.state == .archiving {
+                // An earlier attempt couldn't put everything back: finish that before anything else,
+                // and never sign in while Local Account data is half set aside.
+                archive.recoverIfNeeded()
+                LocalAccountArchive.forgetCachedValues()
+                if archive.state == .archiving {
+                    showAccountSwitchFailure(LocalAccountArchive.RollbackIncomplete(
+                        failure: .init(step: "recovery", code: 0)))
+                    return
+                }
+            }
             if archive.state == .restoring {
                 // An interrupted return to Local Account comes first: its data is half back.
                 chooseLocalAccount()
@@ -1232,8 +1242,8 @@ struct ContentView: View {
         do {
             try LocalAccountArchive.shared.archive(profileIDs: profileViewModel.profiles.map { $0.id })
         } catch {
-            print("Local Account could not be set aside: " + String(describing: error))
-            accountSwitchFailed = true
+            LocalAccountArchive.forgetCachedValues()
+            showAccountSwitchFailure(error)
             return
         }
         // Before the reset: an interruption from here on leaves the welcome screen, not a
@@ -1241,6 +1251,37 @@ struct ContentView: View {
         authManager.requireLogin()
         resetLiveAccountData()
         withAnimation(.easeInOut(duration: 0.28)) { showsNuvioSignIn = true }
+    }
+
+    /// The account switch failed: says only what is true. A rolled-back switch changed nothing; one
+    /// whose rollback couldn't finish keeps the rest in the archive, which the next launch puts back;
+    /// a failed return keeps the archive for the next try. The failing step and its code follow, for
+    /// support; they never contain a credential.
+    private func showAccountSwitchFailure(_ error: Error, restoring: Bool = false) {
+        let message: String
+        if restoring {
+            message = L10n.string(
+                "flownet_account_switch_restore_failed",
+                fallback: "Your Local Account is kept safely on this Apple TV. Choose Local Account again, or restart FlowNet, to finish bringing it back."
+            )
+        } else if error is LocalAccountArchive.RollbackIncomplete {
+            message = L10n.string(
+                "flownet_account_switch_rollback_incomplete",
+                fallback: "Some Local Account data couldn't be put back yet. Nothing is lost: it is kept safely, and FlowNet puts it back the next time it starts."
+            )
+        } else {
+            message = L10n.string(
+                "flownet_account_switch_failed_message",
+                fallback: "Nothing was changed or lost. Try again."
+            )
+        }
+        let detail: String
+        switch error {
+        case let incomplete as LocalAccountArchive.RollbackIncomplete: detail = incomplete.failure.description
+        default: detail = LocalAccountArchive.stepFailure(error, step: "switch").description
+        }
+        accountSwitchMessage = message + "\n\n" + detail
+        accountSwitchFailed = true
     }
 
     /// The sign-out reset of the live storage, without signing out (there is no session here).
@@ -1261,15 +1302,19 @@ struct ContentView: View {
     /// was; otherwise its profiles (Main on first use) go straight to who's watching.
     private func chooseLocalAccount() {
         let archive = LocalAccountArchive.shared
+        if archive.state == .archiving {
+            // An earlier attempt left items in the archive: put them back first.
+            archive.recoverIfNeeded()
+            LocalAccountArchive.forgetCachedValues()
+        }
         if !authManager.isAuthenticated, archive.hasArchive {
             if archive.state == .archived { resetLiveAccountData() }
             do {
                 try archive.restore()
             } catch {
                 // The archive stays; the next try, or the next launch, finishes it.
-                print("Local Account could not be brought back: " + String(describing: error))
                 LocalAccountArchive.forgetCachedValues()
-                accountSwitchFailed = true
+                showAccountSwitchFailure(error, restoring: true)
                 return
             }
             LocalAccountArchive.forgetCachedValues()

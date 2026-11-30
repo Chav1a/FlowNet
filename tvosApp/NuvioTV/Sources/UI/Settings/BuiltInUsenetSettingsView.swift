@@ -220,10 +220,11 @@ struct BuiltInUsenetSettingsSheet: View {
         }
     }
 
+    /// Fork (FlowNet): the same answer stream discovery uses (`BuiltInUsenetReadiness`): this used
+    /// to say Ready with the switch off or every server turned off, while search didn't run.
     private var readiness: String {
         if model.servers.isEmpty { return L10n.string("fork_usenet_needs_server", fallback: "Add a server under Settings → Usenet first.") }
-        if !model.config.indexers.contains(where: \.enabled) { return L10n.string("fork_usenet_needs_indexer", fallback: "Add an indexer below.") }
-        return L10n.string("fork_usenet_ready", fallback: "Ready")
+        return model.config.readiness(hasProviders: model.servers.contains { $0.isEnabled }).message
     }
 
     private var indexersGroup: some View {

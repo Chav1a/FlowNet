@@ -39,6 +39,19 @@ final class StreamsRepository: ObservableObject {
 
     // MARK: - Request key
 
+    /// Fork (FlowNet): nil when some source searches the title: a stream add-on, a plugin, AIOStreams
+    /// or built-in Usenet, which never needs a stream add-on. Otherwise the empty list's reason: what
+    /// built-in Usenet still needs when it is set up, else [otherwise] (an add-on reason).
+    nonisolated static func nothingToSearchReason(
+        sources: Int,
+        builtInUsenetReady: Bool,
+        builtInUsenetNotReady: BuiltInUsenetReadiness?,
+        otherwise: StreamsEmptyStateReason
+    ) -> StreamsEmptyStateReason? {
+        if sources > 0 || builtInUsenetReady { return nil }
+        return builtInUsenetNotReady.map(StreamsEmptyStateReason.builtInUsenetNotReady) ?? otherwise
+    }
+
     nonisolated static func requestKey(
         type: String,
         videoId: String,
@@ -493,14 +506,21 @@ final class StreamsRepository: ObservableObject {
         // Fork (Chav1a/NuvioTVOS): built-in Usenet, an indexer search beside the add-ons. See FORK.md.
         let builtInUsenetSession = BuiltInUsenetService.session(type: type)
         let builtInUsenet = builtInUsenetSession != nil
+        // Fork (FlowNet): when nothing can search, say what built-in Usenet still needs rather than
+        // blaming the add-ons; it never needs a stream add-on.
+        let builtInUsenetNotReady = builtInUsenet ? nil : BuiltInUsenetService.notReadyReason(type: type)
 
-        guard !enabledURLs.isEmpty || !pluginTargets.isEmpty || startingAIO || builtInUsenet else {
+        if let reason = Self.nothingToSearchReason(
+            sources: enabledURLs.count + pluginTargets.count + (startingAIO ? 1 : 0),
+            builtInUsenetReady: builtInUsenet, builtInUsenetNotReady: builtInUsenetNotReady,
+            otherwise: .noAddonsConfigured
+        ) {
             state = StreamsDiscoveryState(
                 requestKey: requestKey,
                 revision: state.revision &+ 1,
                 groups: currentOwnedGroups(),
                 isAnyLoading: false,
-                emptyStateReason: currentOwnedGroups().isEmpty ? .noAddonsConfigured : nil,
+                emptyStateReason: currentOwnedGroups().isEmpty ? reason : nil,
                 hasResolvedTargets: true
             )
             return
@@ -552,13 +572,17 @@ final class StreamsRepository: ObservableObject {
             )
         }
 
-        guard !targets.isEmpty || !pluginTargets.isEmpty || startingAIO || builtInUsenet else {
+        if let reason = Self.nothingToSearchReason(
+            sources: targets.count + pluginTargets.count + (startingAIO ? 1 : 0),
+            builtInUsenetReady: builtInUsenet, builtInUsenetNotReady: builtInUsenetNotReady,
+            otherwise: .noCompatibleAddons
+        ) {
             state = StreamsDiscoveryState(
                 requestKey: requestKey,
                 revision: state.revision &+ 1,
                 groups: currentOwnedGroups(),
                 isAnyLoading: false,
-                emptyStateReason: currentOwnedGroups().isEmpty ? .noCompatibleAddons : nil,
+                emptyStateReason: currentOwnedGroups().isEmpty ? reason : nil,
                 hasResolvedTargets: true
             )
             return
