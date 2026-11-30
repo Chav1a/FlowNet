@@ -426,14 +426,19 @@ class RemovedIntegrations(unittest.TestCase):
         for path in ("Torrent/TorrentEngineManager.swift", "Torrent/TorrentSettings.swift",
                      "Debrid/DebridResolver.swift", "Debrid/LocalDebridService.swift",
                      "Debrid/DebridStreamPresentation.swift", "AIO/AIOSettingsSync.swift",
-                     "Plugins/PluginAIOBridge.swift"):
+                     "Plugins/PluginAIOBridge.swift", "Cloud/CloudLibraryService.swift",
+                     "Cloud/CloudLibraryModels.swift"):
             self.assertNotIn(core + path, tracked, path)
         provider = read(core + "Debrid/DebridProvider.swift")
         for gone in ("protocol DebridProvider", "DebridFileSelection", "DebridRequest", "hasResolver"):
             self.assertNotIn(gone, provider, gone)
-        cloud = read(core + "Cloud/CloudLibraryService.swift")
-        self.assertIn("var isAvailable: Bool { false }", cloud)
-        self.assertIn("var connectedProviders: [ConnectedCloudProvider] { [] }", cloud)
+        # The debrid Cloud Library is gone with its screen, Library tab and playback origin.
+        for path in ("tvosApp/NuvioTV/Sources/UI/Cloud/CloudLibraryView.swift",
+                     "tvosApp/NuvioTV/Sources/ViewModels/CloudLibraryViewModel.swift"):
+            self.assertNotIn(path, tracked, path)
+        app = read("tvosApp/NuvioTV/Sources/NuvioTVApp.swift")
+        self.assertNotIn("case cloudLibrary", app)
+        self.assertNotRegex(read("tvosApp/NuvioTV/Sources/UI/Library/LibraryView.swift"), r"\bcase cloud\b")
         aio = read(core + "AIO/AIOStreamsHost.swift")
         for forbidden in ("Process(", "URLSession", "posix_spawn", "dlopen", "NWListener", "UserDefaults"):
             self.assertNotIn(forbidden, aio, forbidden)

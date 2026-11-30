@@ -65,8 +65,6 @@ final class FlowNetRemovedIntegrationsTests: XCTestCase {
         XCTAssertEqual(DebridProviderKind(settingsValue: store.string(forKey: SettingsKey.debridProvider)), .realDebrid)
         XCTAssertEqual(DebridProviderKind(androidProviderId: "realdebrid"), .realDebrid)
         XCTAssertEqual(DebridProviderKind.torbox.androidProviderId, "torbox")
-        // Nothing uses them: no Cloud Library.
-        XCTAssertFalse(CloudLibraryService(store: store).isAvailable)
     }
 
     @MainActor

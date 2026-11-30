@@ -1642,135 +1642,9 @@ final class CollectionFolderPaginationTests: XCTestCase {
     }
 }
 
-// MARK: - Cloud Library Lifecycle Tests
+// MARK: - Screen and keyboard enums
 
-final class CloudLibraryLifecycleTests: XCTestCase {
-    @MainActor
-    func testCloudLibraryCancelsResolvingOnDepartureAndRejectsStaleCallback() async throws {
-        let testStore = UserDefaults(suiteName: "CloudLibraryTests.\(UUID().uuidString)")!
-        let viewModel = CloudLibraryViewModel(store: testStore)
-
-        let item = CloudItem(
-            providerId: "torbox",
-            id: "item1",
-            type: .torrent,
-            name: "Test Item",
-            status: "completed",
-            sizeBytes: 1024,
-            files: [
-                CloudFile(id: "f1", name: "File 1", sizeBytes: 1024, mimeType: "video/mp4", playable: true, playbackUrl: nil)
-            ]
-        )
-        let file = item.files[0]
-
-        var resolvedCalled = false
-        viewModel.play(item: item, file: file) { _, _ in
-            resolvedCalled = true
-        }
-
-        // Cancel immediately simulating screen departure
-        viewModel.cancelResolving()
-        try await Task.sleep(nanoseconds: 100_000_000)
-
-        XCTAssertFalse(resolvedCalled, "Callback should be rejected on cancellation")
-        XCTAssertNil(viewModel.resolvingKey)
-        XCTAssertNil(viewModel.playbackErrorMessage)
-    }
-
-    @MainActor
-    func testCloudLibraryPlaybackErrorSetsPlaybackErrorMessageRegardlessOfItemsEmpty() async throws {
-        let testStore = UserDefaults(suiteName: "CloudLibraryTests.\(UUID().uuidString)")!
-        let viewModel = CloudLibraryViewModel(store: testStore)
-
-        let item = CloudItem(
-            providerId: "torbox",
-            id: "item1",
-            type: .torrent,
-            name: "Test Item",
-            status: "completed",
-            sizeBytes: 1024,
-            files: [
-                CloudFile(id: "f1", name: "File 1", sizeBytes: 1024, mimeType: "video/mp4", playable: true, playbackUrl: nil)
-            ]
-        )
-        let file = item.files[0]
-
-        // When items are empty and playback fails
-        viewModel.play(item: item, file: file) { _, _ in }
-        try await Task.sleep(nanoseconds: 50_000_000)
-
-        XCTAssertNotNil(viewModel.playbackErrorMessage, "Playback error should be set for empty items")
-        viewModel.clearPlaybackError()
-        XCTAssertNil(viewModel.playbackErrorMessage)
-
-        // When items are not empty and playback fails
-        // Playback error message must STILL be set so native alert is triggered!
-        viewModel.play(item: item, file: file) { _, _ in }
-        try await Task.sleep(nanoseconds: 50_000_000)
-
-        XCTAssertNotNil(viewModel.playbackErrorMessage, "Playback error must be set regardless of items.isEmpty")
-    }
-
-    @MainActor
-    func testCloudLibraryPreservesOpenItemAndFocusedKey() {
-        let testStore = UserDefaults(suiteName: "CloudLibraryTests.\(UUID().uuidString)")!
-        let viewModel = CloudLibraryViewModel(store: testStore)
-
-        let item = CloudItem(
-            providerId: "torbox",
-            id: "item1",
-            type: .torrent,
-            name: "Test Folder",
-            status: "completed",
-            sizeBytes: 2048,
-            files: [
-                CloudFile(id: "f1", name: "Ep 1", sizeBytes: 1024, mimeType: "video/mp4", playable: true, playbackUrl: nil),
-                CloudFile(id: "f2", name: "Ep 2", sizeBytes: 1024, mimeType: "video/mp4", playable: true, playbackUrl: nil)
-            ]
-        )
-
-        viewModel.openItem = item
-        viewModel.focusedKey = "torbox:torrent:item1:f2"
-
-        XCTAssertEqual(viewModel.openItem?.id, "item1")
-        XCTAssertEqual(viewModel.focusedKey, "torbox:torrent:item1:f2")
-    }
-
-    @MainActor
-    func testCloudPlaybackPreservesSingleFileItemFocus() {
-        let testStore = UserDefaults(suiteName: "CloudLibraryTests.\(UUID().uuidString)")!
-        let viewModel = CloudLibraryViewModel(store: testStore)
-        let file = CloudFile(id: "f1", name: "Movie", sizeBytes: nil, mimeType: "video/mp4", playable: true, playbackUrl: nil)
-        let item = CloudItem(providerId: "torbox", id: "single", type: .torrent, name: "Movie", status: nil, sizeBytes: nil, files: [file])
-
-        // The top-level list focuses the item, not a file row inside a folder.
-        viewModel.focusedKey = item.stableKey
-        viewModel.play(item: item, file: file) { _, _ in }
-        defer { viewModel.cancelResolving() }
-
-        XCTAssertEqual(viewModel.resolvingKey, "\(item.stableKey):\(file.id)")
-        XCTAssertEqual(viewModel.focusedKey, item.stableKey)
-    }
-
-    @MainActor
-    func testCloudPlaybackPreservesFolderFileFocus() {
-        let testStore = UserDefaults(suiteName: "CloudLibraryTests.\(UUID().uuidString)")!
-        let viewModel = CloudLibraryViewModel(store: testStore)
-        let files = ["f1", "f2"].map {
-            CloudFile(id: $0, name: $0, sizeBytes: nil, mimeType: "video/mp4", playable: true, playbackUrl: nil)
-        }
-        let item = CloudItem(providerId: "torbox", id: "folder", type: .torrent, name: "Season", status: nil, sizeBytes: nil, files: files)
-        let focusedFileKey = "\(item.stableKey):\(files[1].id)"
-        viewModel.openItem = item
-        viewModel.focusedKey = focusedFileKey
-
-        viewModel.play(item: item, file: files[1]) { _, _ in }
-        defer { viewModel.cancelResolving() }
-
-        XCTAssertEqual(viewModel.openItem, item)
-        XCTAssertEqual(viewModel.focusedKey, focusedFileKey)
-    }
-
+final class ScreenAndKeyboardEnumTests: XCTestCase {
     func testTVScreenIsPlayerProperty() {
         let playerScreen = TVScreen.player(
             url: URL(string: "https://example.com/video.mp4")!,
@@ -1781,7 +1655,6 @@ final class CloudLibraryLifecycleTests: XCTestCase {
             resumeFrom: nil
         )
         XCTAssertTrue(playerScreen.isPlayer)
-        XCTAssertFalse(TVScreen.cloudLibrary.isPlayer)
         XCTAssertFalse(TVScreen.main.isPlayer)
     }
 

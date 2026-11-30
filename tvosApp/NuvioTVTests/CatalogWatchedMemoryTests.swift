@@ -480,7 +480,6 @@ final class CatalogWatchedMemoryTests: XCTestCase {
             libraryContext.cacheIdentity
         )
         XCTAssertNil(DetailsNavigationContextTransition.playbackContext(origin: .main, currentLibraryWatchedContext: libraryContext))
-        XCTAssertNil(DetailsNavigationContextTransition.playbackContext(origin: .cloudLibrary, currentLibraryWatchedContext: libraryContext))
         XCTAssertNil(DetailsNavigationContextTransition.playbackContext(origin: .liveTV, currentLibraryWatchedContext: libraryContext))
     }
 

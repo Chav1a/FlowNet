@@ -127,10 +127,10 @@ final class PictureInPictureTests: XCTestCase {
             url: URL(string: "https://example.com/library.mp4")!,
             meta: makeTestMeta(id: "library-title", name: "Library Movie", type: "movie"),
             subtitle: "Library",
-            playbackOrigin: .cloudLibrary
+            playbackOrigin: .liveTV
         )
 
-        XCTAssertEqual(context.playbackOrigin, .cloudLibrary)
+        XCTAssertEqual(context.playbackOrigin, .liveTV)
     }
 
     func testSessionRegistrationAndInvalidation() {

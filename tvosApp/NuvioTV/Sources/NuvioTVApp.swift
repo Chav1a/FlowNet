@@ -323,7 +323,6 @@ enum TVScreen: Equatable, CustomStringConvertible {
     case main
     case details(id: String, type: String)
     case player(url: URL, meta: NuvioMeta, subtitle: String, httpHeaders: [String: String], externalSubtitles: [NuvioSubtitle], resumeFrom: Double?)
-    case cloudLibrary
     /// Browse titles inside one collection folder (catalogs grouped under it).
     case collectionFolder(TVCollectionFolderItem, collectionTitle: String)
     /// All titles from a production company or network.
@@ -338,7 +337,6 @@ enum TVScreen: Equatable, CustomStringConvertible {
         case .main: return "main"
         case let .details(id, type): return "details(\(id), \(type))"
         case let .player(_, meta, _, _, _, _): return "player(\(meta.id), \(meta.name))"
-        case .cloudLibrary: return "cloudLibrary"
         case let .collectionFolder(folder, title): return "collectionFolder(\(folder.id), \(title))"
         case let .productionBrowse(company): return "productionBrowse(\(company.name))"
         case let .personBrowse(person): return "personBrowse(\(person.name))"
@@ -354,7 +352,6 @@ enum TVScreen: Equatable, CustomStringConvertible {
 public enum PlaybackOrigin {
     case main
     case details
-    case cloudLibrary
     case liveTV
 }
 
@@ -625,7 +622,7 @@ struct DetailsNavigationContextTransition {
     ) -> LibraryWatchedContext? {
         switch origin {
         case .details: return currentLibraryWatchedContext
-        case .main, .cloudLibrary, .liveTV: return nil
+        case .main, .liveTV: return nil
         }
     }
 }
@@ -864,7 +861,7 @@ struct ContentView: View {
                         }
                 }
 
-            case .main, .details, .player, .cloudLibrary, .collectionFolder, .productionBrowse, .personBrowse:
+            case .main, .details, .player, .collectionFolder, .productionBrowse, .personBrowse:
                 // The tab view (Home included) stays mounted for the whole
                 // session; Details and Player are presented as overlays on TOP
                 // of it rather than replacing it. Returning therefore leaves
@@ -1606,7 +1603,7 @@ struct ContentView: View {
     private var fullScreenOverlayPresented: Bool {
         if isResolvingContinueWatchingStream { return true }
         switch activeScreen {
-        case .details, .player, .cloudLibrary, .collectionFolder, .productionBrowse, .personBrowse: return true
+        case .details, .player, .collectionFolder, .productionBrowse, .personBrowse: return true
         default: return false
         }
     }
@@ -1669,7 +1666,7 @@ struct ContentView: View {
             leaveDetails()
         case let .player(_, meta, subtitle, _, _, _):
             dismissPlayer(meta: meta, subtitle: subtitle, protectsBackHandoff: true)
-        case .cloudLibrary, .collectionFolder:
+        case .collectionFolder:
             withAnimation(.easeInOut(duration: 0.24)) {
                 activeScreen = .main
             }
@@ -3414,22 +3411,6 @@ struct ContentView: View {
                 .zIndex(2)
             }
 
-            let showCloudLibrary = {
-                if case .cloudLibrary = activeScreen { return true }
-                if activeScreen.isPlayer, playbackOrigin == .cloudLibrary { return true }
-                return false
-            }()
-
-            if showCloudLibrary {
-                cloudLibraryScreen()
-                    .disabled(activeScreen.isPlayer)
-                    .transition(.leavingScreen)
-                    .onDisappear {
-                        detailsDidDisappearGeneration &+= 1
-                    }
-                    .zIndex(1)
-            }
-
             if let collectionContext = presentedCollectionFolder {
                 let folder = collectionContext.folder
                 let collectionTitle = collectionContext.collectionTitle
@@ -3780,24 +3761,6 @@ struct ContentView: View {
                     continueWatchingMenuItem = item
                 }
             },
-            onOpenCloudLibrary: {
-                withAnimation(.easeInOut(duration: 0.28)) {
-                    activeScreen = .cloudLibrary
-                }
-            },
-            onPlayCloudFile: { url, meta in
-                playbackEpisodes = []
-                playbackCurrentEpisode = nil
-                presentPlayback(
-                    url: url,
-                    meta: meta,
-                    subtitle: "",
-                    externalSubtitles: [],
-                    resumeFrom: nil,
-                    origin: .cloudLibrary,
-                    filename: meta.name
-                )
-            },
             onPlayLiveChannel: { url, meta, headers, liveProgrammes in
                 playbackEpisodes = []
                 playbackCurrentEpisode = nil
@@ -3992,35 +3955,6 @@ struct ContentView: View {
                     detailsBackStack.append(.details(transition.backStackEntry))
                     detailsLibraryWatchedContext = transition.activeLibraryWatchedContext
                     activeScreen = .personBrowse(person)
-                }
-            }
-        )
-    }
-
-    private func cloudLibraryScreen() -> some View {
-        let activeProfileId = profileViewModel.activeProfile?.id
-        return CloudLibraryView(
-            store: ProfileSettings.store(for: activeProfileId),
-            onPlay: { [weak profileViewModel] url, meta in
-                guard activeScreen == .cloudLibrary,
-                      profileViewModel?.activeProfile?.id == activeProfileId else {
-                    return
-                }
-                playbackEpisodes = []
-                playbackCurrentEpisode = nil
-                presentPlayback(
-                    url: url,
-                    meta: meta,
-                    subtitle: "",
-                    externalSubtitles: [],
-                    resumeFrom: nil,
-                    origin: .cloudLibrary,
-                    filename: meta.name
-                )
-            },
-            onBack: {
-                withAnimation(.easeInOut(duration: 0.24)) {
-                    activeScreen = .main
                 }
             }
         )
@@ -4597,8 +4531,6 @@ struct ContentView: View {
                 switch playbackOrigin {
                 case .details:
                     dismissalTarget = .details(id: meta.id, type: meta.type)
-                case .cloudLibrary:
-                    dismissalTarget = .cloudLibrary
                 case .liveTV:
                     dismissalTarget = .main
                 case .main:
@@ -4635,9 +4567,6 @@ struct ContentView: View {
                 reopenStreamPickerEpisode = reopenStreamPickerOnDetails ? playbackCurrentEpisode : nil
                 reopenStreamPickerResumePosition = nil
                 activeScreen = .details(id: meta.id, type: meta.type)
-            case .cloudLibrary:
-                detailsLibraryWatchedContext = nil
-                activeScreen = .cloudLibrary
             case .liveTV:
                 detailsLibraryWatchedContext = nil
                 selectedTab = ProfileSettings.current.bool(forKey: SettingsKey.nativeIPTVEnabled) ? .liveTV : .home
@@ -5655,8 +5584,6 @@ private struct TVMainTabView: View {
     /// Long press on a Continue Watching card, which gets its own resume-centric
     /// menu instead of the generic title actions.
     let onLongPressContinueWatching: (ContinueWatchingItem) -> Void
-    let onOpenCloudLibrary: () -> Void
-    let onPlayCloudFile: (URL, NuvioMeta) -> Void
     let onPlayLiveChannel: (URL, NuvioMeta, [String: String], [IPTVProgramme]) -> Void
     var onOpenCalendarEntry: ((CalendarEntry) -> Void)? = nil
     @State private var observedTabSettings: TVMainTabSettings?
@@ -5901,9 +5828,7 @@ private struct TVMainTabView: View {
                     }
                 }
             },
-            onLongPress: onLongPressCard,
-            onOpenCloudLibrary: onOpenCloudLibrary,
-            onPlayCloudFile: onPlayCloudFile
+            onLongPress: onLongPressCard
         )
             .id(activeProfile?.id ?? "none")
     }
