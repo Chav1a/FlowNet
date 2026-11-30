@@ -134,9 +134,6 @@ let appTarget: Target = .target(
     bundleId: bundleID,
     deploymentTargets: .tvOS(tvOSDeployment),
     infoPlist: .file(path: "NuvioTV/Info.plist"),
-    // NuvioTV/AppDelegate.swift is deliberately NOT globbed. It carries
-    // @UIApplicationMain while NuvioTVApp.swift carries @main; compiling both
-    // is a duplicate-entry-point error. The pbxproj excluded it the same way.
     sources: ["NuvioTV/Sources/**/*.swift"],
     resources: [
         "NuvioTV/Images.xcassets",
