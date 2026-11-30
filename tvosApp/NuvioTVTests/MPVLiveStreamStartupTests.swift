@@ -84,19 +84,40 @@ final class MPVLiveStreamStartupTests: XCTestCase {
         // XCTest activities the result bundle keeps for passing and failing runs alike. The waits
         // and assertions below are unchanged.
         func start(_ controller: MPVPlayerViewController, in window: UIWindow, label: String,
-                   createdAt: Date) async {
+                   createdAt: Date, expecting description: String = "First live video frame",
+                   timeout: TimeInterval = 5) async {
             let timeline = MPVStartupTimeline(label: label, createdAt: createdAt)
-            let ready = expectation(description: "First live video frame")
+            let ready = expectation(description: description)
             controller.onFirstFrameReady = { timeline.firstFrameAt = Date(); ready.fulfill() }
             window.rootViewController = controller
             window.makeKeyAndVisible()
             timeline.loadAt = Date()
             controller.load(request)
             let watcher = timeline.watch(controller)
-            await fulfillment(of: [ready], timeout: 5)
+            await fulfillment(of: [ready], timeout: timeout)
             watcher.cancel()
             controller.onFirstFrameReady = nil
             timeline.record(controller)
+        }
+
+        // Cold renderer warm-up, measured on its own. The process's first MPV start also sets up
+        // the renderer (MoltenVK/Vulkan device, libplacebo, shader compilation into Metal): on CI it
+        // took about 2.6 s, against 0.36 s warm and 0.23 s for the restore (run 46366806963), and
+        // sometimes passed 5 s. The handoff below is about teardown and background restoration, so
+        // it runs on a warm renderer with its original 5 s deadlines. 20 s for the cold start is
+        // about 7.5 times that measurement: it absorbs slow shared CI machines, and a renderer that
+        // never produces a frame still fails here.
+        do {
+            let warmUpCreatedAt = Date()
+            let warmUp = MPVPlayerViewController()
+            let warmUpWindow = UIWindow(frame: UIScreen.main.bounds)
+            await start(warmUp, in: warmUpWindow, label: "warm-up", createdAt: warmUpCreatedAt,
+                        expecting: "Cold renderer warm-up first frame", timeout: 20)
+            // Gone before the handoff: no player, layer or observer of it is left to react to the
+            // background and foreground notifications below.
+            warmUp.destroyPlayer()
+            warmUpWindow.isHidden = true
+            warmUpWindow.rootViewController = nil
         }
 
         let previousCreatedAt = Date()
