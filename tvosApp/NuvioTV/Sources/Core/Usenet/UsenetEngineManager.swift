@@ -76,8 +76,7 @@ struct UsenetStreamStats: Equatable, Sendable {
     var summary: String { connectionLine + " · " + cacheLine }
 }
 
-/// Starts and stops the one active Usenet stream, the way
-/// `TorrentEngineManager` does for torrents.
+/// Starts and stops the one active Usenet stream.
 @MainActor
 final class UsenetEngineManager: ObservableObject {
     static let shared = UsenetEngineManager()

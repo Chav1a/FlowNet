@@ -348,6 +348,11 @@ class Workflows(unittest.TestCase):
             '        .local(path: "../Vendor/NodeMobile"),',
             # Nuvio Branding's launch banner (FORK.md, "App Style").
             '        "NuvioTV/NuvioLaunchBanner.png",',
+            # The note on NuvioTV/AppDelegate.swift, which was never compiled (@main is in
+            # NuvioTVApp.swift) and was removed (FORK.md, "Source tree").
+            '    // NuvioTV/AppDelegate.swift is deliberately NOT globbed. It carries',
+            '    // @UIApplicationMain while NuvioTVApp.swift carries @main; compiling both',
+            '    // is a duplicate-entry-point error. The pbxproj excluded it the same way.',
         }
         # Upstream lines FlowNet replaces: its own identity and icons (FORK.md, "What FlowNet changes").
         replaced = {
@@ -414,27 +419,41 @@ class RemovedIntegrations(unittest.TestCase):
         for path in git("ls-files", "tvosApp/*.swift").splitlines():
             self.assertNotRegex(read(path), hosts, path)
 
-    def test_gates_keep_the_integrations_off(self):
-        torrent = read("tvosApp/NuvioTV/Sources/Core/Torrent/TorrentSettings.swift")
-        self.assertRegex(torrent, r"static func isEnabled\(store: UserDefaults = ProfileSettings\.current\) -> Bool \{\s*false\s*\}")
-        engine = read("tvosApp/NuvioTV/Sources/Core/Torrent/TorrentEngineManager.swift")
-        self.assertRegex(engine, r"\) async throws -> URL \{\s*throw TorrentEngineError\.failedToStart\s*\}")
-        provider = read("tvosApp/NuvioTV/Sources/Core/Debrid/DebridProvider.swift")
-        self.assertRegex(provider, r"var hasResolver: Bool \{\s*false\s*\}")
-        resolver = read("tvosApp/NuvioTV/Sources/Core/Debrid/DebridResolver.swift")
-        self.assertRegex(resolver, r"private func provider\(for kind: DebridProviderKind\) -> DebridProvider\? \{\s*nil\s*\}")
-        cloud = read("tvosApp/NuvioTV/Sources/Core/Cloud/CloudLibraryService.swift")
+    def test_removed_integration_code_stays_removed(self):
+        # Since 2026-11-30 the switched-off stubs are gone too (FORK.md, "Removed integrations").
+        tracked = git("ls-files").splitlines()
+        core = "tvosApp/NuvioTV/Sources/Core/"
+        for path in ("Torrent/TorrentEngineManager.swift", "Torrent/TorrentSettings.swift",
+                     "Debrid/DebridResolver.swift", "Debrid/LocalDebridService.swift",
+                     "Debrid/DebridStreamPresentation.swift", "AIO/AIOSettingsSync.swift",
+                     "Plugins/PluginAIOBridge.swift"):
+            self.assertNotIn(core + path, tracked, path)
+        provider = read(core + "Debrid/DebridProvider.swift")
+        for gone in ("protocol DebridProvider", "DebridFileSelection", "DebridRequest", "hasResolver"):
+            self.assertNotIn(gone, provider, gone)
+        cloud = read(core + "Cloud/CloudLibraryService.swift")
         self.assertIn("var isAvailable: Bool { false }", cloud)
         self.assertIn("var connectedProviders: [ConnectedCloudProvider] { [] }", cloud)
-        cache = read("tvosApp/NuvioTV/Sources/Core/Debrid/LocalDebridService.swift")
-        self.assertNotIn("URLRequest", cache)
-        aio = read("tvosApp/NuvioTV/Sources/Core/AIO/AIOStreamsHost.swift")
-        self.assertIn("func startIfWanted() {}", aio)
-        self.assertIn("static var isServingAddon: Bool { false }", aio)
-        for forbidden in ("Process(", "URLSession", "posix_spawn", "dlopen", "NWListener"):
+        aio = read(core + "AIO/AIOStreamsHost.swift")
+        for forbidden in ("Process(", "URLSession", "posix_spawn", "dlopen", "NWListener", "UserDefaults"):
             self.assertNotIn(forbidden, aio, forbidden)
-        sync = read("tvosApp/NuvioTV/Sources/Core/AIO/AIOSettingsSync.swift")
-        self.assertRegex(sync, r"backup: \[String: Any\]\?\n    \) -> \[String: Any\]\? \{\s*existing\s*\}")
+
+    def test_saved_values_and_account_data_stay_compatible(self):
+        core = "tvosApp/NuvioTV/Sources/Core/"
+        # A leftover local address of the built-in AIOStreams is skipped, never asked.
+        streams = read("tvosApp/NuvioTV/Sources/Data/Repository/StreamsRepository.swift")
+        self.assertIn("if AIOStreamsHost.isAIOAddon(url) { continue }", streams)
+        # The account's AIOStreams feature goes back as pulled; it still counts as a settings feature.
+        sync = read(core + "Sync/NuvioSyncService.swift")
+        self.assertIn('private static let aioSettingsFeature = "tvos_aio_settings"', sync)
+        self.assertIn("features[Self.aioSettingsFeature] = features[Self.aioSettingsFeature] as? [String: Any]", sync)
+        self.assertIn("|| aioFeature != nil ||", sync)
+        # Stored debrid values stay readable for the account sync; plugin records keep their field.
+        self.assertIn("enum DebridCredentials", read(core + "Debrid/DebridDeviceAuthorization.swift"))
+        self.assertIn("var throughAIO: Bool?", read(core + "Plugins/PluginModels.swift"))
+        # Turning the plugins on or off still reloads Home's catalogs.
+        self.assertIn("forName: PluginStore.catalogsChangedNotification", sync)
+        self.assertIn("Self.announceCatalogsChanged()", read(core + "Plugins/PluginStore.swift"))
 
     def test_removed_settings_and_tiles_are_absent(self):
         settings = read(SETTINGS)

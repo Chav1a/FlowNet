@@ -2179,9 +2179,8 @@ final class CinemetaCatalogRepository: CatalogRepository {
             return normalizedManifestURL(from: preference.url)
         }
         // Plugins with catalogs, metadata or ratings act as add-ons that exist
-        // only on this Apple TV, and the AIOStreams addon
-        // running on it; never part of the synced add-on list.
-        return installed + PluginAddonRegistry.shared.manifestURLs + AIOStreamsHost.aioAddonURLs(besides: installed)
+        // only on this Apple TV; never part of the synced add-on list.
+        return installed + PluginAddonRegistry.shared.manifestURLs
     }
 
     static func configuredStreamAddonPreferences(in defaults: UserDefaults = ProfileSettings.current) -> [StreamAddonPreference] {

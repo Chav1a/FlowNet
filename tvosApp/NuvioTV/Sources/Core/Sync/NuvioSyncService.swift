@@ -58,11 +58,6 @@ enum ProfileSettingsSnapshot {
                 snapshot[key] = value
             }
         }
-        // AIOStreams in Nuvio: the Apple TV's own keys; synced only when
-        // chosen, which the export decides (AIOSettingsSync).
-        for (key, value) in AIOSettingsSync.observedValues() {
-            snapshot[key] = value
-        }
         return snapshot
     }
 
@@ -382,11 +377,10 @@ final class NuvioSyncManager: ObservableObject {
                 self.homeCollectionsRevision &+= 1
             }
         })
-        // The AIOStreams addon comes and goes with AIOStreams
-        // (it starts after Nuvio). Home loads its catalogs again; nothing is
-        // pushed, as the addon exists on this Apple TV only.
+        // The plugins were turned on or off: Home loads their catalogs again; nothing is
+        // pushed, as the plugins' add-ons exist on this Apple TV only.
         observers.append(center.addObserver(
-            forName: AIOStreamsHost.addonChangedNotification,
+            forName: PluginStore.catalogsChangedNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -3233,6 +3227,9 @@ final class NuvioAPIClient {
     private static let mdbListSettingsFeature = "mdblist_settings"
     /// Shared with Android TV's ThemeSettingsStorage.
     private static let themeSettingsFeature = "theme_settings"
+    /// The built-in AIOStreams' account feature (upstream's `AIOSettingsSync.featureKey`), kept
+    /// unchanged for the user's other Nuvio apps. Fork (FlowNet): see FORK.md.
+    private static let aioSettingsFeature = "tvos_aio_settings"
 
     private let session: URLSession
 
@@ -3813,7 +3810,9 @@ final class NuvioAPIClient {
         let themeFeature = (mobileFeatures[Self.themeSettingsFeature] as? [String: Any])
             ?? (features[Self.themeSettingsFeature] as? [String: Any])
         let usenetFeature = features[UsenetSettingsSync.featureKey] as? [String: Any]
-        let aioFeature = features[AIOSettingsSync.featureKey] as? [String: Any]
+        // Fork (FlowNet): the built-in AIOStreams is removed; its feature is never applied, but it still
+        // counts as a settings feature (FORK.md, "Removed integrations").
+        let aioFeature = features[Self.aioSettingsFeature] as? [String: Any]
         let pluginSettingsFeature = features[PluginSettingsSync.featureKey] as? [String: Any]
 
         guard tvosFeature != nil || layoutSettingsFeature != nil || debridFeature != nil || tmdbFeature != nil || streamBadgeFeature != nil || posterCardStyleFeature != nil || playerFeature != nil || continueWatchingFeature != nil || androidTraktFeature != nil || mdbListFeature != nil || themeFeature != nil || usenetFeature != nil || aioFeature != nil || pluginSettingsFeature != nil else {
@@ -3849,20 +3848,6 @@ final class NuvioAPIClient {
             current: { PluginSettingsVault.settings(scraperID: $0, profileScope: localProfileId) },
             save: { PluginSettingsVault.saveFromAccount($0, scraperID: $1, profileScope: localProfileId) }
         )
-        // AIOStreams in Nuvio: its settings and configuration, when chosen.
-        if let imported = AIOSettingsSync.importPayload(
-            aioFeature,
-            localBackup: AIOStreamsHost.loadBackup(),
-            saveBackup: { backup in
-                guard let data = try? JSONSerialization.data(withJSONObject: backup) else { return false }
-                return AIOStreamsHost.saveBackup(data)
-            }
-        ) {
-            // AIOStreamsHost lives on the main thread; the pull runs off it.
-            Task { @MainActor in
-                AIOStreamsHost.shared.syncedFromAccount(imported)
-            }
-        }
         AddonCatalogRemovalStore.reconcile(in: ProfileSettings.store(for: localProfileId), profileID: localProfileId)
         return true
     }
@@ -4024,11 +4009,9 @@ final class NuvioAPIClient {
             state: PluginStore.loadState(scope: localProfileId),
             settings: { PluginSettingsVault.settings(scraperID: $0, profileScope: localProfileId) }
         )
-        // AIOStreams in Nuvio: only when this Apple TV chose it (password included).
-        features[AIOSettingsSync.featureKey] = AIOSettingsSync.export(
-            existing: features[AIOSettingsSync.featureKey] as? [String: Any],
-            backup: AIOStreamsHost.loadBackup()
-        )
+        // Fork (FlowNet): the account's AIOStreams feature goes back as pulled, for the user's other
+        // Nuvio apps (as upstream's export did with nothing chosen here).
+        features[Self.aioSettingsFeature] = features[Self.aioSettingsFeature] as? [String: Any]
 
         settingsJSON["features"] = features
         if settingsJSON["version"] == nil { settingsJSON["version"] = 1 }

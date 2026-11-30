@@ -16,8 +16,6 @@ enum PluginStreamDiscovery {
         guard normalized == "movie" || normalized == "tv" else { return [] }
         return PluginStore.shared.activeScrapers(for: normalized)
             .filter { scraper in videoID.map { scraper.accepts(id: $0) } ?? true }
-            // One AIOStreams serves comes through it instead.
-            .filter { !PluginAIOBridge.servesThroughAIO($0) }
             .map { Target(groupID: "plugin:\($0.id)", displayName: $0.name, scraper: $0) }
     }
 
@@ -136,7 +134,7 @@ enum PluginStreamDiscovery {
                 let list: Any = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) ?? [Any]()
                 let batch = streams(from: list, providerName: displayName, scraperID: scraperID, logo: logo)
                 guard !batch.isEmpty else { continue }
-                shown += await DebridStreamPresentation.present(streams: batch)
+                shown += batch
                 shownSoFar.set(shown)
                 await onPartial?(AddonStreamGroup(
                     addonId: target.groupID,
@@ -171,9 +169,7 @@ enum PluginStreamDiscovery {
             )
             emitter.finish()
             partials.cancel()
-            let presented = await DebridStreamPresentation.present(
-                streams: streams(from: result, providerName: displayName, scraperID: scraperID, logo: logo)
-            )
+            let presented = streams(from: result, providerName: displayName, scraperID: scraperID, logo: logo)
             return group(presented, error: nil)
         } catch is CancellationError {
             return group([], error: nil)
@@ -217,7 +213,7 @@ enum PluginStreamDiscovery {
     }
 
     /// One plugin result as a Stremio stream object — what ``stream(from:providerName:scraperID:)``
-    /// decodes, and what AIOStreams gets through ``PluginAIOBridge``. nil: nothing playable.
+    /// decodes, and what AIOStreams got through the removed bridge. nil: nothing playable.
     static func stremioObject(from object: [String: Any], providerName: String, scraperID: String? = nil) -> [String: Any]? {
         var stremio: [String: Any] = [:]
         if let url = clean(object["url"]) {

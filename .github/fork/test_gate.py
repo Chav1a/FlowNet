@@ -48,7 +48,10 @@ REQUIRED_SUITES = [
     "FlowNetPhonePageSecurityTests",
     # FlowNet: the removed integrations stay removed (FORK.md, "Removed integrations").
     "FlowNetRemovedIntegrationsTests",
-    "DebridStreamPresentationTests",
+    # Torrent and debrid sources from add-ons are recognised (and left unplayable); Usenet
+    # releases share DebridVideo's sample and video-file checks. DebridStreamPresentationTests
+    # was removed with the debrid presentation code it tested (2026-11-30, FORK.md).
+    "DebridVideoTests",
     "TorrentStreamTests",
 ]
 

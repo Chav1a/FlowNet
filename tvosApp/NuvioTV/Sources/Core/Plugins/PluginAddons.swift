@@ -32,25 +32,13 @@ final class PluginAddonRegistry: @unchecked Sendable {
 
     /// Manifest URLs of the active profile's virtual add-ons, in repository
     /// order. Each carries `?v=<revision>`, so a changed manifest is a new URL
-    /// and Home reloads its rows. A plugin AIOStreams serves now
-    /// (``PluginAIOBridge``) keeps only its ratings here: its
-    /// catalogs and metadata come through AIOStreams.
+    /// and Home reloads its rows.
     var manifestURLs: [URL] {
         lock.lock()
+        defer { lock.unlock() }
         loadIfNeeded()
-        let all = urls
-        let snapshot = entries
-        lock.unlock()
-        return all.compactMap { url in
-            guard let key = url.pathComponents.dropFirst().first,
-                  let entry = snapshot[key],
-                  PluginAIOBridge.servesThroughAIO(entry.scraper) else { return url }
-            return snapshot[key + Self.ratingsOnlySuffix]?.manifestURL
-        }
+        return urls
     }
-
-    /// The key of a plugin's virtual add-on with its ratings only.
-    static let ratingsOnlySuffix = "r"
 
     func entry(key: String) -> Entry? {
         lock.lock()
@@ -99,13 +87,6 @@ final class PluginAddonRegistry: @unchecked Sendable {
                   let url = URL(string: "https://\(host)/\(key)/manifest.json?v=\(revision)") else { continue }
             entries[key] = Entry(key: key, scraper: scraper, manifest: data, manifestURL: url)
             urls.append(url)
-            // Its ratings alone, for while AIOStreams serves the rest.
-            if let ratings = Self.manifest(for: scraper, only: [PluginResources.ratings]),
-               let ratingsData = try? JSONSerialization.data(withJSONObject: ratings, options: [.sortedKeys]),
-               let ratingsURL = URL(string: "https://\(host)/\(key)\(ratingsOnlySuffix)/manifest.json?v=\(revision)") {
-                let ratingsKey = key + ratingsOnlySuffix
-                entries[ratingsKey] = Entry(key: ratingsKey, scraper: scraper, manifest: ratingsData, manifestURL: ratingsURL)
-            }
         }
         return (entries, urls)
     }

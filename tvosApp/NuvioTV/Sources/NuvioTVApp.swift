@@ -1814,11 +1814,10 @@ struct ContentView: View {
             .first { $0.id == id }?.folder
     }
 
-    /// AIOStreams (when it starts with Nuvio), and the plugins' repository
-    /// updates once the first screen has loaded. Out of `body`: its long chain of
+    /// The plugins' repository updates once the first screen has loaded (Fork (FlowNet): the
+    /// built-in AIOStreams it also started is removed). Out of `body`: its long chain of
     /// modifiers is all the type checker gets through in time.
     private func startAIOStreamsAndPlugins() {
-        AIOStreamsHost.shared.startIfWanted()
         Task(priority: .utility) {
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             await PluginStore.shared.appBecameActive()
@@ -2884,7 +2883,6 @@ struct ContentView: View {
             } catch {
                 PlaybackStartupTiming.cancel(token: startupBenchmarkToken)
                 if PictureInPictureManager.shared.activeCoordinator?.torrentStreamSourceURL != url {
-                    await TorrentEngineManager.shared.stopActiveStream(for: url)
                     await UsenetEngineManager.shared.stopActiveStream(for: url)
                 }
                 guard partyLaunchID == mark, !Task.isCancelled else { return }
@@ -3351,7 +3349,6 @@ struct ContentView: View {
             let sourceURL = PictureInPictureManager.shared.activeCoordinator?.torrentStreamSourceURL
             Task {
                 guard let sourceURL else { return }
-                await TorrentEngineManager.shared.stopActiveStream(for: sourceURL)
                 await UsenetEngineManager.shared.stopActiveStream(for: sourceURL)
             }
         }
@@ -4097,12 +4094,10 @@ struct ContentView: View {
         let resolvedSeriesId = seriesMetaId ?? StreamQualityTags.seriesId(fromContentId: contentId)
         let metaIdForTags = resolvedSeriesId.isEmpty ? contentId : resolvedSeriesId
 
-        let debrid = DebridResolver(store: store)
         let useTopResult = (store.object(forKey: SettingsKey.smartStreamUseTopResult) as? Bool) ?? false
         let preserveAddonOrder = (store.object(forKey: SettingsKey.preserveAddonStreamOrder) as? Bool) ?? false
         let preferBingeGroup = (store.object(forKey: SettingsKey.streamAutoPlayPreferBingeGroup) as? Bool) ?? true
         let reuseBingeGroup = (store.object(forKey: SettingsKey.streamAutoPlayReuseBingeGroup) as? Bool) ?? true
-        let includeDebridOrTorrent = debrid.isEnabled || TorrentSettings.isEnabled()
         let preferredTags = (preferBingeGroup || reuseBingeGroup)
             ? LastStreamQualityStore.load(metaId: metaIdForTags, profileId: profileId)
                 ?? LastStreamQualityStore.load(metaId: contentId, profileId: profileId)
@@ -4111,7 +4106,8 @@ struct ContentView: View {
         let ranked = StreamPickerListBuilder.automaticStreams(
             streams: streams,
             sortOption: StreamSortOption.configured(in: store),
-            includeDebrid: includeDebridOrTorrent,
+            // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
+            includeDebrid: false,
             cachedOnly: cachedOnly,
             preserveAddonStreams: preserveAddonOrder,
             episodeTarget: resolvedEpisodeTarget,
@@ -4130,82 +4126,8 @@ struct ContentView: View {
             }
 
             if candidate.isDebridResolvable {
-                PlaybackStartupTiming.markSourcePicked(stream: candidate, token: startupToken)
-                var resolvedURL: URL? = nil
-                var resolvedFilename = candidate.filename
-                var resolvedVideoSize = candidate.videoSize
-                var providerName = debrid.selectedKind.rawValue
-                if debrid.isEnabled {
-                    let result = await debrid.resolvedURL(
-                        for: candidate,
-                        season: resolvedEpisodeTarget?.season,
-                        episode: resolvedEpisodeTarget?.episode
-                    )
-                    if case let .success(url, filename, videoSize)? = result {
-                        resolvedURL = url
-                        resolvedFilename = filename ?? candidate.filename
-                        resolvedVideoSize = videoSize ?? candidate.videoSize
-                    } else if case .rateLimited? = result {
-                        print("[NuvioTVApp] Debrid provider \(providerName) rate-limited (HTTP 429); halting candidate sweep.")
-                        break
-                    }
-                }
-                if resolvedURL == nil,
-                   TorrentSettings.isEnabled(),
-                   let infoHash = candidate.effectiveInfoHash,
-                   !infoHash.isEmpty,
-                   !TorrentEngineManager.isExcluded(
-                       infoHash: infoHash,
-                       fileIdx: candidate.effectiveFileIdx,
-                       filename: candidate.filename,
-                       excludedPlaybackURLs: excludingURLs
-                   ) {
-                    do {
-                        resolvedURL = try await TorrentEngineManager.shared.startStream(
-                            infoHash: infoHash,
-                            fileIdx: candidate.effectiveFileIdx,
-                            trackers: candidate.sources,
-                            filename: candidate.filename
-                        )
-                        providerName = "P2P Torrent"
-                    } catch {
-                        print("[NuvioTVApp] Next episode torrent stream error: \(error)")
-                    }
-                }
-                guard let url = resolvedURL else { continue }
-                if let resolvedEpisodeTarget,
-                   resolvedEpisodeTarget.match(filename: resolvedFilename ?? "") == .mismatch
-                    || resolvedEpisodeTarget.match(url: url) == .mismatch {
-                    continue
-                }
-                if excludingURLs.contains(url.absoluteString) { continue }
-                PlaybackStartupTiming.markDebridResolved(token: startupToken)
-                LastStreamQualityStore.save(
-                    metaId: metaIdForTags,
-                    stream: candidate,
-                    profileId: profileId
-                )
-                BingeGroupStore.save(
-                    seriesId: metaIdForTags,
-                    stream: candidate,
-                    profileId: profileId
-                )
-                return PreparedNextStream(
-                    url: url,
-                    httpHeaders: candidate.httpHeaders ?? [:],
-                    subtitleLine: subtitleLine,
-                    subtitles: candidate.subtitles,
-                    streamName: candidate.name,
-                    streamDescription: candidate.description,
-                    filename: resolvedFilename,
-                    addonName: candidate.addonName,
-                    videoSize: resolvedVideoSize,
-                    videoHash: candidate.videoHash,
-                    provider: providerName,
-                    bingeGroup: candidate.bingeGroup ?? StreamQualityTags.syntheticBingeGroup(for: candidate),
-                    trickplayURL: candidate.trickplayURL,
-                    sourceID: candidate.id
-                )
+                // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
+                continue
             }
 
             guard let urlString = candidate.directURL, let rawURL = URL(string: urlString),
@@ -4253,7 +4175,6 @@ struct ContentView: View {
         episodeTarget: StreamEpisodeTarget?
     ) -> [NuvioStream] {
         let store = ProfileSettings.store(for: profileId)
-        let debrid = DebridResolver(store: store)
         let cachedOnlyPreference = (store.object(forKey: SettingsKey.cachedOnlyStreams) as? Bool) ?? false
         let cachedOnly = SmartPlaybackSelector.effectiveCachedOnly(
             cachedOnlyPreference,
@@ -4266,7 +4187,8 @@ struct ContentView: View {
             groups: [],
             selectedAddonId: nil,
             sortOption: sortOption,
-            includeDebrid: debrid.isEnabled || TorrentSettings.isEnabled(),
+            // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
+            includeDebrid: false,
             cachedOnly: cachedOnly,
             preserveAddonStreams: preserveAddonOrder,
             includeUnknownCacheStatus: true,
@@ -4331,73 +4253,12 @@ struct ContentView: View {
     ) async -> PreparedNextStream? {
         guard stream.unavailabilityReason == nil else { return nil }
         PlaybackStartupTiming.markSourcePicked(stream: stream, token: startupToken)
-        let store = ProfileSettings.store(for: profileId)
-        let debrid = DebridResolver(store: store)
-        let (season, episode) = seasonEpisode(fromContentId: contentId)
         let metaIdForTags = seriesMetaId ?? StreamQualityTags.seriesId(fromContentId: contentId)
         let bingeGroup = stream.bingeGroup ?? StreamQualityTags.syntheticBingeGroup(for: stream)
 
         if stream.isDebridResolvable {
-            var resolvedURL: URL? = nil
-            var resolvedFilename = stream.filename
-            var resolvedVideoSize = stream.videoSize
-            var providerName = debrid.selectedKind.rawValue
-            if debrid.isEnabled {
-                let result = await debrid.resolvedURL(
-                    for: stream,
-                    season: season,
-                    episode: episode
-                )
-                if case let .success(url, filename, videoSize)? = result {
-                    resolvedURL = url
-                    resolvedFilename = filename ?? stream.filename
-                    resolvedVideoSize = videoSize ?? stream.videoSize
-                } else if case .rateLimited? = result {
-                    print("[NuvioTVApp] Debrid provider \(providerName) rate-limited (HTTP 429) for stream.")
-                    return nil
-                }
-            }
-            if resolvedURL == nil, TorrentSettings.isEnabled(), let infoHash = stream.effectiveInfoHash, !infoHash.isEmpty {
-                do {
-                    resolvedURL = try await TorrentEngineManager.shared.startStream(
-                        infoHash: infoHash,
-                        fileIdx: stream.effectiveFileIdx,
-                        trackers: stream.sources,
-                        filename: stream.filename
-                    )
-                    providerName = "P2P Torrent"
-                } catch {
-                    print("[NuvioTVApp] Chosen torrent stream error: \(error)")
-                }
-            }
-            guard let url = resolvedURL else { return nil }
-            PlaybackStartupTiming.markDebridResolved(token: startupToken)
-            LastStreamQualityStore.save(
-                metaId: metaIdForTags,
-                stream: stream,
-                profileId: profileId
-            )
-            BingeGroupStore.save(
-                seriesId: metaIdForTags,
-                stream: stream,
-                profileId: profileId
-            )
-            return PreparedNextStream(
-                url: url,
-                httpHeaders: stream.httpHeaders ?? [:],
-                subtitleLine: subtitleLine,
-                subtitles: stream.subtitles,
-                streamName: stream.name,
-                streamDescription: stream.description,
-                filename: resolvedFilename,
-                addonName: stream.addonName,
-                videoSize: resolvedVideoSize,
-                videoHash: stream.videoHash,
-                provider: providerName,
-                bingeGroup: bingeGroup,
-                trickplayURL: stream.trickplayURL,
-                sourceID: stream.id
-            )
+            // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
+            return nil
         }
 
         guard let urlString = stream.directURL, let rawURL = URL(string: urlString),

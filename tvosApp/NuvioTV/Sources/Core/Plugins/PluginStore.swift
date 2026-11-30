@@ -122,17 +122,17 @@ final class PluginStore: ObservableObject {
             PluginInstancePool.shared.retireAll(idleOnly: false)
             PluginLoopbackServer.shared.stop()
         }
-        PluginAIOBridge.changed()
+        Self.announceCatalogsChanged()
     }
 
-    /// "Through AIOStreams" (``PluginAIOBridge``).
-    func setScraperThroughAIO(_ id: String, enabled: Bool) {
-        ensureLoaded()
-        guard let index = state.scrapers.firstIndex(where: { $0.id == id }) else { return }
-        state.scrapers[index].throughAIO = enabled ? true : nil
-        persist()
-        if enabled, state.pluginsEnabled { PluginLoopbackServer.shared.ensureRunning() }
-        PluginAIOBridge.changed()
+    /// Posted (on the main queue) when the plugins are turned on or off: Home loads its catalogs
+    /// again. Fork (FlowNet): formerly posted by the removed AIOStreams bridge, under its name.
+    nonisolated static let catalogsChangedNotification = Notification.Name("nuvio.aio.experiment.addonChanged")
+
+    nonisolated private static func announceCatalogsChanged() {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: catalogsChangedNotification, object: nil)
+        }
     }
 
     func setScraperEnabled(_ id: String, enabled: Bool) {

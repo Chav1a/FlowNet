@@ -39,8 +39,8 @@ final class StreamsRepository: ObservableObject {
 
     // MARK: - Request key
 
-    /// Fork (FlowNet): nil when some source searches the title: a stream add-on, a plugin, AIOStreams
-    /// or built-in Usenet, which never needs a stream add-on. Otherwise the empty list's reason: what
+    /// Fork (FlowNet): nil when some source searches the title: a stream add-on, a plugin or built-in
+    /// Usenet, which never needs a stream add-on. Otherwise the empty list's reason: what
     /// built-in Usenet still needs when it is set up, else [otherwise] (an add-on reason).
     nonisolated static func nothingToSearchReason(
         sources: Int,
@@ -496,8 +496,6 @@ final class StreamsRepository: ObservableObject {
         )
 
         let enabledURLs = addonManifestURLs
-        // AIOStreams is still starting: its group waits for it.
-        let startingAIO = AIOStreamsHost.startingAddonURL(besides: enabledURLs) != nil
         // Plugin scrapers run beside the add-ons, one group each (Android parity); an AniList
         // title is asked by its IMDb id, as add-ons that don't take anilist: ids are.
         let pluginVideoId = await Self.pluginVideoId(for: videoId)
@@ -511,7 +509,7 @@ final class StreamsRepository: ObservableObject {
         let builtInUsenetNotReady = builtInUsenet ? nil : BuiltInUsenetService.notReadyReason(type: type)
 
         if let reason = Self.nothingToSearchReason(
-            sources: enabledURLs.count + pluginTargets.count + (startingAIO ? 1 : 0),
+            sources: enabledURLs.count + pluginTargets.count,
             builtInUsenetReady: builtInUsenet, builtInUsenetNotReady: builtInUsenetNotReady,
             otherwise: .noAddonsConfigured
         ) {
@@ -536,26 +534,18 @@ final class StreamsRepository: ObservableObject {
         // An AniList title: add-ons that don't take anilist: ids are asked by Kitsu or IMDb.
         let alternatives = await Self.aniListAlternatives(
             for: videoId, type: type, resource: "stream", manifests: enabledURLs.compactMap { manifestsByURL[$0] })
-        // The AIOStreams addon may be asked by the converted id as well.
-        let aioAlternatives = await Self.aioAlternatives(
-            for: videoId, have: alternatives, aioPresent: enabledURLs.contains(where: AIOStreamsHost.isAIOAddon))
         guard !Task.isCancelled else { return }
 
         // Preserve configured order; only include stream-capable, id-compatible add-ons.
         var targets: [StreamAddonTarget] = []
         for url in enabledURLs {
             guard let manifest = manifestsByURL[url] else { continue }
-            let requestIds: [String]
-            if AIOStreamsHost.isAIOAddon(url) {
-                // The AIOStreams addon may be asked by two ids (an AniList title).
-                requestIds = AIOStreamsHost.requestIDs(videoId: videoId, alternatives: aioAlternatives) {
-                    manifest.supportsResource("stream", type: type, id: $0)
-                }
-            } else {
-                requestIds = AniListStreamIds.requestID(
-                    for: manifest, resource: "stream", type: type, videoId: videoId, alternatives: alternatives
-                ).map { [$0] } ?? []
-            }
+            // Fork (FlowNet): a leftover address of the removed built-in AIOStreams is never asked
+            // (FORK.md, "Removed integrations").
+            if AIOStreamsHost.isAIOAddon(url) { continue }
+            let requestIds = AniListStreamIds.requestID(
+                for: manifest, resource: "stream", type: type, videoId: videoId, alternatives: alternatives
+            ).map { [$0] } ?? []
             guard !requestIds.isEmpty else { continue }
             let displayName = CinemetaCatalogRepository.streamAddonDisplayName(
                 for: url,
@@ -573,7 +563,7 @@ final class StreamsRepository: ObservableObject {
         }
 
         if let reason = Self.nothingToSearchReason(
-            sources: targets.count + pluginTargets.count + (startingAIO ? 1 : 0),
+            sources: targets.count + pluginTargets.count,
             builtInUsenetReady: builtInUsenet, builtInUsenetNotReady: builtInUsenetNotReady,
             otherwise: .noCompatibleAddons
         ) {
@@ -599,9 +589,7 @@ final class StreamsRepository: ObservableObject {
             )
         } + pluginTargets.map {
             AddonStreamGroup(addonId: $0.groupID, displayName: $0.displayName, streams: [], isLoading: true, error: nil)
-        } + (startingAIO
-            ? [AddonStreamGroup(addonId: Self.startingAIOGroupID, displayName: "AIOStreams", streams: [], isLoading: true, error: nil)]
-            : []) + (builtInUsenet ? [BuiltInUsenetService.loadingGroup] : [])
+        } + (builtInUsenet ? [BuiltInUsenetService.loadingGroup] : [])
         state = StreamsDiscoveryState(
             requestKey: requestKey,
             revision: state.revision &+ 1,
@@ -615,13 +603,6 @@ final class StreamsRepository: ObservableObject {
             for target in targets {
                 group.addTask { [weak self] in
                     await Self.fetchAddonGroup(target: target, type: type, videoId: videoId) { [weak self] partial in
-                        await self?.applyPartial(partial, requestKey: requestKey)
-                    }
-                }
-            }
-            if startingAIO {
-                group.addTask { [weak self] in
-                    await Self.fetchStartingAIOGroup(type: type, videoId: videoId) { [weak self] partial in
                         await self?.applyPartial(partial, requestKey: requestKey)
                     }
                 }
@@ -682,8 +663,7 @@ final class StreamsRepository: ObservableObject {
         )
     }
 
-    /// Streams a group got while it still searches — a plugin's, or the first
-    /// of the AIOStreams addon's two answers; ignored once the
+    /// Streams a group got while it still searches (a plugin's); ignored once the
     /// group has finished (the final list wins).
     private func applyPartial(_ partial: AddonStreamGroup, requestKey: String) {
         guard activeRequestKey == requestKey,
@@ -728,9 +708,8 @@ final class StreamsRepository: ObservableObject {
         let displayName: String
         let manifestURL: URL
         let logo: String?
-        /// The ids it is asked by; [] = the title's own. One: the title's own, or for an
-        /// AniList title an add-on doesn't take, its Kitsu or IMDb id. Two (the
-        /// AIOStreams addon for an AniList title): asked by both at once, merged.
+        /// The id it is asked by; [] = the title's own. One: the title's own, or for an
+        /// AniList title an add-on doesn't take, its Kitsu or IMDb id.
         var requestIds: [String] = []
     }
 
@@ -784,64 +763,11 @@ final class StreamsRepository: ObservableObject {
         return await AniListStreamIds.alternatives(for: videoId).first { $0.hasPrefix("tt") } ?? videoId
     }
 
-    /// The converted ids of an AniList title for the AIOStreams addon
-    /// (AIOStreams' "Anime searches"), also when no other add-on needs them or "Ask Other
-    /// Add-ons" is off: that setting decides for AIOStreams.
-    nonisolated static func aioAlternatives(for videoId: String, have alternatives: [String], aioPresent: Bool) async -> [String] {
-        guard aioPresent, AniListMetaBuilder.isAniListID(videoId) || AnimeSource.isOtherSourceTitle(videoId),
-              AIOStreamsHost.animeRequestSetting != .aniList else { return alternatives }
-        guard alternatives.isEmpty else { return alternatives }
-        return await AniListStreamIds.convertedIDs(for: videoId)
-    }
-
     typealias PartialGroupHandler = @Sendable (AddonStreamGroup) async -> Void
 
     private struct GroupUpdate {
         let addonId: String
         let group: AddonStreamGroup
-    }
-
-    // The AIOStreams addon while AIOStreams starts.
-    private static let startingAIOGroupID = "aio.experiment.starting"
-
-    /// Waits (up to 20 s) for AIOStreams to start, then asks its addon like
-    /// any other; the group replaces the waiting one.
-    private static func fetchStartingAIOGroup(
-        type: String,
-        videoId: String,
-        onPartial: PartialGroupHandler? = nil
-    ) async -> GroupUpdate {
-        let waiting = AddonStreamGroup(addonId: startingAIOGroupID, displayName: "AIOStreams", streams: [], isLoading: false, error: nil)
-        guard let url = await AIOStreamsHost.waitForAddon(seconds: 20) else {
-            return GroupUpdate(addonId: startingAIOGroupID, group: waiting)
-        }
-        let manifests = await loadManifestsConcurrently(urls: [url])
-        guard let manifest = manifests[url] else {
-            return GroupUpdate(addonId: startingAIOGroupID, group: waiting)
-        }
-        let alternatives = await aioAlternatives(for: videoId, have: [], aioPresent: true)
-        let requestIds = AIOStreamsHost.requestIDs(videoId: videoId, alternatives: alternatives) {
-            manifest.supportsResource("stream", type: type, id: $0)
-        }
-        guard !requestIds.isEmpty else {
-            return GroupUpdate(addonId: startingAIOGroupID, group: waiting)
-        }
-        let target = StreamAddonTarget(
-            addonId: stableAddonId(manifest: manifest, manifestURL: url),
-            displayName: CinemetaCatalogRepository.streamAddonDisplayName(for: url, manifestName: manifest.displayName),
-            manifestURL: url,
-            logo: manifest.logo,
-            requestIds: requestIds
-        )
-        // The first of two answers goes in the waiting group's place.
-        let waitingID = startingAIOGroupID
-        let partial: PartialGroupHandler? = onPartial.map { handler -> PartialGroupHandler in
-            { group in
-                await handler(AddonStreamGroup(addonId: waitingID, displayName: group.displayName, streams: group.streams, isLoading: true, error: nil))
-            }
-        }
-        let update = await fetchAddonGroup(target: target, type: type, videoId: videoId, onPartial: partial)
-        return GroupUpdate(addonId: startingAIOGroupID, group: update.group)
     }
 
     /// Stable instance id matching Android: `addon:<manifestId>:<manifestUrl>`.
@@ -866,12 +792,7 @@ final class StreamsRepository: ObservableObject {
         videoId: String,
         onPartial: PartialGroupHandler? = nil
     ) async -> GroupUpdate {
-        // AIOStreams listening again after the Home screen.
-        await AIOStreamsHost.waitWhileWaking(for: target.manifestURL)
         let ids = target.requestIds.isEmpty ? [videoId] : target.requestIds
-        if ids.count > 1 {
-            return await fetchMergedAddonGroup(target: target, type: type, ids: ids, onPartial: onPartial)
-        }
         guard let streamURL = AddonTransportUrls.buildResourceURL(
             manifestURL: target.manifestURL,
             resource: "stream",
@@ -892,7 +813,7 @@ final class StreamsRepository: ObservableObject {
 
         do {
             let streams = try await fetchStreamsRetrying(from: streamURL, target: target)
-            let presentedStreams = await DebridStreamPresentation.present(streams: streams)
+            let presentedStreams = streams
             return GroupUpdate(
                 addonId: target.addonId,
                 group: AddonStreamGroup(
@@ -932,113 +853,6 @@ final class StreamsRepository: ObservableObject {
                 attempt += 1
             }
         }
-    }
-
-    /// The AIOStreams addon asked by two ids at once (an
-    /// AniList title, AIOStreams' "Anime searches"). The first answer shows
-    /// at once; the group is the streams of both, in the order of the ids,
-    /// each once. The times go to the AIOStreams log and sheet.
-    private static func fetchMergedAddonGroup(
-        target: StreamAddonTarget,
-        type: String,
-        ids: [String],
-        onPartial: PartialGroupHandler?
-    ) async -> GroupUpdate {
-        let begin = Date()
-        var results: [Int: Result<[NuvioStream], Error>] = [:]
-        var seconds: [Int: TimeInterval] = [:]
-        await withTaskGroup(of: (Int, Result<[NuvioStream], Error>, TimeInterval).self) { group in
-            for (index, id) in ids.enumerated() {
-                group.addTask {
-                    let start = Date()
-                    guard let url = AddonTransportUrls.buildResourceURL(
-                        manifestURL: target.manifestURL, resource: "stream", type: type, id: id
-                    ) else {
-                        return (index, .failure(URLError(.badURL)), 0)
-                    }
-                    do {
-                        let streams = try await fetchStreamsRetrying(from: url, target: target)
-                        return (index, .success(streams), Date().timeIntervalSince(start))
-                    } catch {
-                        return (index, .failure(error), Date().timeIntervalSince(start))
-                    }
-                }
-            }
-            for await (index, result, took) in group {
-                results[index] = result
-                seconds[index] = took
-                if results.count < ids.count, let onPartial, case .success(let streams) = result, !streams.isEmpty {
-                    let presented = await DebridStreamPresentation.present(streams: streams)
-                    await onPartial(AddonStreamGroup(addonId: target.addonId, displayName: target.displayName, streams: presented, isLoading: true, error: nil))
-                }
-            }
-        }
-        let lists = ids.indices.compactMap { try? results[$0]?.get() }
-        let merged = mergeStreamLists(lists)
-        let parts = ids.indices.map { index -> String in
-            let id = ids[index]
-            let took = String(format: "%.1f s", seconds[index] ?? 0)
-            switch results[index] {
-            case .success(let streams): return "\(id) \(streams.count) in \(took)"
-            case .failure(let error): return "\(id) failed (\((error as? URLError)?.code == .timedOut ? "timed out" : error.localizedDescription)) after \(took)"
-            case .none: return "\(id) -"
-            }
-        }
-        let summary = parts.joined(separator: " · ")
-            + " · together \(merged.count) in \(String(format: "%.1f s", Date().timeIntervalSince(begin)))"
-        AIOStreamsHost.shared.noteAnimeSearch(summary)
-
-        guard !lists.isEmpty else {
-            var message = "No answer"
-            if case .failure(let error) = results[0] {
-                message = (error as? URLError)?.code == .timedOut ? "Timed out" : error.localizedDescription
-            }
-            return GroupUpdate(
-                addonId: target.addonId,
-                group: AddonStreamGroup(addonId: target.addonId, displayName: target.displayName, streams: [], isLoading: false, error: message)
-            )
-        }
-        let presented = await DebridStreamPresentation.present(streams: merged)
-        return GroupUpdate(
-            addonId: target.addonId,
-            group: AddonStreamGroup(addonId: target.addonId, displayName: target.displayName, streams: presented, isLoading: false, error: nil)
-        )
-    }
-
-    /// Answers of one add-on to several requests as one list, in order: a
-    /// stream a later answer repeats is left out — the same address, or the
-    /// same torrent file or file (name and size) under the same name (so the
-    /// same file through two debrid services stays twice). Within one answer
-    /// nothing is left out.
-    nonisolated static func mergeStreamLists(_ lists: [[NuvioStream]]) -> [NuvioStream] {
-        var seen = Set<String>()
-        var merged: [NuvioStream] = []
-        for list in lists {
-            var added = Set<String>()
-            for stream in list {
-                let keys = streamIdentityKeys(stream)
-                if keys.contains(where: seen.contains) { continue }
-                merged.append(stream)
-                added.formUnion(keys)
-            }
-            seen.formUnion(added)
-        }
-        return merged
-    }
-
-    nonisolated private static func streamIdentityKeys(_ stream: NuvioStream) -> [String] {
-        let label = stream.name ?? ""
-        var keys: [String] = []
-        if let url = stream.url, !url.isEmpty {
-            keys.append("url:\(url)")
-        }
-        if let hash = stream.infoHash?.lowercased(), !hash.isEmpty {
-            keys.append("hash:\(hash):\(stream.fileIdx ?? -1):\(label)")
-        }
-        if let file = stream.filename?.lowercased(), !file.isEmpty, let size = stream.videoSize, size > 0 {
-            keys.append("file:\(file):\(size):\(label)")
-        }
-        return keys
     }
 
     enum StreamRequestRetryPolicy {
@@ -1104,7 +918,6 @@ final class StreamsRepository: ObservableObject {
         await withTaskGroup(of: (URL, StreamAddonManifest?).self) { group in
             for url in missing {
                 group.addTask {
-                    await AIOStreamsHost.waitWhileWaking(for: url)
                     let manifest = await fetchManifest(url)
                     return (url, manifest)
                 }
@@ -1258,7 +1071,6 @@ final class StreamsRepository: ObservableObject {
     }
 
     private static func fetchSubtitles(from url: URL, source: String) async -> [NuvioSubtitle] {
-        await AIOStreamsHost.waitWhileWaking(for: url)
         do {
             var request = URLRequest(url: url)
             request.timeoutInterval = 8

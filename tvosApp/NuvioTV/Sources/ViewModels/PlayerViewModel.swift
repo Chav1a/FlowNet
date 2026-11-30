@@ -872,10 +872,6 @@ class PlayerViewModel: ObservableObject {
     private let loadTimeoutSeconds: UInt64 = 30
     /// Test hook to override the watchdog window sleep duration without changing reported seconds.
     var loadWatchdogSleepNanosecondsOverride: UInt64?
-    /// Upper bound on cumulative startup waiting while an active P2P torrent swarm makes progress.
-    var loadWatchdogMaxTorrentTimeoutSeconds: UInt64 = TorrentStartupWatchdogTracker.defaultMaxTotalTimeoutSeconds
-    /// Test hook for reading live P2P torrent stats for a stream URL (`nil` for non-torrent streams).
-    var activeTorrentWatchdogStatsProvider: ((String?) -> SwarmStats?)?
 
     init(
         sessionCoordinator suppliedCoordinator: PlaybackSessionCoordinator? = nil,
@@ -1741,7 +1737,7 @@ class PlayerViewModel: ObservableObject {
             self.currentEpisodeVideo = currentEpisode
         }
         // Usenet streams use the same local-server lifecycle as torrents.
-        if TorrentEngineManager.shared.activeStreamURL == url || UsenetEngineManager.shared.activeStreamURL == url {
+        if UsenetEngineManager.shared.activeStreamURL == url {
             sessionCoordinator.torrentStreamSourceURL = url
         }
         self.activeStreamURL = url.absoluteString
@@ -2383,27 +2379,17 @@ class PlayerViewModel: ObservableObject {
               isIncomingWatchPartyEpisode(plan.episode, matching: media),
               PlaybackStartupTiming.isActive(token: startupToken) else {
             PlaybackStartupTiming.cancel(token: startupToken)
-            if let prepared,
-               PictureInPictureManager.shared.activeCoordinator?.torrentStreamSourceURL != prepared.url {
-                await TorrentEngineManager.shared.stopActiveStream(for: prepared.url)
-            }
             return false
         }
         guard await waitUntilReady(), !Task.isCancelled, isCurrent(),
               nextEpisode?.id == plan.episode.id,
               isIncomingWatchPartyEpisode(plan.episode, matching: media) else {
             PlaybackStartupTiming.cancel(token: startupToken)
-            if PictureInPictureManager.shared.activeCoordinator?.torrentStreamSourceURL != prepared.url {
-                await TorrentEngineManager.shared.stopActiveStream(for: prepared.url)
-            }
             return false
         }
         let accepted = await plan.complete(transitionID, context, media, plan.episode, prepared, startupToken)
         guard accepted else {
             PlaybackStartupTiming.cancel(token: startupToken)
-            if PictureInPictureManager.shared.activeCoordinator?.torrentStreamSourceURL != prepared.url {
-                await TorrentEngineManager.shared.stopActiveStream(for: prepared.url)
-            }
             return false
         }
         return true
@@ -2599,13 +2585,6 @@ class PlayerViewModel: ObservableObject {
               lastAdvancedEpisodeId != next.id,
               (EpisodeReleasePolicy.hasAired(next.released) || EpisodeReleasePolicy.isAiringToday(next.released)),
               let resolver = resolveNextStream else { return }
-        // The on-device P2P torrent engine plays one torrent at a time: starting the next
-        // episode's torrent ahead would stop the one playing now (a rewind then found no source
-        // and the player switched to another). While a P2P torrent plays, the next episode is
-        // resolved when it actually begins.
-        let currentStreamURL = activeStreamURL.flatMap { URL(string: $0) }
-        guard currentStreamURL == nil || TorrentEngineManager.shared.activeStreamURL != currentStreamURL else { return }
-
         guard preResolvedNextEpisodeId != next.id, preResolvedNextEpisodeTask == nil else { return }
         // The Usenet engine plays one stream at a time: starting the next episode's Usenet
         // stream ahead would stop the one playing now (a rewind then found no source and the
@@ -3224,16 +3203,6 @@ class PlayerViewModel: ObservableObject {
 
     // MARK: Load timeout watchdog
 
-    private func activeTorrentWatchdogStats(for urlString: String?) -> SwarmStats? {
-        if let provider = activeTorrentWatchdogStatsProvider {
-            return provider(urlString)
-        }
-        guard TorrentEngineManager.shared.isActiveStreamURL(urlString) else {
-            return nil
-        }
-        return TorrentEngineManager.shared.activeStats
-    }
-
     private func startLoadWatchdog() {
         loadWatchdogTask?.cancel()
         loadWatchdogTask = nil
@@ -3249,12 +3218,6 @@ class PlayerViewModel: ObservableObject {
         }
         let timeoutSeconds = loadTimeoutSeconds
         let sleepNanoseconds = loadWatchdogSleepNanosecondsOverride ?? (timeoutSeconds * 1_000_000_000)
-        let torrentTracker = activeTorrentWatchdogStats(for: targetURL).map {
-            TorrentStartupWatchdogTracker(
-                initialDownloadedBytes: $0.downloadedBytes,
-                maxTotalTimeoutSeconds: loadWatchdogMaxTorrentTimeoutSeconds
-            )
-        }
         loadWatchdogTask = Task { [weak self] in
             @MainActor func isStillPending(_ vm: PlayerViewModel) -> Bool {
                 !Task.isCancelled
@@ -3273,20 +3236,7 @@ class PlayerViewModel: ObservableObject {
             guard let self, isStillPending(self) else { return }
             var elapsedTimeout = timeoutSeconds
 
-            if var tracker = torrentTracker {
-                var keepWaiting = true
-                while keepWaiting, let torrentStats = self.activeTorrentWatchdogStats(for: targetURL) {
-                    switch tracker.evaluateWindow(windowSeconds: timeoutSeconds, stats: torrentStats) {
-                    case .waitAnotherWindow(let reason):
-                        elapsedTimeout += timeoutSeconds
-                        print("[TVTrace] ⏳ [LOAD_WATCHDOG_GRACE] P2P torrent startup is still in progress (\(reason)). Allowing an additional \(timeoutSeconds)s (\(elapsedTimeout)s total).")
-                        try? await Task.sleep(nanoseconds: sleepNanoseconds)
-                        guard isStillPending(self) else { return }
-                    case .timeOut:
-                        keepWaiting = false
-                    }
-                }
-            } else if self.sessionCoordinator.shouldGrantStartupWatchdogGrace(
+            if self.sessionCoordinator.shouldGrantStartupWatchdogGrace(
                 generation: targetGeneration,
                 graceAlreadyGranted: self.loadWatchdogGraceGranted
             ) {
@@ -4703,8 +4653,7 @@ class PlayerViewModel: ObservableObject {
         let snapshot = try watchPartyRoomCreationSnapshot()
         guard snapshot.media.key == roomMedia.key,
               let sourceURL = URL(string: snapshot.sourceURL),
-              ["http", "https"].contains(sourceURL.scheme?.lowercased() ?? ""),
-              TorrentEngineManager.shared.activeStreamURL?.absoluteString != snapshot.sourceURL else {
+              ["http", "https"].contains(sourceURL.scheme?.lowercased() ?? "") else {
             throw WatchPartyStreamError.unsupportedSource
         }
         let source = NuvioStream(
@@ -4995,7 +4944,6 @@ class PlayerViewModel: ObservableObject {
         if let sourceURL {
             // Server URLs carry unique session tokens; a delayed exit cannot stop a successor.
             Task {
-                await TorrentEngineManager.shared.stopActiveStream(for: sourceURL)
                 await UsenetEngineManager.shared.stopActiveStream(for: sourceURL)
             }
         }
@@ -5696,13 +5644,6 @@ class PlayerViewModel: ObservableObject {
             nextMessage = L10n.string("player_loading_preparing", fallback: "Preparing stream…")
         } else if let coordinatorToast = sessionCoordinator.statusToast, !coordinatorToast.isEmpty {
             nextMessage = coordinatorToast
-        } else if TorrentEngineManager.shared.isStreaming {
-            let stats = TorrentEngineManager.shared.activeStats
-            if stats.connectedSeeds > 0 || stats.connectedPeers > 0 {
-                nextMessage = L10n.string("player_torrent_connecting_peers", fallback: "Connecting to peers…")
-            } else {
-                nextMessage = L10n.string("player_torrent_starting_engine", fallback: "Starting P2P engine…")
-            }
         } else if engine.isAwaitingDisplaySwitch {
             nextMessage = L10n.string("player_matching_display_mode", fallback: "Matching display mode…")
         } else if isLoadingExternalSubtitles && !hasRenderedFirstFrame {

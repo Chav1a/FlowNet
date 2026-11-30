@@ -320,8 +320,8 @@ struct PluginScraperRecord: Codable, Identifiable, Equatable {
     /// Developer Mode: the code was uploaded from the setup page and is used
     /// instead of the repository's until it is reverted.
     var uploadedCode: Bool?
-    /// "Through AIOStreams": the plugin reaches AIOStreams
-    /// in Nuvio as an add-on, and Nuvio shows it only there (``PluginAIOBridge``).
+    /// Upstream's "Through AIOStreams" choice. Fork (FlowNet): the built-in AIOStreams is removed
+    /// and nothing reads this; it is kept so stored plugin records keep their value (FORK.md).
     var throughAIO: Bool?
 
     func supports(type: String) -> Bool {

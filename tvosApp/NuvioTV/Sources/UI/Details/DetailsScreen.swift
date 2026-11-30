@@ -110,7 +110,6 @@ struct DetailsScreen: View {
     @State private var preResolvedStreamId: String? = nil
     @State private var preResolvedEpisode: NuvioVideo? = nil
     @State private var preResolvedEpisodeSubtitle: String = ""
-    @State private var preFetchDebridTask: Task<Void, Never>? = nil
     @State private var backgroundPreResolutionTask: Task<Void, Never>? = nil
     @State private var preResolvedDuration: TimeInterval? = nil
     @State private var streamDiscoveryDuration: TimeInterval? = nil
@@ -120,7 +119,7 @@ struct DetailsScreen: View {
     @State private var preResolutionIdentity: DetailsBackgroundResolutionIdentity?
     @State private var preResolutionGeneration: UInt64 = 0
     @State private var prewarmedSavedTarget: DetailsSavedPlaybackTarget?
-    /// True while a torrent stream is being resolved through the debrid provider,
+    /// True while a picked Usenet stream starts (Fork (FlowNet): formerly also debrid resolving),
     /// so the picker can keep its spinner up instead of appearing to hang.
     @State private var isResolvingDebrid = false
 
@@ -1070,7 +1069,7 @@ struct DetailsScreen: View {
 
     private func cleanupPreFetchedResources() {
         playbackPrewarmer.endContext()
-        if preFetchDebridTask != nil || preResolvedURL != nil || backgroundPreResolutionTask != nil {
+        if preResolvedURL != nil || backgroundPreResolutionTask != nil {
             print("[PreFetch] 🛑 Details view dismissed — cancelled pending background pre-resolution tasks and cleaned up pre-loaded resources.")
         }
         backgroundPreResolutionTask?.cancel()
@@ -1083,8 +1082,6 @@ struct DetailsScreen: View {
         preResolutionGeneration &+= 1
         backgroundPreResolutionTask?.cancel()
         backgroundPreResolutionTask = nil
-        preFetchDebridTask?.cancel()
-        preFetchDebridTask = nil
         preResolutionIdentity = nil
         preResolvedStream = nil
         preResolvedURL = nil
@@ -1170,13 +1167,6 @@ struct DetailsScreen: View {
             streamDiscoveryDuration = Date().timeIntervalSince(start)
         }
 
-        // If a debrid link is already actively resolving in the background for this target,
-        // do not run redundant auto-selection passes that would compete or churn.
-        guard preFetchDebridTask == nil else { return }
-
-        let debrid = DebridResolver(store: ProfileSettings.current)
-        let debridIsEnabled = debrid.isEnabled
-        let torrentIsEnabled = TorrentSettings.isEnabled()
         let cachedOnlyPreference = (ProfileSettings.current.object(forKey: SettingsKey.cachedOnlyStreams) as? Bool) ?? false
         let activeProfileId = ProfileSettings.activeProfileID
         let preferredTags = LastStreamQualityStore.load(metaId: meta.id, profileId: activeProfileId)
@@ -1210,7 +1200,8 @@ struct DetailsScreen: View {
                     streams: streams,
                     groups: streamGroups,
                     sortOption: sortOption,
-                    includeDebrid: debridIsEnabled || torrentIsEnabled,
+                    // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
+                    includeDebrid: false,
                     cachedOnly: cachedOnly,
                     preserveAddonStreams: preserveAddonOrder,
                     includeUnknownCacheStatus: true,
@@ -1291,9 +1282,6 @@ struct DetailsScreen: View {
                 return
             }
         }
-        // A stream revision for the same candidate must not restart an active
-        // debrid resolution.
-        if preFetchDebridTask != nil { return }
 
         let discDuration = streamDiscoveryDuration ?? (viewModel.prefetchStartTime.map { Date().timeIntervalSince($0) } ?? 0)
         streamDiscoveryDuration = discDuration
@@ -1314,61 +1302,8 @@ struct DetailsScreen: View {
             return
         }
 
-        guard candidate.isDebridResolvable && smartStreamSelection else { return }
-
-        let resolutionGeneration = preResolutionGeneration
-        preFetchDebridTask = Task { @MainActor in
-            let t0_debrid = Date()
-            let season = currentEpisode?.season
-            let episode = currentEpisode?.episode
-            let resolver = DebridResolver(store: ProfileSettings.current)
-            var resolvedURL: URL? = nil
-            var debridFilename: String? = nil
-            var debridVideoSize: Int64? = nil
-            var episodeMismatch = false
-            if resolver.isEnabled,
-               !Task.isCancelled,
-               self.backgroundStreamPreFetch,
-               self.preResolutionGeneration == resolutionGeneration {
-                let result = await resolver.resolvedURL(for: candidate, season: season, episode: episode)
-                if case let .success(url, filename, videoSize)? = result {
-                    if let target = self.streamEpisodeTarget(for: currentEpisode, meta: meta),
-                       target.match(filename: filename ?? "") == .mismatch
-                            || target.match(url: url) == .mismatch {
-                        episodeMismatch = true
-                    } else {
-                        resolvedURL = url
-                        debridFilename = filename
-                        debridVideoSize = videoSize
-                    }
-                }
-            }
-            guard !Task.isCancelled,
-                  self.isDetailsPlaybackContextActive,
-                  !self.didHandOffPlayback,
-                  self.preResolutionGeneration == resolutionGeneration,
-                  let latestIdentity = self.preResolutionIdentity,
-                  latestIdentity == identity else { return }
-            self.preFetchDebridTask = nil
-            if episodeMismatch {
-                self.resetPreResolutionCandidate()
-                return
-            }
-            guard let url = resolvedURL else { return }
-            let resolvedCandidate = latestIdentity.candidate
-            let debridElapsed = Date().timeIntervalSince(t0_debrid)
-            self.preResolvedURL = url
-            self.preResolvedFilename = debridFilename
-            self.preResolvedVideoSize = debridVideoSize
-            self.preResolvedStream = resolvedCandidate
-            self.preResolvedStreamId = latestIdentity.streamID
-            self.preResolvedEpisode = currentEpisode
-            self.preResolvedEpisodeSubtitle = currentEpisode.map { "S\($0.season) · E\($0.episode) · \($0.title)" } ?? ""
-            self.preResolvedDuration = debridElapsed
-            self.maybeWarmPreResolvedURL(url, candidate: resolvedCandidate, meta: meta, episode: currentEpisode)
-            print("[PreFetch] ⚡️ Pre-resolved Debrid link in background in \(String(format: "%.3fs", debridElapsed))!")
-            print("[PreFetch] ✅ Stream URL ready; startup prewarm requested when supported.")
-        }
+        // Fork (FlowNet): only direct sources are prepared ahead; torrent and debrid sources
+        // can't play (FORK.md, "Removed integrations").
     }
 
     private func maybeWarmPreResolvedURL(
@@ -1553,7 +1488,6 @@ struct DetailsScreen: View {
 
     private func automaticStreamCandidates(meta: NuvioMeta, episode: NuvioVideo?) -> [NuvioStream] {
         let store = ProfileSettings.current
-        let debrid = DebridResolver(store: store)
         let cachedOnlyPreference = store.object(forKey: SettingsKey.cachedOnlyStreams) as? Bool ?? false
         let cachedOnly = SmartPlaybackSelector.effectiveCachedOnly(cachedOnlyPreference, contentType: meta.type)
         let preserveAddonOrder = store.object(forKey: SettingsKey.preserveAddonStreamOrder) as? Bool ?? false
@@ -1566,7 +1500,8 @@ struct DetailsScreen: View {
             streams: viewModel.uiState.streams,
             groups: viewModel.uiState.streamGroups,
             sortOption: StreamSortOption.configured(in: store),
-            includeDebrid: debrid.isEnabled || TorrentSettings.isEnabled(),
+            // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
+            includeDebrid: false,
             cachedOnly: cachedOnly,
             preserveAddonStreams: preserveAddonOrder,
             includeUnknownCacheStatus: true,
@@ -1749,107 +1684,12 @@ struct DetailsScreen: View {
             isSmartPlaybackPending = false
             return
         }
-        let selectedEpisode = activeRequestedEpisode
-        let season = selectedEpisode?.season
-        let episode = selectedEpisode?.episode
-        isResolvingDebrid = true
-        isPreparingPlayback = true
-        Task {
-            let debridResolver = DebridResolver(store: ProfileSettings.current)
-            var resolvedURL: URL? = nil
-            var debridFilename: String? = nil
-            var debridVideoSize: Int64? = nil
-            var rateLimited = false
-            var episodeMismatch = false
-            if debridResolver.isEnabled {
-                let result = await debridResolver
-                    .resolvedURL(for: stream, season: season, episode: episode)
-                if case let .success(url, filename, videoSize)? = result {
-                    if automated,
-                       let selectedEpisode,
-                       let target = streamEpisodeTarget(for: selectedEpisode, meta: meta),
-                       target.match(filename: filename ?? "") == .mismatch
-                            || target.match(url: url) == .mismatch {
-                        episodeMismatch = true
-                    } else {
-                        resolvedURL = url
-                        debridFilename = filename
-                        debridVideoSize = videoSize
-                    }
-                } else if case .rateLimited? = result {
-                    rateLimited = true
-                }
-            }
-
-            if !episodeMismatch, resolvedURL == nil, TorrentSettings.isEnabled(), let infoHash = stream.effectiveInfoHash, !infoHash.isEmpty {
-                do {
-                    resolvedURL = try await TorrentEngineManager.shared.startStream(
-                        infoHash: infoHash,
-                        fileIdx: stream.effectiveFileIdx,
-                        trackers: stream.sources,
-                        filename: stream.filename
-                    )
-                } catch {
-                    print("[DetailsScreen] Torrent stream start failed: \(error)")
-                }
-            }
-
-            await MainActor.run {
-                guard PlaybackStartupTiming.isActive(token: startupToken) else { return }
-                if episodeMismatch, let selectedEpisode {
-                    showEpisodeMismatchAndReturnToPicker(selectedEpisode, startupToken: startupToken)
-                    return
-                }
-                isResolvingDebrid = false
-                if let url = resolvedURL {
-                    PlaybackStartupTiming.markDebridResolved(token: startupToken)
-                    isStreamPickerPresented = false
-                    isPreparingPlayback = true
-                    isSmartPlaybackPending = false
-                    if !stream.isNotPlayable { armExternalPlayerTimeoutIfNeeded(player: player) }
-                    if self.startupBenchmarkToken == startupToken {
-                        self.startupBenchmarkToken = nil
-                    }
-                    let resumePos = pendingStreamPickerResumePosition
-                    pendingStreamPickerResumePosition = nil
-                    dispatchPlayback(
-                        url.absoluteString,
-                        stream.httpHeaders ?? [:],
-                        meta,
-                        pendingEpisodeSubtitle,
-                        stream.subtitles,
-                        pendingEpisode,
-                        orderedEpisodes(for: meta),
-                        player,
-                        nil,
-                        debridFilename ?? stream.filename,
-                        debridVideoSize ?? stream.videoSize,
-                        stream.videoHash,
-                        resumePos,
-                        startupToken,
-                        stream.id,
-                        stream.isNotPlayable
-                    )
-                } else {
-                    cancelStartupRequest(token: startupToken)
-                    isPreparingPlayback = false
-                    isSmartPlaybackPending = false
-                    isStreamPickerPresented = true
-                    if rateLimited {
-                        print("[DetailsScreen] Debrid provider rate limit reached (HTTP 429).")
-                    }
-                }
-            }
-        }
-    }
-
-    private func showEpisodeMismatchAndReturnToPicker(_ episode: NuvioVideo, startupToken: UUID) {
+        // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations"),
+        // so the picker comes back, as it did when such a source resolved to nothing.
+        guard PlaybackStartupTiming.isActive(token: startupToken) else { return }
         cancelStartupRequest(token: startupToken)
-        isResolvingDebrid = false
         isPreparingPlayback = false
         isSmartPlaybackPending = false
-        streamPickerAvailabilityMessage =
-            "Resolved file does not match S\(episode.season)E\(episode.episode). Choose another source."
         isStreamPickerPresented = true
     }
 
@@ -12848,7 +12688,9 @@ private struct TvStreamPickerOverlay: View {
     }
 
     private var showsCachedOnlyFilter: Bool {
-        DebridResolver(store: ProfileSettings.current).isEnabled && SmartPlaybackSelector.effectiveCachedOnly(true, contentType: meta.type)
+        // Fork (FlowNet): the cached-only filter served debrid accounts, which are removed
+        // (FORK.md, "Removed integrations").
+        false
     }
 
     /// Inputs that may change the visible stream list (not focus).
@@ -13116,9 +12958,7 @@ private struct TvStreamPickerOverlay: View {
 
     private func select(_ stream: NuvioStream, player: ExternalPlayer?) {
         guard let reason = stream.unavailabilityReason else {
-            let hasDebrid = DebridResolver(store: ProfileSettings.current).isEnabled
-            let hasP2P = TorrentSettings.isEnabled()
-            if stream.isTorrentStream && !hasDebrid && !hasP2P {
+            if stream.isTorrentStream {
                 // Fork (FlowNet TV): no torrent playback, so a torrent-only source can't play.
                 // Said with the picker's own unavailable alert. See FORK.md.
                 unavailableAlertMessage = L10n.string(
@@ -13783,8 +13623,7 @@ private struct TvStreamPickerOverlay: View {
                 }
             }
 
-            // Torrent streams take a moment to cache/unrestrict on the debrid
-            // provider; cover the panel so it doesn't look frozen.
+            // A Usenet stream takes a moment to start; cover the panel so it doesn't look frozen.
             if isResolvingDebrid {
                 VStack(spacing: 24) {
                     ProgressView()
@@ -13794,15 +13633,6 @@ private struct TvStreamPickerOverlay: View {
                     Text(L10n.string("details_preparing_stream", fallback: "Preparing stream"))
                         .font(.system(size: 30, weight: .semibold))
                         .foregroundColor(.white.opacity(0.74))
-
-                    if TorrentEngineManager.shared.isStreaming,
-                       let stage = TorrentEngineManager.shared.startupStage {
-                        Text(stage)
-                            .font(.system(size: 18, weight: .medium, design: .monospaced))
-                            .foregroundColor(.white.opacity(0.65))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 40)
-                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black.opacity(0.55))
