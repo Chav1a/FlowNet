@@ -169,8 +169,7 @@ struct AboutSettingsView: View {
     }
 }
 
-/// Local attributions for components this tvOS build actually ships with.
-/// Settings → About → Sideload Updates: installing NuvioTV updates with the
+/// Settings → About → Sideload Updates: installing app updates with the
 /// user's atvloadly server, the self-hosted signer many Apple TV users
 /// sideload with. Everything here is off until "Use atvloadly" is turned on.
 private struct SideloadUpdatesSheet: View {
@@ -293,6 +292,7 @@ private struct SideloadUpdatesSheet: View {
     }
 }
 
+/// Local attributions for components this tvOS build actually ships with.
 private struct LicensesAttributionsSheet: View {
     let accentColor: Color
     @Environment(\.dismiss) private var dismiss

@@ -520,12 +520,6 @@ private struct PluginLogSheet: View {
 
     @State private var entries: [PluginLogEntry] = []
 
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
-
     var body: some View {
         SettingsFeatureSettingsSheet(
             title: L10n.format("tvos_settings_plugin_logs_title", fallback: "%@ Logs", scraper.name),
@@ -551,7 +545,7 @@ private struct PluginLogSheet: View {
                 }
 
                 ForEach(entries.reversed()) { entry in
-                    PluginLogLine(entry: entry, time: Self.timeFormatter.string(from: entry.date))
+                    PluginLogLine(entry: entry, time: pluginLogTimeFormatter.string(from: entry.date))
                 }
             }
             .settingsEntryAnchor()
@@ -606,12 +600,6 @@ private struct PluginTestSheet: View {
     @State private var running: PluginTester.Sample?
     @State private var report: PluginTester.Report?
 
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
-
     var body: some View {
         SettingsFeatureSettingsSheet(
             title: L10n.format("tvos_settings_plugin_test_title", fallback: "Test %@", scraper.name),
@@ -655,7 +643,7 @@ private struct PluginTestSheet: View {
                     }
 
                     ForEach(report.log) { entry in
-                        PluginLogLine(entry: entry, time: Self.timeFormatter.string(from: entry.date))
+                        PluginLogLine(entry: entry, time: pluginLogTimeFormatter.string(from: entry.date))
                     }
                 }
             }
@@ -935,3 +923,10 @@ private struct PluginWebSetupSheet: View {
         }
     }
 }
+
+/// Times on the plugin log and test sheets.
+private let pluginLogTimeFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "HH:mm:ss"
+    return formatter
+}()

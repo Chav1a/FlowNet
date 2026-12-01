@@ -1077,11 +1077,11 @@ private struct SettingsSwatchButton: View {
                         Circle()
                             .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
                     )
-                .overlay(
-                    Circle()
-                        .strokeBorder(ringColor, lineWidth: isFocused ? AppFocusOutline.width : (isSelected ? 4 : 0))
-                        .padding(-4)
-                )
+                    .overlay(
+                        Circle()
+                            .strokeBorder(ringColor, lineWidth: isFocused ? AppFocusOutline.width : (isSelected ? 4 : 0))
+                            .padding(-4)
+                    )
 
                 Text(swatch.label)
                     .font(.system(size: 14, weight: .bold))
@@ -1207,36 +1207,10 @@ extension View {
 struct ClearPresentationBackgroundIfAvailable: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
-        #if os(iOS)
-        if #available(iOS 16.4, *) {
-            content.presentationBackground(.clear)
-        } else {
-            content
-        }
-        #elseif os(tvOS)
         if #available(tvOS 16.4, *) {
             content.presentationBackground(.clear)
         } else {
             content
-        }
-        #else
-        content
-        #endif
-    }
-}
-
-private struct SettingsSearchGlassBackground<S: InsettableShape>: ViewModifier {
-    let filled: Bool
-    let shape: S
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if filled {
-            content.background(Color.white, in: shape)
-        } else if #available(tvOS 26.0, *), AppleTVCapability.current.supportsLiquidGlass {
-            content.glassEffect(.regular, in: shape)
-        } else {
-            content.background(.ultraThinMaterial, in: shape)
         }
     }
 }

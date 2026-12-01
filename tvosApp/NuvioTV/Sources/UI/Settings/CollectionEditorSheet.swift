@@ -346,10 +346,6 @@ struct CollectionEditorSheet: View {
         folders.append(Self.makeEmptyFolder(title: ""))
     }
 
-    private func appendSource(_ source: [String: Any], at index: Int) {
-        saveSource(source, inFolder: index, atSource: nil)
-    }
-
     private func saveSource(_ source: [String: Any], inFolder folderIndex: Int, atSource sourceIndex: Int?) {
         guard folders.indices.contains(folderIndex) else { return }
         var sources = (folders[folderIndex]["sources"] as? [[String: Any]]) ?? []
