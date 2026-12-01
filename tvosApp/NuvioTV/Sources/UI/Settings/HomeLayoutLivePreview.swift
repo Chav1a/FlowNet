@@ -307,12 +307,12 @@ struct HomeLayoutLivePreview: View {
                     if landscapePosters {
                         ForEach(0..<2, id: \.self) { idx in
                             let item = movies[idx % movies.count]
-                            miniLandscapeCard(width: 172, height: 98, item: item)
+                            miniPosterCard(width: 172, height: 98, item: item, isLandscape: true)
                         }
                     } else {
                         ForEach(0..<5, id: \.self) { idx in
                             let item = movies[idx % movies.count]
-                            miniPortraitCard(width: 66, height: 98, item: item)
+                            miniPosterCard(width: 66, height: 98, item: item)
                         }
                     }
                 }
@@ -326,12 +326,12 @@ struct HomeLayoutLivePreview: View {
                     if landscapePosters {
                         ForEach(2..<5, id: \.self) { idx in
                             let item = movies[idx % movies.count]
-                            miniLandscapeCard(width: 172, height: 40, item: item, isPeeking: true)
+                            miniPosterCard(width: 172, height: 40, item: item, isLandscape: true, isPeeking: true)
                         }
                     } else {
                         ForEach(2..<8, id: \.self) { idx in
                             let item = movies[idx % movies.count]
-                            miniPortraitCard(width: 66, height: 40, item: item, isPeeking: true)
+                            miniPosterCard(width: 66, height: 40, item: item, isPeeking: true)
                         }
                     }
                 }
@@ -349,7 +349,7 @@ struct HomeLayoutLivePreview: View {
                 HStack(spacing: 8) {
                     ForEach(0..<8, id: \.self) { idx in
                         let item = movies[idx % movies.count]
-                        miniPortraitCard(width: 62, height: 86, item: item, isFocused: idx == 0)
+                        miniPosterCard(width: 62, height: 86, item: item, isFocused: idx == 0)
                     }
                 }
             }
@@ -360,7 +360,7 @@ struct HomeLayoutLivePreview: View {
                 HStack(spacing: 8) {
                     ForEach(1..<9, id: \.self) { idx in
                         let item = movies[idx % movies.count]
-                        miniPortraitCard(width: 62, height: 86, item: item)
+                        miniPosterCard(width: 62, height: 86, item: item)
                     }
                 }
             }
@@ -388,7 +388,7 @@ struct HomeLayoutLivePreview: View {
                         : min(itemsPerRow * 2, previewLimit)
                     ForEach(0..<previewCount, id: \.self) { idx in
                         let item = movies[idx % movies.count]
-                        miniPortraitCard(width: 75, height: heroEnabled ? 80 : 92, item: item, isFocused: idx == 0)
+                        miniPosterCard(width: 75, height: heroEnabled ? 80 : 92, item: item, isFocused: idx == 0)
                     }
                 }
                 .frame(width: CGFloat(itemsPerRow) * 75 + CGFloat(itemsPerRow - 1) * 10, alignment: .leading)
@@ -397,16 +397,17 @@ struct HomeLayoutLivePreview: View {
         }
     }
 
-    // MARK: - Mini Portrait Card
+    // MARK: - Mini Poster Card
 
-    private func miniPortraitCard(
+    private func miniPosterCard(
         width: CGFloat,
         height: CGFloat,
         item: MovieItem,
+        isLandscape: Bool = false,
         isFocused: Bool = false,
         isPeeking: Bool = false
     ) -> some View {
-        let radius = cardCornerRadius(forWidth: width, isLandscape: false)
+        let radius = cardCornerRadius(forWidth: width, isLandscape: isLandscape)
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
 
         return VStack(alignment: .leading, spacing: 2) {
@@ -418,63 +419,6 @@ struct HomeLayoutLivePreview: View {
                 )
 
                 // Watched checkmark badge (like Project Hail Mary in screenshot)
-                if item.hasWatchedBadge && !isPeeking {
-                    Circle()
-                        .fill(Color(red: 0.10, green: 0.75, blue: 0.40))
-                        .frame(width: 12, height: 12)
-                        .overlay(
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 7, weight: .heavy))
-                                .foregroundColor(.white)
-                        )
-                        .padding(4)
-                }
-            }
-            .frame(width: width, height: height)
-            .clipShape(shape)
-            .modifier(
-                LiquidGlassCardModifier(
-                    cornerRadius: radius,
-                    isFocused: isFocused,
-                    isEnabled: liquidGlassCards
-                )
-            )
-            .overlay(
-                shape
-                    .stroke(
-                        isFocused ? AppFocusOutline.color : Color.clear,
-                        lineWidth: isFocused ? 2 : 0
-                    )
-            )
-
-            if posterLabels && !isPeeking {
-                Text(item.title)
-                    .font(.system(size: 7, weight: isFocused ? .bold : .medium))
-                    .foregroundColor(isFocused ? .white : .white.opacity(0.65))
-                    .lineLimit(1)
-                    .frame(width: width, alignment: .leading)
-            }
-        }
-    }
-
-    private func miniLandscapeCard(
-        width: CGFloat,
-        height: CGFloat,
-        item: MovieItem,
-        isFocused: Bool = false,
-        isPeeking: Bool = false
-    ) -> some View {
-        let radius = cardCornerRadius(forWidth: width, isLandscape: true)
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-
-        return VStack(alignment: .leading, spacing: 2) {
-            ZStack(alignment: .topTrailing) {
-                LinearGradient(
-                    colors: item.colors,
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-
                 if item.hasWatchedBadge && !isPeeking {
                     Circle()
                         .fill(Color(red: 0.10, green: 0.75, blue: 0.40))

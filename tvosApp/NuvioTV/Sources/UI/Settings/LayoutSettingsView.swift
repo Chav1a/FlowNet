@@ -302,8 +302,7 @@ struct LayoutDiscoverySettingsView: View {
                     accentColor: accentColor
                 )
                 .onChange(of: continueWatchingVisible) { _, _ in
-                    NotificationCenter.default.post(name: TraktSettingsStore.continueWatchingChangedNotification, object: nil)
-                    NotificationCenter.default.post(name: ContinueWatchingStore.changedNotification, object: nil)
+                    notifyContinueWatchingChanged()
                 }
 
                 SettingsToggleRow(
@@ -318,8 +317,7 @@ struct LayoutDiscoverySettingsView: View {
                 .opacity(continueWatchingVisible ? 1 : 0.46)
                 .disabled(!continueWatchingVisible)
                 .onChange(of: continueWatchingLandscape) { _, _ in
-                    NotificationCenter.default.post(name: TraktSettingsStore.continueWatchingChangedNotification, object: nil)
-                    NotificationCenter.default.post(name: ContinueWatchingStore.changedNotification, object: nil)
+                    notifyContinueWatchingChanged()
                 }
 
                 SettingsOptionRow(
@@ -340,8 +338,7 @@ struct LayoutDiscoverySettingsView: View {
                     }
                 }
                 .onChange(of: continueWatchingSort) { _, _ in
-                    NotificationCenter.default.post(name: TraktSettingsStore.continueWatchingChangedNotification, object: nil)
-                    NotificationCenter.default.post(name: ContinueWatchingStore.changedNotification, object: nil)
+                    notifyContinueWatchingChanged()
                 }
 
                 SettingsToggleRow(
@@ -687,6 +684,12 @@ struct LayoutDiscoverySettingsView: View {
         }
     }
 
+    /// Continue Watching on Home rebuilds when either store says its settings changed.
+    private func notifyContinueWatchingChanged() {
+        NotificationCenter.default.post(name: TraktSettingsStore.continueWatchingChangedNotification, object: nil)
+        NotificationCenter.default.post(name: ContinueWatchingStore.changedNotification, object: nil)
+    }
+
     private func refreshSummaryCounts() {
         refreshHomeCatalogSummaryCount()
         refreshCollectionsSummaryCount()
@@ -699,11 +702,7 @@ struct LayoutDiscoverySettingsView: View {
     }
 
     private func refreshHomeCatalogSummaryCount() {
-        homeCatalogSummaryCount = layoutVisibleHomeCatalogRows().filter { row in
-            row.id != TVHomeSection.continueWatchingId
-                && row.id != TVHomeSection.upcomingId
-                && !row.id.hasPrefix(TVHomeSection.collectionIdPrefix)
-        }.count
+        homeCatalogSummaryCount = layoutVisibleHomeCatalogRows().filter(isCatalogRow).count
     }
 
     private func refreshCollectionsSummaryCount() {
@@ -799,12 +798,16 @@ private struct HeroCatalogSelectionRow: View {
         // it has no items to draw a hero from — so it is not offered here.
         let visibility = TVHomeCatalogOrder.homeVisibilityContext()
         catalogs = layoutVisibleHomeCatalogRows().filter {
-            $0.id != TVHomeSection.continueWatchingId
-                && $0.id != TVHomeSection.upcomingId
-                && !$0.id.hasPrefix(TVHomeSection.collectionIdPrefix)
-                && TVHomeCatalogOrder.isRowEnabled($0, context: visibility)
+            isCatalogRow($0) && TVHomeCatalogOrder.isRowEnabled($0, context: visibility)
         }
     }
+}
+
+/// A catalog row: not Continue Watching, Upcoming or a collection.
+private func isCatalogRow(_ row: TVHomeCatalogOrder.SnapshotRow) -> Bool {
+    row.id != TVHomeSection.continueWatchingId
+        && row.id != TVHomeSection.upcomingId
+        && !row.id.hasPrefix(TVHomeSection.collectionIdPrefix)
 }
 
 /// The Home snapshot intentionally keeps hidden rows so they can be restored.
