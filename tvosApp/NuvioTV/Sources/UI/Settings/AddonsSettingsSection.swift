@@ -275,26 +275,14 @@ struct AddonsSettingsSection: View {
                             canMoveDown: index < syncedAddons.count - 1,
                             onEnabledChange: { isEnabled in setAddonEnabled(at: index, isEnabled: isEnabled) },
                             onRename: {
-                                if renamingAddonID == addon.id {
-                                    renamingAddonID = nil
-                                    renamingText = ""
-                                } else {
-                                    renamingAddonID = addon.id
-                                    renamingText = addon.customName ?? addon.name
-                                }
+                                toggleRenaming(addon)
                             },
                             onDelete: {
-                                if renamingAddonID == addon.id {
-                                    renamingAddonID = nil
-                                    renamingText = ""
-                                }
+                                if renamingAddonID == addon.id { stopRenaming() }
                                 removeAddon(at: index)
                             },
                             onMove: { up in
-                                if renamingAddonID == addon.id {
-                                    renamingAddonID = nil
-                                    renamingText = ""
-                                }
+                                if renamingAddonID == addon.id { stopRenaming() }
                                 moveAddon(at: index, up: up)
                             }
                         )
@@ -313,8 +301,7 @@ struct AddonsSettingsSection: View {
                                     saveRenamedAddon(at: index)
                                 }
                                 AddonReorderButton(systemImage: "xmark", disabled: false) {
-                                    renamingAddonID = nil
-                                    renamingText = ""
+                                    stopRenaming()
                                 }
                             }
                             .padding(.leading, 20)
@@ -392,8 +379,7 @@ struct AddonsSettingsSection: View {
             ? (syncedAddons[index].manifestID ?? CinemetaCatalogRepository.streamAddonName(for: syncedAddons[index].url))
             : trimmed
         persistSyncedAddons()
-        renamingAddonID = nil
-        renamingText = ""
+        stopRenaming()
     }
 
     /// Finalizing the URL field is an add operation, not just a local settings
@@ -420,16 +406,10 @@ struct AddonsSettingsSection: View {
         }
 
         CinemetaCatalogRepository.setConfiguredStreamAddonPreferences(preferences)
-        streamAddonManifestURL = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestURL) ?? ""
-        streamAddonManifestURLs = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestURLs) ?? ""
-        streamAddonManifestStates = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestStates) ?? ""
+        reloadManifestSettings()
         addonURLInput = ""
         addonNameInput = ""
-        NotificationCenter.default.post(
-            name: NuvioSyncManager.addonOrderChangedNotification,
-            object: preferences,
-            userInfo: [NuvioSyncManager.addonEditedProfileIdUserInfoKey: editedProfileId]
-        )
+        postAddonOrderChanged(preferences, editedProfileId: editedProfileId)
     }
 
     private func persistSyncedAddons(removedAddon: SyncedAddon? = nil) {
@@ -451,14 +431,8 @@ struct AddonsSettingsSection: View {
                     .map { TVHomeCatalogOrder.normalizedAddonSourceName($0.name) }
             )
         )
-        streamAddonManifestURL = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestURL) ?? ""
-        streamAddonManifestURLs = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestURLs) ?? ""
-        streamAddonManifestStates = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestStates) ?? ""
-        NotificationCenter.default.post(
-            name: NuvioSyncManager.addonOrderChangedNotification,
-            object: preferences,
-            userInfo: [NuvioSyncManager.addonEditedProfileIdUserInfoKey: editedProfileId]
-        )
+        reloadManifestSettings()
+        postAddonOrderChanged(preferences, editedProfileId: editedProfileId)
     }
 
     /// Lists every configured/synced manifest immediately (named by host), then
@@ -648,19 +622,8 @@ struct AddonsSettingsSection: View {
             CinemetaCatalogRepository.setConfiguredStreamAddonPreferences(preferences)
             CinemetaCatalogRepository.setCinemetaDisabled(!isEnabled)
             streamAddonManifestStates = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestStates) ?? ""
-            NotificationCenter.default.post(
-                name: NuvioSyncManager.addonOrderChangedNotification,
-                object: preferences,
-                userInfo: [NuvioSyncManager.addonEditedProfileIdUserInfoKey: editedProfileId]
-            )
-            NotificationCenter.default.post(
-                name: TVHomeCatalogOrder.changedNotification,
-                object: nil
-            )
-            NotificationCenter.default.post(
-                name: TVHomeCatalogOrder.snapshotChangedNotification,
-                object: nil
-            )
+            postAddonOrderChanged(preferences, editedProfileId: editedProfileId)
+            postHomeCatalogOrderChanged()
         }
     }
 
@@ -679,19 +642,8 @@ struct AddonsSettingsSection: View {
             CinemetaCatalogRepository.setCinemetaDisabled(true)
             AddonCatalogRemovalStore.removeBuiltInCinemeta(in: ProfileSettings.current)
             streamAddonManifestStates = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestStates) ?? ""
-            NotificationCenter.default.post(
-                name: NuvioSyncManager.addonOrderChangedNotification,
-                object: preferences,
-                userInfo: [NuvioSyncManager.addonEditedProfileIdUserInfoKey: editedProfileId]
-            )
-            NotificationCenter.default.post(
-                name: TVHomeCatalogOrder.changedNotification,
-                object: nil
-            )
-            NotificationCenter.default.post(
-                name: TVHomeCatalogOrder.snapshotChangedNotification,
-                object: nil
-            )
+            postAddonOrderChanged(preferences, editedProfileId: editedProfileId)
+            postHomeCatalogOrderChanged()
         }
         onSyncedAddonsChange?(syncedAddons)
     }
@@ -699,6 +651,42 @@ struct AddonsSettingsSection: View {
     private func moveLocalAddon(from source: Int, to target: Int) {
         guard addons.indices.contains(source), addons.indices.contains(target) else { return }
         addons.swapAt(source, target)
+    }
+
+    private func toggleRenaming(_ addon: SyncedAddon) {
+        if renamingAddonID == addon.id {
+            stopRenaming()
+        } else {
+            renamingAddonID = addon.id
+            renamingText = addon.customName ?? addon.name
+        }
+    }
+
+    private func stopRenaming() {
+        renamingAddonID = nil
+        renamingText = ""
+    }
+
+    /// Re-reads the manifest settings the view watches, after the repository rewrote them.
+    private func reloadManifestSettings() {
+        streamAddonManifestURL = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestURL) ?? ""
+        streamAddonManifestURLs = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestURLs) ?? ""
+        streamAddonManifestStates = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestStates) ?? ""
+    }
+
+    /// Tells sync the add-on list changed for the profile that was edited.
+    private func postAddonOrderChanged(_ preferences: [StreamAddonPreference], editedProfileId: String) {
+        NotificationCenter.default.post(
+            name: NuvioSyncManager.addonOrderChangedNotification,
+            object: preferences,
+            userInfo: [NuvioSyncManager.addonEditedProfileIdUserInfoKey: editedProfileId]
+        )
+    }
+
+    /// Home rebuilds its rows once Cinemeta's built-in catalogs are turned on or off.
+    private func postHomeCatalogOrderChanged() {
+        NotificationCenter.default.post(name: TVHomeCatalogOrder.changedNotification, object: nil)
+        NotificationCenter.default.post(name: TVHomeCatalogOrder.snapshotChangedNotification, object: nil)
     }
 }
 
