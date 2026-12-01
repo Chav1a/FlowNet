@@ -14105,11 +14105,6 @@ enum TVHomeCatalogOrder {
         }
         let current = snapshotRows()
         let deleted = deletedCatalogKeys()
-        func isDeleted(_ row: SnapshotRow) -> Bool {
-            deleted.contains(row.id)
-                || (row.settingsKey != nil && deleted.contains(row.settingsKey!))
-                || deleted.contains(sectionOrderKey(row.id))
-        }
 
         var rows = current
         for update in updates {
@@ -14121,9 +14116,9 @@ enum TVHomeCatalogOrder {
             }
 
             let insertionIndex = rows.firstIndex(where: belongsToSource) ?? rows.count
-            rows = rows.filter { !belongsToSource($0) && !isDeleted($0) }
+            rows = rows.filter { !belongsToSource($0) && !isDeleted($0, in: deleted) }
             var seen = Set<String>()
-            let uniqueAdditions = update.additions.filter { !isDeleted($0) && seen.insert($0.id).inserted }
+            let uniqueAdditions = update.additions.filter { !isDeleted($0, in: deleted) && seen.insert($0.id).inserted }
             rows.insert(contentsOf: uniqueAdditions, at: min(insertionIndex, rows.count))
         }
 
@@ -14186,24 +14181,14 @@ enum TVHomeCatalogOrder {
                     snapshotCacheData[storageKey] == data
                 }
                 if isSameAsCached {
-                    if settings.object(forKey: SettingsKey.homeCatalogTitles) != nil {
-                        settings.removeObject(forKey: SettingsKey.homeCatalogTitles)
-                    }
-                    if UserDefaults.standard.object(forKey: SettingsKey.homeCatalogTitles) != nil {
-                        UserDefaults.standard.removeObject(forKey: SettingsKey.homeCatalogTitles)
-                    }
+                    removeLegacySnapshotTitles(in: settings)
                     return
                 }
 
                 let existing = LargePayloadStore.read(key: storageKey, directory: snapshotDirectoryName)
                 if existing != data {
                     if LargePayloadStore.write(data, key: storageKey, directory: snapshotDirectoryName) {
-                        if settings.object(forKey: SettingsKey.homeCatalogTitles) != nil {
-                            settings.removeObject(forKey: SettingsKey.homeCatalogTitles)
-                        }
-                        if UserDefaults.standard.object(forKey: SettingsKey.homeCatalogTitles) != nil {
-                            UserDefaults.standard.removeObject(forKey: SettingsKey.homeCatalogTitles)
-                        }
+                        removeLegacySnapshotTitles(in: settings)
                     }
                     snapshotCacheLock.withLock {
                         snapshotCacheData[storageKey] = data
@@ -14213,12 +14198,7 @@ enum TVHomeCatalogOrder {
                     snapshotCacheLock.withLock {
                         snapshotCacheData[storageKey] = data
                     }
-                    if settings.object(forKey: SettingsKey.homeCatalogTitles) != nil {
-                        settings.removeObject(forKey: SettingsKey.homeCatalogTitles)
-                    }
-                    if UserDefaults.standard.object(forKey: SettingsKey.homeCatalogTitles) != nil {
-                        UserDefaults.standard.removeObject(forKey: SettingsKey.homeCatalogTitles)
-                    }
+                    removeLegacySnapshotTitles(in: settings)
                 }
             }
         }
@@ -14241,12 +14221,7 @@ enum TVHomeCatalogOrder {
                 return nil
             }
             if LargePayloadStore.write(legacy, key: storageKey, directory: snapshotDirectoryName) {
-                if settings.object(forKey: SettingsKey.homeCatalogTitles) != nil {
-                    settings.removeObject(forKey: SettingsKey.homeCatalogTitles)
-                }
-                if UserDefaults.standard.object(forKey: SettingsKey.homeCatalogTitles) != nil {
-                    UserDefaults.standard.removeObject(forKey: SettingsKey.homeCatalogTitles)
-                }
+                removeLegacySnapshotTitles(in: settings)
             }
             return legacy
         }()
@@ -14329,19 +14304,32 @@ enum TVHomeCatalogOrder {
         previous: [SnapshotRow]
     ) -> [SnapshotRow] {
         let deleted = deletedCatalogKeys()
-        func isDeleted(_ row: SnapshotRow) -> Bool {
-            deleted.contains(row.id)
-                || (row.settingsKey != nil && deleted.contains(row.settingsKey!))
-                || deleted.contains(sectionOrderKey(row.id))
-        }
-        var rows = uniqueSnapshotRows(current).filter { !isDeleted($0) }
+        var rows = uniqueSnapshotRows(current).filter { !isDeleted($0, in: deleted) }
         var seen = Set(rows.map(\.id))
 
         for (index, previousRow) in previous.enumerated() {
-            guard !isDeleted(previousRow), seen.insert(previousRow.id).inserted else { continue }
+            guard !isDeleted(previousRow, in: deleted), seen.insert(previousRow.id).inserted else { continue }
             rows.insert(previousRow, at: min(index, rows.count))
         }
         return rows
+    }
+
+    /// Whether a row was deleted from Home: by its id, its account key or its order key.
+    private static func isDeleted(_ row: SnapshotRow, in deleted: Set<String>) -> Bool {
+        deleted.contains(row.id)
+            || row.settingsKey.map { deleted.contains($0) } == true
+            || deleted.contains(sectionOrderKey(row.id))
+    }
+
+    /// Snapshots moved to files; the titles they kept in defaults are removed from the
+    /// profile's and the shared defaults.
+    private static func removeLegacySnapshotTitles(in settings: UserDefaults) {
+        if settings.object(forKey: SettingsKey.homeCatalogTitles) != nil {
+            settings.removeObject(forKey: SettingsKey.homeCatalogTitles)
+        }
+        if UserDefaults.standard.object(forKey: SettingsKey.homeCatalogTitles) != nil {
+            UserDefaults.standard.removeObject(forKey: SettingsKey.homeCatalogTitles)
+        }
     }
 
     private static func postSnapshotChangedNotification() {
@@ -14539,19 +14527,18 @@ enum TVHomeCatalogOrder {
             let id = String(key.dropFirst(TVHomeSection.collectionIdPrefix.count))
             setCollectionEnabled(id, isEnabled: isEnabled)
             return
-        } else {
-            var keys = disabledCatalogKeys()
-            var explicitlyEnabled = localExplicitHomeCatalogKeys()
-            if isEnabled {
-                keys.remove(key)
-                explicitlyEnabled.insert(key)
-            } else {
-                keys.insert(key)
-                explicitlyEnabled.remove(key)
-            }
-            persist(keys, forKey: SettingsKey.homeCatalogDisabled)
-            persist(explicitlyEnabled, forKey: SettingsKey.homeCatalogExplicitEnabled)
         }
+        var keys = disabledCatalogKeys()
+        var explicitlyEnabled = localExplicitHomeCatalogKeys()
+        if isEnabled {
+            keys.remove(key)
+            explicitlyEnabled.insert(key)
+        } else {
+            keys.insert(key)
+            explicitlyEnabled.remove(key)
+        }
+        persist(keys, forKey: SettingsKey.homeCatalogDisabled)
+        persist(explicitlyEnabled, forKey: SettingsKey.homeCatalogExplicitEnabled)
         NotificationCenter.default.post(name: changedNotification, object: nil)
     }
 
@@ -14606,7 +14593,7 @@ enum TVHomeCatalogOrder {
         }
 
         let order = savedOrder().filter { key in
-            key != row.id && (row.settingsKey == nil || key != row.settingsKey!) && key != normalized
+            key != row.id && key != row.settingsKey && key != normalized
         }
         save(order)
 
