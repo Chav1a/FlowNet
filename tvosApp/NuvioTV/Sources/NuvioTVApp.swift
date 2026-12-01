@@ -9283,12 +9283,11 @@ struct TVHomeView: View {
         overlayRestoreCardID = snapshot.predecessorCardID
         focusWork.restoringOverlayCardID = nil
         focusWork.acknowledgedNativeOverlayFocusCardID = nil
-        detailsPlayerRestoreTargetCardID = snapshot.predecessorCardID
-        detailsPlayerRestoreExpectedFocusCardID = snapshot.predecessorCardID
-        detailsPlayerRestoreNativeFocusReachedTarget = false
-        detailsPlayerRestoreNativeFocusLostTarget = false
-        detailsPlayerRestoreGeneration = generation
-        detailsPlayerRestorePresentationID = snapshot.fullScreenPresentationID
+        armDetailsPlayerReturnRestore(
+            target: snapshot.predecessorCardID,
+            generation: generation,
+            presentationID: snapshot.fullScreenPresentationID
+        )
         TVHomeDebugTrace.log(
             "home.restoreLeftPress retarget source=\(snapshot.sourceCardID) "
                 + "destination=\(snapshot.predecessorCardID) gen=\(generation)"
@@ -9332,9 +9331,7 @@ struct TVHomeView: View {
         overlayRestoreGeneration &+= 1
         let wasRestoring = overlayRestoreCardID != nil
         let wasDetailsPlayerRestore = detailsPlayerRestoreTargetCardID != nil
-        overlayRestoreCardID = nil
-        focusWork.restoringOverlayCardID = nil
-        focusWork.acknowledgedNativeOverlayFocusCardID = nil
+        clearOverlayRestoreLock()
         guard let target else {
             clearDetailsPlayerReturnRestore()
             setFocusedCardID(nil)
@@ -9343,12 +9340,11 @@ struct TVHomeView: View {
         if wasRestoring {
             overlayRestoreCardID = target
             if wasDetailsPlayerRestore {
-                detailsPlayerRestoreTargetCardID = target
-                detailsPlayerRestoreExpectedFocusCardID = target
-                detailsPlayerRestoreNativeFocusReachedTarget = false
-                detailsPlayerRestoreNativeFocusLostTarget = false
-                detailsPlayerRestoreGeneration = overlayRestoreGeneration
-                detailsPlayerRestorePresentationID = fullScreenOverlayPresentationID
+                armDetailsPlayerReturnRestore(
+                    target: target,
+                    generation: overlayRestoreGeneration,
+                    presentationID: fullScreenOverlayPresentationID
+                )
             }
             restoreOverlayFocus(to: target, generation: overlayRestoreGeneration, isFullScreen: wasDetailsPlayerRestore)
         } else {
@@ -9414,9 +9410,7 @@ struct TVHomeView: View {
             focusWork.pendingOverlayRestoreCardID = nil
             guard let target else {
                 overlayRestoreGeneration &+= 1
-                overlayRestoreCardID = nil
-                focusWork.restoringOverlayCardID = nil
-                focusWork.acknowledgedNativeOverlayFocusCardID = nil
+                clearOverlayRestoreLock()
                 clearDetailsPlayerReturnRestore()
                 TVHomeDebugTrace.log("home.overlay.dismissal defersPrep with nil target")
                 return
@@ -9433,9 +9427,7 @@ struct TVHomeView: View {
             )
         } else if let saved = overlayRestoreCardID ?? store.lastFocusedCardID {
             guard let target = validRestoreTarget(saved) else {
-                overlayRestoreCardID = nil
-                focusWork.restoringOverlayCardID = nil
-                focusWork.acknowledgedNativeOverlayFocusCardID = nil
+                clearOverlayRestoreLock()
                 clearDetailsPlayerReturnRestore()
                 return
             }
@@ -9482,12 +9474,11 @@ struct TVHomeView: View {
         overlayRestoreGeneration &+= 1
         overlayRestoreCardID = target
         if isFullScreen && fullScreenRestoreIsDetailsOrPlayer {
-            detailsPlayerRestoreTargetCardID = target
-            detailsPlayerRestoreExpectedFocusCardID = target
-            detailsPlayerRestoreNativeFocusReachedTarget = false
-            detailsPlayerRestoreNativeFocusLostTarget = false
-            detailsPlayerRestoreGeneration = overlayRestoreGeneration
-            detailsPlayerRestorePresentationID = fullScreenOverlayPresentationID
+            armDetailsPlayerReturnRestore(
+                target: target,
+                generation: overlayRestoreGeneration,
+                presentationID: fullScreenOverlayPresentationID
+            )
         } else {
             clearDetailsPlayerReturnRestore()
             fullScreenRestoreIsDetailsOrPlayer = false
@@ -9497,6 +9488,23 @@ struct TVHomeView: View {
                 + "presentation=\(presentationID) gen=\(overlayRestoreGeneration)"
         )
         restoreOverlayFocus(to: target, generation: overlayRestoreGeneration, isFullScreen: isFullScreen)
+    }
+
+    /// Starts waiting for focus to come back to `target` after Details or the player.
+    private func armDetailsPlayerReturnRestore(target: String, generation: Int, presentationID: Int) {
+        detailsPlayerRestoreTargetCardID = target
+        detailsPlayerRestoreExpectedFocusCardID = target
+        detailsPlayerRestoreNativeFocusReachedTarget = false
+        detailsPlayerRestoreNativeFocusLostTarget = false
+        detailsPlayerRestoreGeneration = generation
+        detailsPlayerRestorePresentationID = presentationID
+    }
+
+    /// Ends the one-card focus lock and forgets the card it was putting focus back on.
+    private func clearOverlayRestoreLock() {
+        overlayRestoreCardID = nil
+        focusWork.restoringOverlayCardID = nil
+        focusWork.acknowledgedNativeOverlayFocusCardID = nil
     }
 
     private func clearDetailsPlayerReturnRestore(clearExpectedFocus: Bool = true) {
@@ -9581,9 +9589,7 @@ struct TVHomeView: View {
         if !isFullScreen && currentFocusedCardID == target {
             DispatchQueue.main.async {
                 guard overlayRestoreGeneration == generation, overlayRestoreCardID == target else { return }
-                overlayRestoreCardID = nil
-                focusWork.restoringOverlayCardID = nil
-                focusWork.acknowledgedNativeOverlayFocusCardID = nil
+                clearOverlayRestoreLock()
             }
             return
         }
@@ -9611,9 +9617,7 @@ struct TVHomeView: View {
                         setFocusedCardID(target)
                     }
                 }
-                overlayRestoreCardID = nil
-                focusWork.restoringOverlayCardID = nil
-                focusWork.acknowledgedNativeOverlayFocusCardID = nil
+                clearOverlayRestoreLock()
                 if detailsPlayerRestoreGeneration == generation,
                    detailsPlayerRestoreTargetCardID == target {
                     clearDetailsPlayerReturnRestore(clearExpectedFocus: false)
