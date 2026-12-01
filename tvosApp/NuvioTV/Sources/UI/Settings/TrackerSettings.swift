@@ -147,7 +147,7 @@ struct TraktConnectedSettingsSheet: View {
                             title: L10n.string("tvos_settings_watch_stats", fallback: "Watch Stats"),
                             subtitle: L10n.string("tvos_settings_trakt_watch_stats_subtitle", fallback: "Watched activity returned from your Trakt account")
                         ) {
-                            TraktConnectedStatsStrip(
+                            WatchStatsStrip(
                                 stats: viewModel.connectedStats,
                                 isLoading: viewModel.isStatsLoading
                             )
@@ -381,55 +381,22 @@ struct ContinueWatchingWindowChoiceRow: View {
     }
 }
 
-private struct TraktConnectedStatsStrip: View {
-    let stats: TraktCachedStats?
-    let isLoading: Bool
-
-    var body: some View {
-        HStack(spacing: 0) {
-            stat(value: stats?.moviesWatched, label: L10n.string("nav_movies", fallback: "Movies"))
-            divider
-            stat(value: stats?.showsWatched, label: L10n.string("trakt_stat_shows", fallback: "Shows"))
-            divider
-            stat(value: stats?.episodesWatched, label: L10n.string("tmdb_episodes_title", fallback: "Episodes"))
-            divider
-            stat(
-                text: stats?.totalWatchedHours.map { "\($0)h" },
-                label: L10n.string("tvos_settings_hours", fallback: "Watched Hours")
-            )
-        }
-        .padding(.vertical, 18)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .top) { Divider().overlay(Color.white.opacity(0.16)) }
-        .overlay(alignment: .bottom) { Divider().overlay(Color.white.opacity(0.16)) }
-    }
-
-    private var divider: some View {
-        Rectangle()
-            .fill(Color.white.opacity(0.16))
-            .frame(width: 1, height: 72)
-    }
-
-    private func stat(value: Int?, label: String) -> some View {
-        stat(text: value.map(String.init), label: label)
-    }
-
-    private func stat(text: String?, label: String) -> some View {
-        VStack(spacing: 7) {
-            Text(text ?? (isLoading ? "..." : "-"))
-                .font(.system(size: 27, weight: .semibold))
-                .foregroundColor(.white)
-            Text(label)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundColor(.white.opacity(0.62))
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-    }
+/// The watch stats every connected tracker reports, with the same fields.
+private protocol WatchStats {
+    var moviesWatched: Int? { get }
+    var showsWatched: Int? { get }
+    var episodesWatched: Int? { get }
+    var totalWatchedHours: Int? { get }
 }
 
-private struct MdbListConnectedStatsStrip: View {
-    let stats: MdbListWatchStats?
+extension TraktCachedStats: WatchStats {}
+extension MdbListWatchStats: WatchStats {}
+extension SimklCachedStats: WatchStats {}
+extension WeTrakrCachedStats: WatchStats {}
+
+/// Movies, shows, episodes and hours watched, shown on each connected tracker's settings sheet.
+private struct WatchStatsStrip: View {
+    let stats: (any WatchStats)?
     let isLoading: Bool
 
     var body: some View {
@@ -833,7 +800,7 @@ struct MdbListConnectedSettingsSheet: View {
                             title: L10n.string("tvos_settings_watch_stats", fallback: "Watch Stats"),
                             subtitle: L10n.string("tvos_settings_mdblist_watch_stats_subtitle", fallback: "Watched activity returned from your MDBList account")
                         ) {
-                            MdbListConnectedStatsStrip(
+                            WatchStatsStrip(
                                 stats: viewModel.connectedStats,
                                 isLoading: viewModel.isStatsLoading
                             )
@@ -1105,6 +1072,33 @@ struct SimklConnectedSettingsSheet: View {
     @State private var showingLibraryTransferSources = false
     @State private var showingProgressTransferSources = false
 
+    private var isTransferring: Bool {
+        viewModel.isTransferringHistory || viewModel.isTransferringLibrary || viewModel.isTransferringProgress
+    }
+
+    private var isBusy: Bool { viewModel.isLoading || isTransferring }
+
+    /// One transfer's progress: its route and percentage, green once complete.
+    private func transferProgress(_ route: String, progress: Int) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(route)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.76))
+                Spacer()
+                Text("\(progress)%")
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .foregroundColor(progress == 100 ? .green : accentColor)
+            }
+
+            ProgressView(value: Double(progress), total: 100)
+                .tint(progress == 100 ? .green : accentColor)
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 18)
+        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
+    }
+
     var body: some View {
         ZStack {
             Color.nuvioBackground(amoled: amoled, body: bodyColor)
@@ -1154,7 +1148,7 @@ struct SimklConnectedSettingsSheet: View {
                             title: L10n.string("tvos_settings_watch_stats", fallback: "Watch Stats"),
                             subtitle: L10n.string("tvos_settings_simkl_watch_stats_subtitle", fallback: "Watched activity returned from your Simkl account")
                         ) {
-                            SimklConnectedStatsStrip(
+                            WatchStatsStrip(
                                 stats: viewModel.connectedStats,
                                 isLoading: viewModel.isStatsLoading
                             )
@@ -1169,12 +1163,7 @@ struct SimklConnectedSettingsSheet: View {
                             ) {
                                 viewModel.refreshNow()
                             }
-                            .disabled(
-                                viewModel.isLoading
-                                    || viewModel.isTransferringHistory
-                                    || viewModel.isTransferringLibrary
-                                    || viewModel.isTransferringProgress
-                            )
+                            .disabled(isBusy)
                         }
 
                         SettingsGroup(
@@ -1203,11 +1192,7 @@ struct SimklConnectedSettingsSheet: View {
                                 options: RemoteTrackingState.availableLibrarySources().map(\.label),
                                 accentColor: accentColor
                             )
-                            .disabled(
-                                viewModel.isTransferringHistory
-                                    || viewModel.isTransferringLibrary
-                                    || viewModel.isTransferringProgress
-                            )
+                            .disabled(isTransferring)
 
                             SettingsChoiceRow(
                                 title: L10n.string("trakt_watch_progress_dialog_title", fallback: "Watch Progress"),
@@ -1216,11 +1201,7 @@ struct SimklConnectedSettingsSheet: View {
                                 options: RemoteTrackingState.availableProgressSources().map(\.label),
                                 accentColor: accentColor
                             )
-                            .disabled(
-                                viewModel.isTransferringHistory
-                                    || viewModel.isTransferringLibrary
-                                    || viewModel.isTransferringProgress
-                            )
+                            .disabled(isTransferring)
 
                             if !RemoteTrackingState.availableMoreLikeThisSources().isEmpty {
                                 SettingsChoiceRow(
@@ -1257,31 +1238,10 @@ struct SimklConnectedSettingsSheet: View {
                             ) {
                                 showingHistoryTransferSources = true
                             }
-                            .disabled(
-                                viewModel.isLoading
-                                    || viewModel.isTransferringHistory
-                                    || viewModel.isTransferringLibrary
-                                    || viewModel.isTransferringProgress
-                            )
+                            .disabled(isBusy)
 
                             if let progress = viewModel.historyTransferProgress {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    HStack {
-                                        Text("\(viewModel.historyTransferSourceLabel ?? "History") → Simkl")
-                                            .font(.system(size: 19, weight: .semibold))
-                                            .foregroundColor(.white.opacity(0.76))
-                                        Spacer()
-                                        Text("\(progress)%")
-                                            .font(.system(size: 20, weight: .bold, design: .rounded))
-                                            .foregroundColor(progress == 100 ? .green : accentColor)
-                                    }
-
-                                    ProgressView(value: Double(progress), total: 100)
-                                        .tint(progress == 100 ? .green : accentColor)
-                                }
-                                .padding(.horizontal, 22)
-                                .padding(.vertical, 18)
-                                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
+                                transferProgress("\(viewModel.historyTransferSourceLabel ?? "History") → Simkl", progress: progress)
                             }
                         }
 
@@ -1299,31 +1259,10 @@ struct SimklConnectedSettingsSheet: View {
                             ) {
                                 showingLibraryTransferSources = true
                             }
-                            .disabled(
-                                viewModel.isLoading
-                                    || viewModel.isTransferringHistory
-                                    || viewModel.isTransferringLibrary
-                                    || viewModel.isTransferringProgress
-                            )
+                            .disabled(isBusy)
 
                             if let progress = viewModel.libraryTransferProgress {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    HStack {
-                                        Text("\(viewModel.libraryTransferSourceLabel ?? "Library") → Simkl Plan to Watch")
-                                            .font(.system(size: 19, weight: .semibold))
-                                            .foregroundColor(.white.opacity(0.76))
-                                        Spacer()
-                                        Text("\(progress)%")
-                                            .font(.system(size: 20, weight: .bold, design: .rounded))
-                                            .foregroundColor(progress == 100 ? .green : accentColor)
-                                    }
-
-                                    ProgressView(value: Double(progress), total: 100)
-                                        .tint(progress == 100 ? .green : accentColor)
-                                }
-                                .padding(.horizontal, 22)
-                                .padding(.vertical, 18)
-                                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
+                                transferProgress("\(viewModel.libraryTransferSourceLabel ?? "Library") → Simkl Plan to Watch", progress: progress)
                             }
                         }
 
@@ -1341,31 +1280,10 @@ struct SimklConnectedSettingsSheet: View {
                             ) {
                                 showingProgressTransferSources = true
                             }
-                            .disabled(
-                                viewModel.isLoading
-                                    || viewModel.isTransferringHistory
-                                    || viewModel.isTransferringLibrary
-                                    || viewModel.isTransferringProgress
-                            )
+                            .disabled(isBusy)
 
                             if let progress = viewModel.progressTransferProgress {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    HStack {
-                                        Text("\(viewModel.progressTransferSourceLabel ?? "Progress") → Simkl")
-                                            .font(.system(size: 19, weight: .semibold))
-                                            .foregroundColor(.white.opacity(0.76))
-                                        Spacer()
-                                        Text("\(progress)%")
-                                            .font(.system(size: 20, weight: .bold, design: .rounded))
-                                            .foregroundColor(progress == 100 ? .green : accentColor)
-                                    }
-
-                                    ProgressView(value: Double(progress), total: 100)
-                                        .tint(progress == 100 ? .green : accentColor)
-                                }
-                                .padding(.horizontal, 22)
-                                .padding(.vertical, 18)
-                                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
+                                transferProgress("\(viewModel.progressTransferSourceLabel ?? "Progress") → Simkl", progress: progress)
                             }
                         }
 
@@ -1383,12 +1301,7 @@ struct SimklConnectedSettingsSheet: View {
                                     viewModel.disconnect()
                                     onReconnect()
                                 }
-                                .disabled(
-                                    viewModel.isLoading
-                                        || viewModel.isTransferringHistory
-                                        || viewModel.isTransferringLibrary
-                                        || viewModel.isTransferringProgress
-                                )
+                                .disabled(isBusy)
                             }
 
                             SettingsActionRow(
@@ -1399,12 +1312,7 @@ struct SimklConnectedSettingsSheet: View {
                             ) {
                                 showingDisconnectConfirmation = true
                             }
-                            .disabled(
-                                viewModel.isLoading
-                                    || viewModel.isTransferringHistory
-                                    || viewModel.isTransferringLibrary
-                                    || viewModel.isTransferringProgress
-                            )
+                            .disabled(isBusy)
                         }
 
                         if let message = viewModel.statusMessage, !message.isEmpty {
@@ -1538,53 +1446,6 @@ struct SimklConnectedSettingsSheet: View {
                     TraktMoreLikeThisSource.allCases.first { $0.label == label } ?? .tmdb
             }
         )
-    }
-}
-
-private struct SimklConnectedStatsStrip: View {
-    let stats: SimklCachedStats?
-    let isLoading: Bool
-
-    var body: some View {
-        HStack(spacing: 0) {
-            stat(value: stats?.moviesWatched, label: L10n.string("nav_movies", fallback: "Movies"))
-            divider
-            stat(value: stats?.showsWatched, label: L10n.string("trakt_stat_shows", fallback: "Shows"))
-            divider
-            stat(value: stats?.episodesWatched, label: L10n.string("tmdb_episodes_title", fallback: "Episodes"))
-            divider
-            stat(
-                text: stats?.totalWatchedHours.map { "\($0)h" },
-                label: L10n.string("tvos_settings_hours", fallback: "Watched Hours")
-            )
-        }
-        .padding(.vertical, 18)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .top) { Divider().overlay(Color.white.opacity(0.16)) }
-        .overlay(alignment: .bottom) { Divider().overlay(Color.white.opacity(0.16)) }
-    }
-
-    private var divider: some View {
-        Rectangle()
-            .fill(Color.white.opacity(0.16))
-            .frame(width: 1, height: 72)
-    }
-
-    private func stat(value: Int?, label: String) -> some View {
-        stat(text: value.map(String.init), label: label)
-    }
-
-    private func stat(text: String?, label: String) -> some View {
-        VStack(spacing: 7) {
-            Text(text ?? (isLoading ? "..." : "-"))
-                .font(.system(size: 27, weight: .semibold))
-                .foregroundColor(.white)
-            Text(label)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundColor(.white.opacity(0.62))
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
     }
 }
 
@@ -2049,7 +1910,7 @@ struct WeTrakrConnectedSettingsSheet: View {
                             title: L10n.string("tvos_settings_watch_stats", fallback: "Watch Stats"),
                             subtitle: L10n.string("tvos_settings_wetrakr_watch_stats_subtitle", fallback: "Watched activity returned from your WeTrakr account")
                         ) {
-                            WeTrakrConnectedStatsStrip(
+                            WatchStatsStrip(
                                 stats: viewModel.connectedStats,
                                 isLoading: viewModel.isStatsLoading
                             )
@@ -2175,52 +2036,5 @@ struct WeTrakrConnectedSettingsSheet: View {
                     TraktLibrarySourceMode.allCases.first { $0.label == label } ?? .local
             }
         )
-    }
-}
-
-private struct WeTrakrConnectedStatsStrip: View {
-    let stats: WeTrakrCachedStats?
-    let isLoading: Bool
-
-    var body: some View {
-        HStack(spacing: 0) {
-            stat(value: stats?.moviesWatched, label: L10n.string("nav_movies", fallback: "Movies"))
-            divider
-            stat(value: stats?.showsWatched, label: L10n.string("trakt_stat_shows", fallback: "Shows"))
-            divider
-            stat(value: stats?.episodesWatched, label: L10n.string("tmdb_episodes_title", fallback: "Episodes"))
-            divider
-            stat(
-                text: stats?.totalWatchedHours.map { "\($0)h" },
-                label: L10n.string("tvos_settings_hours", fallback: "Watched Hours")
-            )
-        }
-        .padding(.vertical, 18)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .top) { Divider().overlay(Color.white.opacity(0.16)) }
-        .overlay(alignment: .bottom) { Divider().overlay(Color.white.opacity(0.16)) }
-    }
-
-    private var divider: some View {
-        Rectangle()
-            .fill(Color.white.opacity(0.16))
-            .frame(width: 1, height: 72)
-    }
-
-    private func stat(value: Int?, label: String) -> some View {
-        stat(text: value.map(String.init), label: label)
-    }
-
-    private func stat(text: String?, label: String) -> some View {
-        VStack(spacing: 7) {
-            Text(text ?? (isLoading ? "..." : "-"))
-                .font(.system(size: 27, weight: .semibold))
-                .foregroundColor(.white)
-            Text(label)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundColor(.white.opacity(0.62))
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
     }
 }
