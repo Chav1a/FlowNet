@@ -290,6 +290,25 @@ enum TmdbDetailsService {
         return try await session.data(for: request)
     }
 
+    /// GETs `path` under the API with the key first, then `query`: the decoded body of a
+    /// 2xx answer, or nil.
+    private static func fetch<Response: Decodable>(
+        _ path: String,
+        apiKey: String,
+        query: [URLQueryItem] = [],
+        as type: Response.Type
+    ) async -> Response? {
+        var components = URLComponents(url: apiBase.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "api_key", value: apiKey)] + query
+        guard let url = components.url,
+              let (data, response) = try? await data(for: url),
+              let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
     static var currentApiKey: String? { apiKey }
     private static var apiKey: String? {
         if let requestContext { return requestContext.apiKey }
@@ -415,20 +434,11 @@ enum TmdbDetailsService {
     }
 
     private static func fetchVideosKey(tmdbId: Int, mediaType: String, language: String?, apiKey: String) async -> String? {
-        var components = URLComponents(
-            url: apiBase.appendingPathComponent("\(mediaType)/\(tmdbId)/videos"),
-            resolvingAgainstBaseURL: false
-        )!
-        var queryItems = [URLQueryItem(name: "api_key", value: apiKey)]
+        var query: [URLQueryItem] = []
         if let language, !language.isEmpty {
-            queryItems.append(URLQueryItem(name: "language", value: language))
+            query.append(URLQueryItem(name: "language", value: language))
         }
-        components.queryItems = queryItems
-        guard let url = components.url,
-              let (data, response) = try? await data(for: url),
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let decoded = try? JSONDecoder().decode(TmdbVideosResponse.self, from: data) else {
+        guard let decoded = await fetch("\(mediaType)/\(tmdbId)/videos", apiKey: apiKey, query: query, as: TmdbVideosResponse.self) else {
             return nil
         }
 
@@ -452,19 +462,9 @@ enum TmdbDetailsService {
             return nil
         }
 
-        var components = URLComponents(
-            url: apiBase.appendingPathComponent("\(resolved.mediaType)/\(resolved.id)/credits"),
-            resolvingAgainstBaseURL: false
-        )!
-        components.queryItems = [
-            URLQueryItem(name: "api_key", value: apiKey),
+        guard let decoded = await fetch("\(resolved.mediaType)/\(resolved.id)/credits", apiKey: apiKey, query: [
             URLQueryItem(name: "language", value: preferredLanguage)
-        ]
-        guard let url = components.url,
-              let (data, response) = try? await data(for: url),
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let decoded = try? JSONDecoder().decode(TmdbCreditsResponse.self, from: data) else {
+        ], as: TmdbCreditsResponse.self) else {
             return nil
         }
 
@@ -594,19 +594,9 @@ enum TmdbDetailsService {
         if let cached = await movieCollectionCache.value(for: cacheKey) {
             return cached
         }
-        var components = URLComponents(
-            url: apiBase.appendingPathComponent("collection/\(collectionId)"),
-            resolvingAgainstBaseURL: false
-        )!
-        components.queryItems = [
-            URLQueryItem(name: "api_key", value: apiKey),
+        guard let decoded = await fetch("collection/\(collectionId)", apiKey: apiKey, query: [
             URLQueryItem(name: "language", value: preferredLanguage)
-        ]
-        guard let url = components.url,
-              let (data, response) = try? await data(for: url),
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let decoded = try? JSONDecoder().decode(TmdbMovieCollectionResponse.self, from: data) else {
+        ], as: TmdbMovieCollectionResponse.self) else {
             return nil
         }
 
@@ -654,19 +644,9 @@ enum TmdbDetailsService {
             return nil
         }
 
-        var components = URLComponents(
-            url: apiBase.appendingPathComponent("tv/\(resolved.id)"),
-            resolvingAgainstBaseURL: false
-        )!
-        components.queryItems = [
-            URLQueryItem(name: "api_key", value: apiKey),
+        guard let showDetails = await fetch("tv/\(resolved.id)", apiKey: apiKey, query: [
             URLQueryItem(name: "language", value: preferredLanguage)
-        ]
-        guard let url = components.url,
-              let (data, response) = try? await data(for: url),
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let showDetails = try? JSONDecoder().decode(TmdbTvShowDetailsResponse.self, from: data) else {
+        ], as: TmdbTvShowDetailsResponse.self) else {
             return nil
         }
 
@@ -735,24 +715,14 @@ enum TmdbDetailsService {
         apiKey: String
     ) async -> [NuvioVideo] {
         let requestedCode = preferredLanguage.split(separator: "-").first.map(String.init) ?? "en"
-        var components = URLComponents(
-            url: apiBase.appendingPathComponent("tv/\(tmdbId)/season/\(seasonNumber)"),
-            resolvingAgainstBaseURL: false
-        )!
-        var queryItems = [
-            URLQueryItem(name: "api_key", value: apiKey),
-            URLQueryItem(name: "language", value: preferredLanguage)
-        ]
+        var query = [URLQueryItem(name: "language", value: preferredLanguage)]
         // Only request translations payload if non-English, avoiding massive redundant translation matrices
         if requestedCode.caseInsensitiveCompare("en") != .orderedSame {
-            queryItems.append(URLQueryItem(name: "append_to_response", value: "translations"))
+            query.append(URLQueryItem(name: "append_to_response", value: "translations"))
         }
-        components.queryItems = queryItems
-        guard let url = components.url,
-              let (data, response) = try? await data(for: url),
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let seasonDetails = try? JSONDecoder().decode(TmdbSeasonDetailsResponse.self, from: data) else {
+        guard let seasonDetails = await fetch(
+            "tv/\(tmdbId)/season/\(seasonNumber)", apiKey: apiKey, query: query, as: TmdbSeasonDetailsResponse.self
+        ) else {
             return []
         }
 
@@ -1128,19 +1098,9 @@ enum TmdbDetailsService {
             return []
         }
 
-        var components = URLComponents(
-            url: apiBase.appendingPathComponent("person/\(personId)/combined_credits"),
-            resolvingAgainstBaseURL: false
-        )!
-        components.queryItems = [
-            URLQueryItem(name: "api_key", value: apiKey),
+        guard let decoded = await fetch("person/\(personId)/combined_credits", apiKey: apiKey, query: [
             URLQueryItem(name: "language", value: preferredLanguage)
-        ]
-        guard let url = components.url,
-              let (data, response) = try? await data(for: url),
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let decoded = try? JSONDecoder().decode(TmdbPersonCreditsResponse.self, from: data) else {
+        ], as: TmdbPersonCreditsResponse.self) else {
             return []
         }
 
@@ -1169,20 +1129,10 @@ enum TmdbDetailsService {
     private static func findByImdb(_ imdbId: String, mediaTypeHint: String? = nil) async -> (id: Int, mediaType: String)? {
         await findCache.resolve(for: imdbId) {
             guard let apiKey else { return nil }
-            var components = URLComponents(
-                url: apiBase.appendingPathComponent("find/\(imdbId)"),
-                resolvingAgainstBaseURL: false
-            )!
-            components.queryItems = [
-                URLQueryItem(name: "api_key", value: apiKey),
+            guard let decoded = await fetch("find/\(imdbId)", apiKey: apiKey, query: [
                 URLQueryItem(name: "external_source", value: "imdb_id"),
                 URLQueryItem(name: "language", value: preferredLanguage)
-            ]
-            guard let url = components.url,
-                  let (data, response) = try? await data(for: url),
-                  let http = response as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode),
-                  let decoded = try? JSONDecoder().decode(TmdbFindResponse.self, from: data) else {
+            ], as: TmdbFindResponse.self) else {
                 return nil
             }
             if mediaTypeHint == "tv" {
@@ -1208,19 +1158,9 @@ enum TmdbDetailsService {
         guard let apiKey else { return nil }
         let cacheKey = "\(mediaType):\(tmdbId):\(preferredLanguage)"
         return await detailsCache.resolve(for: cacheKey) {
-            var components = URLComponents(
-                url: apiBase.appendingPathComponent("\(mediaType)/\(tmdbId)"),
-                resolvingAgainstBaseURL: false
-            )!
-            components.queryItems = [
-                URLQueryItem(name: "api_key", value: apiKey),
+            guard let decoded = await fetch("\(mediaType)/\(tmdbId)", apiKey: apiKey, query: [
                 URLQueryItem(name: "language", value: preferredLanguage)
-            ]
-            guard let url = components.url,
-                  let (data, response) = try? await data(for: url),
-                  let http = response as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode),
-                  let decoded = try? JSONDecoder().decode(TmdbDetailsResponse.self, from: data) else {
+            ], as: TmdbDetailsResponse.self) else {
                 return nil
             }
             return decoded
@@ -1270,19 +1210,9 @@ enum TmdbDetailsService {
         limit: Int
     ) async -> [RelatedTitle] {
         guard let apiKey else { return [] }
-        var components = URLComponents(
-            url: apiBase.appendingPathComponent("\(mediaType)/\(tmdbId)/recommendations"),
-            resolvingAgainstBaseURL: false
-        )!
-        components.queryItems = [
-            URLQueryItem(name: "api_key", value: apiKey),
+        guard let decoded = await fetch("\(mediaType)/\(tmdbId)/recommendations", apiKey: apiKey, query: [
             URLQueryItem(name: "language", value: preferredLanguage)
-        ]
-        guard let url = components.url,
-              let (data, response) = try? await data(for: url),
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let decoded = try? JSONDecoder().decode(TmdbPagedResults.self, from: data) else {
+        ], as: TmdbPagedResults.self) else {
             return []
         }
 
@@ -1303,25 +1233,16 @@ enum TmdbDetailsService {
         sortBy: String = "popularity.desc",
         voteCountFloor: Int? = nil
     ) async -> [RelatedTitle] {
-        var components = URLComponents(
-            url: apiBase.appendingPathComponent(endpoint),
-            resolvingAgainstBaseURL: false
-        )!
-        components.queryItems = [
-            URLQueryItem(name: "api_key", value: apiKey),
+        var query = [
             URLQueryItem(name: companyParam, value: String(companyId)),
             URLQueryItem(name: "sort_by", value: sortBy),
             URLQueryItem(name: "page", value: String(page)),
             URLQueryItem(name: "language", value: preferredLanguage)
         ]
         if let voteCountFloor {
-            components.queryItems?.append(URLQueryItem(name: "vote_count.gte", value: String(voteCountFloor)))
+            query.append(URLQueryItem(name: "vote_count.gte", value: String(voteCountFloor)))
         }
-        guard let url = components.url,
-              let (data, response) = try? await data(for: url),
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let decoded = try? JSONDecoder().decode(TmdbPagedResults.self, from: data) else {
+        guard let decoded = await fetch(endpoint, apiKey: apiKey, query: query, as: TmdbPagedResults.self) else {
             return []
         }
 
@@ -1335,19 +1256,9 @@ enum TmdbDetailsService {
         fallback: MetaCompany
     ) async -> TmdbNetworkHeader? {
         guard let apiKey else { return nil }
-        var components = URLComponents(
-            url: apiBase.appendingPathComponent("network/\(networkId)"),
-            resolvingAgainstBaseURL: false
-        )!
-        components.queryItems = [
-            URLQueryItem(name: "api_key", value: apiKey),
+        guard let decoded = await fetch("network/\(networkId)", apiKey: apiKey, query: [
             URLQueryItem(name: "language", value: preferredLanguage)
-        ]
-        guard let url = components.url,
-              let (data, response) = try? await data(for: url),
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let decoded = try? JSONDecoder().decode(TmdbNetworkDetailsResponse.self, from: data) else {
+        ], as: TmdbNetworkDetailsResponse.self) else {
             return TmdbNetworkHeader(
                 name: fallback.name,
                 logoURL: fallback.logoURL,
@@ -1429,32 +1340,20 @@ enum TmdbDetailsService {
         if let cached = await localizedDetailsCache.value(for: cacheKey) {
             return cached
         }
-        var components = URLComponents(
-            url: apiBase.appendingPathComponent("\(mediaType)/\(tmdbId)"),
-            resolvingAgainstBaseURL: false
-        )!
         var appendItems = ["images", "translations"]
         if mediaType == "tv" {
             appendItems.append("content_ratings")
         } else {
             appendItems.append("release_dates")
         }
-        components.queryItems = [
-            URLQueryItem(name: "api_key", value: apiKey),
+        guard let decoded = await fetch("\(mediaType)/\(tmdbId)", apiKey: apiKey, query: [
             URLQueryItem(name: "language", value: preferredLanguage),
             URLQueryItem(name: "append_to_response", value: appendItems.joined(separator: ",")),
             URLQueryItem(
                 name: "include_image_language",
                 value: "\(preferredLanguage),en,null"
             )
-        ]
-        guard let url = components.url,
-              let (data, response) = try? await data(for: url),
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode) else {
-            return nil
-        }
-        guard let decoded = try? JSONDecoder().decode(TmdbLocalizedDetailsResponse.self, from: data) else {
+        ], as: TmdbLocalizedDetailsResponse.self) else {
             return nil
         }
         await localizedDetailsCache.insert(decoded, for: cacheKey, ifGeneration: cacheGeneration)
@@ -1552,29 +1451,12 @@ enum TmdbDetailsService {
             }
         }
         guard let apiKey else { return nil }
-        let endpoint = (resolved.mediaType == "tv")
-            ? "tv/\(resolved.id)/content_ratings"
-            : "movie/\(resolved.id)/release_dates"
-        var components = URLComponents(
-            url: apiBase.appendingPathComponent(endpoint),
-            resolvingAgainstBaseURL: false
-        )!
-        components.queryItems = [
-            URLQueryItem(name: "api_key", value: apiKey)
-        ]
-        guard let url = components.url,
-              let (data, response) = try? await data(for: url),
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode) else {
-            return nil
-        }
         if resolved.mediaType == "tv" {
-            let decoded = try? JSONDecoder().decode(TmdbTvContentRatingsContainer.self, from: data)
+            let decoded = await fetch("tv/\(resolved.id)/content_ratings", apiKey: apiKey, as: TmdbTvContentRatingsContainer.self)
             return selectTvAgeRating(from: decoded?.results, language: preferredLanguage)
-        } else {
-            let decoded = try? JSONDecoder().decode(TmdbMovieReleaseDatesContainer.self, from: data)
-            return selectMovieAgeRating(from: decoded?.results, language: preferredLanguage)
         }
+        let decoded = await fetch("movie/\(resolved.id)/release_dates", apiKey: apiKey, as: TmdbMovieReleaseDatesContainer.self)
+        return selectMovieAgeRating(from: decoded?.results, language: preferredLanguage)
     }
 
     private static func nonEmpty(_ value: String?) -> String? {
@@ -2140,15 +2022,9 @@ extension TmdbDetailsService {
         apiKey: String,
         type: String
     ) async -> [NuvioMeta] {
-        var components = URLComponents(url: apiBase.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "api_key", value: apiKey),
-            URLQueryItem(name: "language", value: preferredLanguage),
-        ] + query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
-        guard let url = components.url,
-              let (data, response) = try? await data(for: url),
-              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-              let decoded = try? JSONDecoder().decode(TmdbPagedResults.self, from: data) else { return [] }
+        let items = [URLQueryItem(name: "language", value: preferredLanguage)]
+            + query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let decoded = await fetch(path, apiKey: apiKey, query: items, as: TmdbPagedResults.self) else { return [] }
         return decoded.results.compactMap { item in
             let name = (item.title ?? item.name)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard item.id > 0, !name.isEmpty else { return nil }
