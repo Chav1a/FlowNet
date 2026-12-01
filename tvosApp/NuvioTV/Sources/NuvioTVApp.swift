@@ -14688,7 +14688,7 @@ private extension Array {
     /// `index` moved into this non-empty array's bounds: a saved row position or selection
     /// that outlived some of the elements lands on the nearest one.
     func clampedIndex(_ index: Int) -> Int {
-        min(max(index, 0), count - 1)
+        Swift.min(Swift.max(index, 0), count - 1)
     }
 }
 
