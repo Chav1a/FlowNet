@@ -603,7 +603,7 @@ final class StreamRankingEngine: @unchecked Sendable {
         var overflow: [StreamRankingResult<T>] = []
         for result in ordered {
             let bucket = StreamRankingBucket(reliability: result.candidate.reliability, resolution: result.candidate.facts.resolution,
-                                quality: result.candidate.facts.quality)
+                                             quality: result.candidate.facts.quality)
             let count = counts[bucket, default: 0]
             counts[bucket] = count + 1
             if count < profile.topPerBucket { leaders.append(result) } else {

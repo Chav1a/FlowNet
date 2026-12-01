@@ -87,6 +87,33 @@ final class BuiltInUsenetProfileBindingTests: XCTestCase {
         XCTAssertEqual(Set(agents()), ["Session/1"], "caps and searches, child tasks included")
     }
 
+    /// A search with nothing to look for (an episode without usable season and episode numbers, or
+    /// a title without an IMDb or TMDB id) finishes empty at once, without an indexer request.
+    /// Season 0 (specials) with episode 1 is the smallest episode that is searched.
+    func testASearchWithNothingToLookForFinishesWithoutARequest() async throws {
+        let config = configuration(agent: "Session/1")
+        let unsearchable = [("series", "tt0133093"), ("series", "tt0133093:-1:1"), ("series", "tt0133093:1:0"),
+                            ("series", "tt0133093:x:1"), ("series", "tmdb:603:1"), ("movie", "kitsu:1"), ("movie", "tmdb:abc")]
+        for (type, videoId) in unsearchable {
+            let updates = UpdateLog()
+            await BuiltInUsenetService.search(config: config, type: type, videoId: videoId, client: makeClient()) { await updates.add($0) }
+            let received = await updates.all
+            XCTAssertEqual(received.count, 1, videoId)
+            XCTAssertEqual(received.first?.finished, true, videoId)
+            XCTAssertEqual(received.first?.streams.isEmpty, true, videoId)
+            XCTAssertEqual(received.first?.failures.isEmpty, true, videoId)
+        }
+        XCTAssertTrue(agents().isEmpty, "no request for any of them")
+
+        await BuiltInUsenetService.search(config: config, type: "series", videoId: "tt0133093:0:1", client: makeClient()) { _ in }
+        XCTAssertFalse(agents().isEmpty, "season 0, episode 1 is searched")
+    }
+
+    private actor UpdateLog {
+        private(set) var all: [BuiltInUsenetUpdate] = []
+        func add(_ update: BuiltInUsenetUpdate) { all.append(update) }
+    }
+
     // MARK: Network stub
 
     private func agents() -> [String] {

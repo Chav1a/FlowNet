@@ -116,11 +116,9 @@ enum BuiltInUsenetService {
         let imdb = BuiltInRegex("tt\\d+").matchesWhole(base) ? base : nil
         let tmdb: String? = videoId.hasPrefix("tmdb:")
             ? videoId.dropFirst(5).split(separator: ":").first.map(String.init).flatMap { Int($0) != nil ? $0 : nil } : nil
-        if series && (season == nil || season! < 0 || episode == nil || episode! < 1) {
-            await onUpdate(BuiltInUsenetUpdate(streams: [], failures: [], finished: true))
-            return
-        }
-        guard imdb != nil || tmdb != nil else {
+        let hasEpisodeNumbers = (season ?? -1) >= 0 && (episode ?? 0) >= 1
+        // Nothing to search: an episode without usable numbers, or a title without an IMDb or TMDB id.
+        guard !series || hasEpisodeNumbers, imdb != nil || tmdb != nil else {
             await onUpdate(BuiltInUsenetUpdate(streams: [], failures: [], finished: true))
             return
         }
@@ -270,7 +268,7 @@ enum BuiltInUsenetService {
         }
         let seasonEpisodes = facts?.seasonEpisodes
         if config.hideDuplicates {
-            listed = NewznabProtocol.withoutDuplicates(listed, config, seasonEpisodes: seasonEpisodes, series: series)
+            listed = NewznabProtocol.withoutDuplicates(listed, config, seasonEpisodes: seasonEpisodes)
         }
         return NewznabProtocol.arrange(listed, config, seasonEpisodes: seasonEpisodes, series: series)
     }

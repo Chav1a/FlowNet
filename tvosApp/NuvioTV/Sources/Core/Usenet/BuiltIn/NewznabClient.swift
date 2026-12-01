@@ -95,7 +95,7 @@ actor NewznabClient {
             configuration.httpCookieStorage = nil
             self.session = URLSession(configuration: configuration)
         }
-        states = (defaults.data(forKey: Self.stateDefaultsKey))
+        states = defaults.data(forKey: Self.stateDefaultsKey)
             .flatMap { try? JSONDecoder().decode([String: NewznabIndexerState].self, from: $0) } ?? [:]
     }
 

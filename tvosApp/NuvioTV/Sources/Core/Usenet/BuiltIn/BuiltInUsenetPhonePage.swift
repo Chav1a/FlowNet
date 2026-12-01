@@ -104,11 +104,14 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
     }
 
     func stop() {
-        queue.async {
-            let changed = self.changed
-            self.stopOnQueue()
-            changed?(.stopped)
-        }
+        queue.async { self.stopAndNotifyOnQueue() }
+    }
+
+    /// Stops the page and tells the screen that started it.
+    private func stopAndNotifyOnQueue() {
+        let changed = self.changed
+        stopOnQueue()
+        changed?(.stopped)
     }
 
     private func stopOnQueue() {
@@ -198,18 +201,12 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
         queue.sync {
             guard !key.isEmpty, let backend else { return nil }
             guard contextGeneration == FlowNetAccountContext.generation else {
-                let changed = self.changed
-                stopOnQueue()
-                changed?(.stopped)
+                stopAndNotifyOnQueue()
                 return nil
             }
             if let given, Self.constantTimeEqual(given, key) { return backend }
             badRequests += 1
-            if badRequests > Self.maxBadRequests {
-                let changed = self.changed
-                stopOnQueue()
-                changed?(.stopped)
-            }
+            if badRequests > Self.maxBadRequests { stopAndNotifyOnQueue() }
             return nil
         }
     }

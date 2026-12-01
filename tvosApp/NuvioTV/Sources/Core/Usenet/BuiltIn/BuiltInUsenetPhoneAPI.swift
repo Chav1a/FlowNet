@@ -203,7 +203,11 @@ enum BuiltInUsenetPhoneAPI {
         var config = backend.load()
         guard let indexer = input.merge(config.indexers.first { $0.id == input.id }) else { return failure(400, secretNeeded) }
         guard (try? indexer.validate()) != nil else { return failure(400, indexerInvalid) }
-        if let index = config.indexers.firstIndex(where: { $0.id == indexer.id }) { config.indexers[index] = indexer } else { config.indexers.append(indexer) }
+        if let index = config.indexers.firstIndex(where: { $0.id == indexer.id }) {
+            config.indexers[index] = indexer
+        } else {
+            config.indexers.append(indexer)
+        }
         return save(config, backend, id: indexer.id)
     }
 

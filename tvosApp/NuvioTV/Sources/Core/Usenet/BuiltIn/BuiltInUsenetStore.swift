@@ -34,7 +34,7 @@ enum BuiltInUsenetStore {
         lock.lock(); cache.removeAll(); lock.unlock()
     }
     nonisolated(unsafe) static var storage = Storage.keychain {
-        didSet { lock.lock(); cache.removeAll(); lock.unlock() }
+        didSet { forgetCachedValues() }
     }
 
     static func configuration(profileScope: String = ProfileSettings.activeProfileScope) -> BuiltInUsenetConfiguration {

@@ -241,6 +241,16 @@ final class BuiltInUsenetProtocolTests: XCTestCase {
         XCTAssertNoThrow(try UsenetIndexer(name: "A", apiUrl: "https://x.test").validate())
     }
 
+    /// An indexer's own fetch limit: none (the global setting), or 0 (every page) to the maximum.
+    func testIndexerFetchLimitIsNoneOrWithinRange() {
+        for limit in [nil, 0, 1, BuiltInUsenetConfiguration.maxIndexerResults] {
+            XCTAssertNoThrow(try UsenetIndexer(name: "A", apiUrl: "https://x.test", fetchResultsLimit: limit).validate(), "\(String(describing: limit))")
+        }
+        for limit in [-1, BuiltInUsenetConfiguration.maxIndexerResults + 1] {
+            XCTAssertThrowsError(try UsenetIndexer(name: "A", apiUrl: "https://x.test", fetchResultsLimit: limit).validate(), "\(limit)")
+        }
+    }
+
     func testPhonePageKeysAreLongRandomAndUnambiguous() throws {
         var keys = Set<String>()
         for _ in 0..<200 {

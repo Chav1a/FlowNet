@@ -347,9 +347,9 @@ enum NewznabProtocol {
         if request.series {
             let episodes = episodePatterns.flatMap { $0.all(release.title) }
             if !episodes.isEmpty {
+                guard let episode = request.episode else { return false }
                 return episodes.contains { match in
-                    Int(match.group(1)) == request.season && request.episode != nil
-                        && names(request.episode!, match, release.title)
+                    Int(match.group(1)) == request.season && names(episode, match, release.title)
                 }
             }
             // A pack's seasons, ranges spanned (S01-S10 holds S05).
@@ -379,7 +379,7 @@ enum NewznabProtocol {
     /// The [releases] of a series' episode that its name does not give to another series of its name.
     static func seriesResultsOf(_ show: UsenetSearchRequest, _ releases: [BuiltInUsenetRelease]) -> [BuiltInUsenetRelease] {
         guard show.year != nil else { return releases }
-        let titles = seriesTitles(show)
+        let titles = titleVariants(show)
         return releases.filter { seriesName($0, show, titles) != .another }
     }
 
@@ -391,7 +391,7 @@ enum NewznabProtocol {
             return other < year && $0.votes >= minNamesakeVotes && Int64($0.votes) >= Int64(votes) * Int64(namesakeVoteRatio)
         }
         guard newer else { return releases }
-        let titles = seriesTitles(show)
+        let titles = titleVariants(show)
         var names: [String: SeriesName] = [:]
         for release in releases { names[release.nzbUrl] = seriesName(release, show, titles) }
         guard names.values.contains(.own) else { return releases }
@@ -406,8 +406,6 @@ enum NewznabProtocol {
     }
 
     private enum SeriesName { case own, dated, bare, another, unknown }
-
-    private static func seriesTitles(_ show: UsenetSearchRequest) -> [[String]] { titleVariants(show) }
 
     private static func seriesName(_ release: BuiltInUsenetRelease, _ show: UsenetSearchRequest, _ titles: [[String]]) -> SeriesName {
         let name = words(release.title).components(separatedBy: " ").filter { !$0.isEmpty }
@@ -645,10 +643,9 @@ enum NewznabProtocol {
     /// Keeps one copy of a release found by several indexers: the one from the highest indexer
     /// priority (then list order) that passes the filters. Names ignore case and punctuation.
     static func withoutDuplicates(_ releases: [BuiltInUsenetRelease], _ config: BuiltInUsenetConfiguration,
-                                  now: Int64 = BuiltInClock.nowMs(), seasonEpisodes: [Int: Int]? = nil,
-                                  series: Bool = false) -> [BuiltInUsenetRelease] {
-        var order: [String: Int] = [:]
-        for (index, indexer) in config.indexers.enumerated() where order[indexer.id] == nil { order[indexer.id] = index }
+                                  now: Int64 = BuiltInClock.nowMs(),
+                                  seasonEpisodes: [Int: Int]? = nil) -> [BuiltInUsenetRelease] {
+        let order = indexerPositions(config)
         var groups: [String: [BuiltInUsenetRelease]] = [:]
         var keys: [String] = []
         for release in releases {
@@ -663,6 +660,16 @@ enum NewznabProtocol {
             let pool = passing.isEmpty ? copies : passing
             return pool.min { (order[$0.indexerId] ?? Int.max) < (order[$1.indexerId] ?? Int.max) }
         }
+    }
+
+    /// Each indexer's position in the user's list, which sets its priority. An id listed twice keeps
+    /// its first position.
+    private static func indexerPositions(_ config: BuiltInUsenetConfiguration) -> [String: Int] {
+        var positions: [String: Int] = [:]
+        for (index, indexer) in config.indexers.enumerated() where positions[indexer.id] == nil {
+            positions[indexer.id] = index
+        }
+        return positions
     }
 
     private static func filtered(_ releases: [BuiltInUsenetRelease], _ config: BuiltInUsenetConfiguration, now: Int64,
@@ -682,8 +689,7 @@ enum NewznabProtocol {
     static func arrange(_ releases: [BuiltInUsenetRelease], _ config: BuiltInUsenetConfiguration,
                         now: Int64 = BuiltInClock.nowMs(), seasonEpisodes: [Int: Int]? = nil, series: Bool = false,
                         rank: (BuiltInUsenetRelease) -> Int = { _ in 0 }) -> [BuiltInUsenetRelease] {
-        var priority: [String: Int] = [:]
-        for (index, indexer) in config.indexers.enumerated() where priority[indexer.id] == nil { priority[indexer.id] = index }
+        let priority = indexerPositions(config)
         let passing = filtered(releases, config, now: now, seasonEpisodes: seasonEpisodes)
         if let profile = config.ranking.profile(), let engine = try? StreamRankingEngines.get(profile) {
             let useLanguages = !profile.preferredLanguages.isEmpty || profile.rules.contains { rule in

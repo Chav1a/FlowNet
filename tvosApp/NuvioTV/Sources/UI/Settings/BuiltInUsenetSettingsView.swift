@@ -51,7 +51,11 @@ final class BuiltInUsenetSettingsModel: ObservableObject {
 
     func save(_ indexer: UsenetIndexer) -> String? {
         var copy = config
-        if let index = copy.indexers.firstIndex(where: { $0.id == indexer.id }) { copy.indexers[index] = indexer } else { copy.indexers.append(indexer) }
+        if let index = copy.indexers.firstIndex(where: { $0.id == indexer.id }) {
+            copy.indexers[index] = indexer
+        } else {
+            copy.indexers.append(indexer)
+        }
         do {
             try BuiltInUsenetStore.save(copy, profileScope: profileScope)
             config = BuiltInUsenetStore.configuration(profileScope: profileScope)
@@ -365,7 +369,6 @@ struct BuiltInUsenetSettingsSheet: View {
             }
         }
     }
-
 
     private var pageText: String {
         switch model.page {

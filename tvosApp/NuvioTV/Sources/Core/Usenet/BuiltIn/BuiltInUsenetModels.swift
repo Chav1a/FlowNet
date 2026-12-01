@@ -88,7 +88,7 @@ struct UsenetIndexer: Codable, Identifiable, Hashable, Sendable {
         let url = endpointURL()
         try require(!name.trimmingCharacters(in: .whitespaces).isEmpty && url != nil, "A name and valid HTTP(S) API URL are required")
         try require(builtInUsenetPriorities.contains(priority), "Invalid priority")
-        try require(fetchResultsLimit == nil || (0...BuiltInUsenetConfiguration.maxIndexerResults).contains(fetchResultsLimit!),
+        try require(fetchResultsLimit.map { (0...BuiltInUsenetConfiguration.maxIndexerResults).contains($0) } ?? true,
                     "Invalid fetch limit")
         let badPath = apiPath.contains { "?#\\".contains($0) || $0.isWhitespace }
             || apiPath.split(separator: "/").contains { $0 == "." || $0 == ".." }
