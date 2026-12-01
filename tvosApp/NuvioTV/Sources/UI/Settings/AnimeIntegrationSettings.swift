@@ -408,20 +408,6 @@ private struct KitsuOptionsSheet: View {
         titlesStatus = KitsuSettings.isEnabled ? AniListDiagnostics.text(.kitsu) : "Off"
         serviceStatus = await KitsuSource.statusText()
     }
-
-    private func labelBinding<Option: RawRepresentable>(
-        _ stored: Binding<String>,
-        _ options: [Option],
-        _ label: KeyPath<Option, String>
-    ) -> Binding<String> where Option.RawValue == String {
-        Binding(
-            get: { (options.first { $0.rawValue == stored.wrappedValue } ?? options[0])[keyPath: label] },
-            set: { newLabel in
-                if let option = options.first(where: { $0[keyPath: label] == newLabel }) {
-                    stored.wrappedValue = option.rawValue
-                }
-            })
-    }
 }
 
 /// Settings → Anime Integrations → MyAnimeList.
@@ -588,7 +574,7 @@ private struct MALOptionsSheet: View {
             SettingsChoiceRow(
                 title: L10n.string("settings_anilist_title_language", fallback: "Title Language"),
                 subtitle: L10n.string("settings_mal_shared_subtitle", fallback: "Shared with AniList"),
-                selection: malLabelBinding($titleLanguage, AniListSettings.TitleLanguage.allCases, \.label),
+                selection: labelBinding($titleLanguage, AniListSettings.TitleLanguage.allCases, \.label),
                 options: AniListSettings.TitleLanguage.allCases.map(\.label),
                 accentColor: accentColor
             )
@@ -601,7 +587,7 @@ private struct MALOptionsSheet: View {
                     "settings_mal_seasons_subtitle",
                     fallback: "One Title: a series with a tab per MAL entry, joined by MAL's prequels and sequels. Each Entry: every season on its own. Shared with AniList"
                 ),
-                selection: malLabelBinding($seasonMode, AniListSettings.SeasonMode.allCases, \.label),
+                selection: labelBinding($seasonMode, AniListSettings.SeasonMode.allCases, \.label),
                 options: AniListSettings.SeasonMode.allCases.map(\.label),
                 accentColor: accentColor
             )
@@ -680,20 +666,6 @@ private struct MALOptionsSheet: View {
     private func refreshMALStatus() async {
         malTitlesStatus = MALSettings.isEnabled ? AniListDiagnostics.text(.mal) : "Off"
         malServiceStatus = await MALSource.statusText()
-    }
-
-    private func malLabelBinding<Option: RawRepresentable>(
-        _ stored: Binding<String>,
-        _ options: [Option],
-        _ label: KeyPath<Option, String>
-    ) -> Binding<String> where Option.RawValue == String {
-        Binding(
-            get: { (options.first { $0.rawValue == stored.wrappedValue } ?? options[0])[keyPath: label] },
-            set: { newLabel in
-                if let option = options.first(where: { $0[keyPath: label] == newLabel }) {
-                    stored.wrappedValue = option.rawValue
-                }
-            })
     }
 
     @ViewBuilder
@@ -869,7 +841,7 @@ private struct MALOptionsSheet: View {
 
                     SettingsInfoRow(
                         title: L10n.string("settings_anilist_phone_login", fallback: "From Your Phone"),
-                        value: phoneLoginText,
+                        value: phoneLoginText(phoneLogin),
                         isDiagnostic: true
                     )
                 }
@@ -887,23 +859,6 @@ private struct MALOptionsSheet: View {
     private var currentClientID: String {
         let typed = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
         return typed.isEmpty ? MALSettings.clientID : typed
-    }
-
-    private var phoneLoginText: String {
-        switch phoneLogin {
-        case nil:
-            return L10n.string("settings_anilist_phone_starting", fallback: "Starting…")
-        case .stopped?:
-            return L10n.string("settings_anilist_phone_stopped", fallback: "Stopped after ten minutes. Open this page again to log in from your phone")
-        case .waiting?:
-            return L10n.string("settings_anilist_phone_waiting", fallback: "Waiting for your phone, on the same Wi-Fi as this Apple TV")
-        case .loggingIn?:
-            return L10n.string("settings_anilist_phone_logging_in", fallback: "Logging in…")
-        case .loggedIn(let name)?:
-            return L10n.format("settings_anilist_logged_in", fallback: "Logged in as %@", name)
-        case .failed(let message)?:
-            return message
-        }
     }
 
     private func runPhoneLogin(redirect: URL) async {
@@ -1442,7 +1397,7 @@ private struct AniListOptionsSheet: View {
 
             SettingsInfoRow(
                 title: L10n.string("settings_anilist_phone_login", fallback: "From Your Phone"),
-                value: phoneLoginText,
+                value: phoneLoginText(phoneLogin),
                 isDiagnostic: true
             )
 
@@ -1473,23 +1428,6 @@ private struct AniListOptionsSheet: View {
     /// This Apple TV's Redirect URL in the home network.
     private var phoneRedirect: String? {
         AniListLoginServer.redirectURL()?.absoluteString
-    }
-
-    private var phoneLoginText: String {
-        switch phoneLogin {
-        case nil:
-            return L10n.string("settings_anilist_phone_starting", fallback: "Starting…")
-        case .stopped?:
-            return L10n.string("settings_anilist_phone_stopped", fallback: "Stopped after ten minutes. Open this page again to log in from your phone")
-        case .waiting?:
-            return L10n.string("settings_anilist_phone_waiting", fallback: "Waiting for your phone, on the same Wi-Fi as this Apple TV")
-        case .loggingIn?:
-            return L10n.string("settings_anilist_phone_logging_in", fallback: "Logging in…")
-        case .loggedIn(let name)?:
-            return L10n.format("settings_anilist_logged_in", fallback: "Logged in as %@", name)
-        case .failed(let message)?:
-            return message
-        }
     }
 
     /// Listens for the phone while the QR code is on screen, ten minutes at most.
@@ -1635,19 +1573,38 @@ private struct AniListOptionsSheet: View {
             await refreshStatus()
         }
     }
+}
 
-    private func labelBinding<Option: RawRepresentable>(
-        _ stored: Binding<String>,
-        _ options: [Option],
-        _ label: KeyPath<Option, String>
-    ) -> Binding<String> where Option.RawValue == String {
-        Binding(
-            get: { (options.first { $0.rawValue == stored.wrappedValue } ?? options[0])[keyPath: label] },
-            set: { newLabel in
-                if let option = options.first(where: { $0[keyPath: label] == newLabel }) {
-                    stored.wrappedValue = option.rawValue
-                }
+/// The stored raw value shown as its label; an unknown value shows the first option.
+private func labelBinding<Option: RawRepresentable>(
+    _ stored: Binding<String>,
+    _ options: [Option],
+    _ label: KeyPath<Option, String>
+) -> Binding<String> where Option.RawValue == String {
+    Binding(
+        get: { (options.first { $0.rawValue == stored.wrappedValue } ?? options[0])[keyPath: label] },
+        set: { newLabel in
+            if let option = options.first(where: { $0[keyPath: label] == newLabel }) {
+                stored.wrappedValue = option.rawValue
             }
-        )
+        }
+    )
+}
+
+/// What the MyAnimeList and AniList sheets show while the phone login page is open.
+private func phoneLoginText(_ state: AniListLoginServer.State?) -> String {
+    switch state {
+    case nil:
+        return L10n.string("settings_anilist_phone_starting", fallback: "Starting…")
+    case .stopped?:
+        return L10n.string("settings_anilist_phone_stopped", fallback: "Stopped after ten minutes. Open this page again to log in from your phone")
+    case .waiting?:
+        return L10n.string("settings_anilist_phone_waiting", fallback: "Waiting for your phone, on the same Wi-Fi as this Apple TV")
+    case .loggingIn?:
+        return L10n.string("settings_anilist_phone_logging_in", fallback: "Logging in…")
+    case .loggedIn(let name)?:
+        return L10n.format("settings_anilist_logged_in", fallback: "Logged in as %@", name)
+    case .failed(let message)?:
+        return message
     }
 }
