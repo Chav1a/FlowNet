@@ -106,3 +106,20 @@ struct CardAppearanceProvider: ViewModifier {
         )
     }
 }
+
+/// Visibility of episode/status labels on focusable in-app cards.
+public enum CardLabelVisibility: String, CaseIterable, Sendable {
+    case always, focused, hidden
+
+    public func isVisible(isFocused: Bool) -> Bool {
+        self == .always || (self == .focused && isFocused)
+    }
+
+    public var label: String {
+        switch self {
+        case .always: return "Always"
+        case .focused: return "Focused Only"
+        case .hidden: return "Hidden"
+        }
+    }
+}

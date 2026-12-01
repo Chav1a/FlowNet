@@ -1,22 +1,5 @@
 import Foundation
 
-/// Visibility of episode/status labels on focusable in-app cards.
-public enum CardLabelVisibility: String, CaseIterable, Sendable {
-    case always, focused, hidden
-
-    public func isVisible(isFocused: Bool) -> Bool {
-        self == .always || (self == .focused && isFocused)
-    }
-
-    public var label: String {
-        switch self {
-        case .always: return "Always"
-        case .focused: return "Focused Only"
-        case .hidden: return "Hidden"
-        }
-    }
-}
-
 // MARK: - Top Shelf layout
 //
 // What the Apple TV home screen shows for the app: which mirrored sections and
