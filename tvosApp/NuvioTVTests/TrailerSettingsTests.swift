@@ -300,12 +300,16 @@ final class TrailerSettingsTests: XCTestCase {
     }
 
     func testTrailerConfigurationIdentityDoesNotExposeRawAPIKey() async {
+        // The key stored as the app stores it, under a profile scope of its own
+        // (TestProviderCredentials); a raw UserDefaults value is only a legacy mirror.
+        let (defaults, scope) = TestProviderCredentials.isolatedStore("trailer-identity")
+        defer { TestProviderCredentials.remove(scope: scope, store: defaults) }
         let key = "trailer-cache-test-secret"
-        testDefaults.set(key, forKey: SettingsKey.tmdbApiKey)
-        testDefaults.set(true, forKey: SettingsKey.tmdbEnabled)
-        testDefaults.set(true, forKey: SettingsKey.tmdbUseTrailers)
+        TestProviderCredentials.set(key, forKey: SettingsKey.tmdbApiKey, in: defaults, scope: scope)
+        defaults.set(true, forKey: SettingsKey.tmdbEnabled)
+        defaults.set(true, forKey: SettingsKey.tmdbUseTrailers)
 
-        let identity = await TmdbDetailsService.withRequestContext(defaults: testDefaults) {
+        let identity = await TmdbDetailsService.withRequestContext(defaults: defaults) {
             TmdbDetailsService.trailerResolutionConfigurationIdentity
         }
 
@@ -646,6 +650,10 @@ final class TrailerSettingsTests: XCTestCase {
     }
 
     func testTrailerLanguageResolvesIndependentlyFromDisabledTMDBAndArtworkLanguage() {
+        // A profile store of its own, so the TMDB key below has its own credential scope
+        // (TestProviderCredentials).
+        let (testDefaults, scope) = TestProviderCredentials.isolatedStore("trailer-language")
+        defer { TestProviderCredentials.remove(scope: scope, store: testDefaults) }
         // Fresh store on a non-English system/app language with TMDB disabled must stay English.
         testDefaults.set(false, forKey: SettingsKey.tmdbEnabled)
         testDefaults.set("nl", forKey: SettingsKey.language)
@@ -653,7 +661,7 @@ final class TrailerSettingsTests: XCTestCase {
 
         // When TMDB integration is disabled, Auto must default to English rather than letting
         // App Language or legacy TMDB language force localized YouTube trailers over direct HD sources.
-        testDefaults.set("tmdb-key", forKey: SettingsKey.tmdbApiKey)
+        TestProviderCredentials.set("tmdb-key", forKey: SettingsKey.tmdbApiKey, in: testDefaults, scope: scope)
         TmdbMetadataLanguage.selectManual("de", in: testDefaults)
         XCTAssertEqual(TrailerLanguagePreference.resolvedLanguage(in: testDefaults, systemLanguage: "nl-NL"), "en")
 

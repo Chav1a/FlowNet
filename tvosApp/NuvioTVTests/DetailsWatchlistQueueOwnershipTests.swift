@@ -74,6 +74,9 @@ private final class QueueOwnershipFixture {
     }
 
     func restore() {
+        TestProviderCredentials.set(
+            nil, forKey: SettingsKey.mdbListApiKey, in: ProfileSettings.store(for: profile), scope: profile
+        )
         LibraryStore.setActiveProfile(previousLibrary)
         if let previousSettings {
             ProfileSettings.setActiveProfile(previousSettings, isPrimary: previousPrimary)
@@ -120,7 +123,9 @@ private final class QueueOwnershipFixture {
                                                 store: store, tokenStorage: tokens)
             }
         case .mdbAPIKey:
-            store.set("api-key-\(suffix)", forKey: SettingsKey.mdbListApiKey)
+            // Through the credential store, as the app saves it (TestProviderCredentials): a raw
+            // UserDefaults value is ignored once the profile's MDBList key was cleared.
+            TestProviderCredentials.set("api-key-\(suffix)", forKey: SettingsKey.mdbListApiKey, in: store, scope: profile)
         }
         store.set(mode.source.rawValue, forKey: SettingsKey.traktLibrarySourceMode)
     }
@@ -135,7 +140,7 @@ private final class QueueOwnershipFixture {
         case .mdbOAuth:
             MdbListAuthStore.clearAuth(profileScope: profile, store: store, tokenStorage: tokens)
         case .mdbAPIKey:
-            store.removeObject(forKey: SettingsKey.mdbListApiKey)
+            TestProviderCredentials.set(nil, forKey: SettingsKey.mdbListApiKey, in: store, scope: profile)
         }
     }
 }

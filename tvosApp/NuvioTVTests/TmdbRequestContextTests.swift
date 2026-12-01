@@ -5,16 +5,17 @@ import XCTest
 @MainActor
 final class TmdbRequestContextTests: XCTestCase {
     func testSettingsRemainCapturedAcrossSuspensionAndDirectResolution() async {
-        let suiteName = "tmdb-context-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        defaults.set(" dummy-key-A ", forKey: SettingsKey.tmdbApiKey)
+        // A profile store of its own, and the key stored as the app stores it
+        // (TestProviderCredentials): a raw UserDefaults value is only a legacy mirror.
+        let (defaults, scope) = TestProviderCredentials.isolatedStore("tmdb-context")
+        defer { TestProviderCredentials.remove(scope: scope, store: defaults) }
+        TestProviderCredentials.set(" dummy-key-A ", forKey: SettingsKey.tmdbApiKey, in: defaults, scope: scope)
         defaults.set(true, forKey: SettingsKey.tmdbEnabled)
         defaults.set("es_419", forKey: SettingsKey.tmdbLanguage)
         defaults.set(true, forKey: SettingsKey.tmdbUseArtwork)
 
         await TmdbDetailsService.withRequestContext(defaults: defaults) {
-            defaults.set("dummy-key-B", forKey: SettingsKey.tmdbApiKey)
+            TestProviderCredentials.set("dummy-key-B", forKey: SettingsKey.tmdbApiKey, in: defaults, scope: scope)
             defaults.set(false, forKey: SettingsKey.tmdbEnabled)
             defaults.set("fr-FR", forKey: SettingsKey.tmdbLanguage)
             defaults.set(false, forKey: SettingsKey.tmdbUseArtwork)
