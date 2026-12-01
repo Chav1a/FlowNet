@@ -116,6 +116,15 @@ struct PlaybackSettingsView: View {
         }
     }
 
+    /// The active profile's Seekr key, as the field shows it.
+    private func loadSeekrApiKey() {
+        seekrApiKey = ProviderCredentialStore.string(
+            forKey: SettingsKey.seekrApiKey,
+            in: ProfileSettings.current,
+            profileScope: ProfileSettings.activeProfileScope
+        ) ?? ""
+    }
+
     private func commitSeekrApiKey() {
         let key = seekrApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let store = ProfileSettings.current
@@ -314,26 +323,14 @@ struct PlaybackSettingsView: View {
                 )
                 .disabled(!seekPreviewEnabled)
                 .onAppear {
-                    seekrApiKey = ProviderCredentialStore.string(
-                        forKey: SettingsKey.seekrApiKey,
-                        in: ProfileSettings.current,
-                        profileScope: ProfileSettings.activeProfileScope
-                    ) ?? ""
+                    loadSeekrApiKey()
                     if seekrKeyCheck == .unchecked { checkSeekrApiKey() }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: ProviderCredentialStore.changedNotification).receive(on: RunLoop.main)) { _ in
-                    seekrApiKey = ProviderCredentialStore.string(
-                        forKey: SettingsKey.seekrApiKey,
-                        in: ProfileSettings.current,
-                        profileScope: ProfileSettings.activeProfileScope
-                    ) ?? ""
+                    loadSeekrApiKey()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: ProfileSettings.activeProfileChangedNotification).receive(on: RunLoop.main)) { _ in
-                    seekrApiKey = ProviderCredentialStore.string(
-                        forKey: SettingsKey.seekrApiKey,
-                        in: ProfileSettings.current,
-                        profileScope: ProfileSettings.activeProfileScope
-                    ) ?? ""
+                    loadSeekrApiKey()
                 }
                 .onChange(of: seekrApiKey) { _, _ in
                     checkSeekrApiKey(afterNanoseconds: 1_000_000_000)

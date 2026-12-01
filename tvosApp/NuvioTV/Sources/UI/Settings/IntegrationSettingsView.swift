@@ -564,7 +564,7 @@ struct IntegrationSettingsView: View {
             refreshUsenetSummary() // Fork (FlowNet TV)
             let isRepeatAppear = didAppearOnce
             didAppearOnce = true
-            refreshDebridCredentials()
+            refreshMetadataProviderKeys()
             refreshAddonSummaryCount()
             let previousProgressSource = TraktSettingsStore.watchProgressSource(in: profileStore)
             let previousLibrarySource = TraktSettingsStore.librarySourceMode(in: profileStore)
@@ -584,10 +584,10 @@ struct IntegrationSettingsView: View {
             wetrakrViewModel.loadConnectedData()
         }
         .onReceive(NotificationCenter.default.publisher(for: ProfileSettings.activeProfileChangedNotification).receive(on: RunLoop.main)) { _ in
-            refreshDebridCredentials()
+            refreshMetadataProviderKeys()
         }
         .onReceive(NotificationCenter.default.publisher(for: ProfileSettings.settingsChangedNotification).receive(on: RunLoop.main)) { _ in
-            refreshDebridCredentials()
+            refreshMetadataProviderKeys()
         }
         .onChange(of: mdbListApiKey) { _, _ in
             RemoteTrackingState.normalizeWatchProgressSource()
@@ -853,7 +853,7 @@ struct IntegrationSettingsView: View {
 
     /// The TMDB and MDBList keys behind the Metadata Providers status. Fork (FlowNet TV): the
     /// Debrid credentials it also read are gone with that integration. See FORK.md.
-    private func refreshDebridCredentials() {
+    private func refreshMetadataProviderKeys() {
         let store = ProfileSettings.current
         let profileScope = ProfileSettings.activeProfileScope
         let nextTmdbApiKey = ProviderCredentialStore.string(forKey: SettingsKey.tmdbApiKey, in: store, profileScope: profileScope) ?? ""
