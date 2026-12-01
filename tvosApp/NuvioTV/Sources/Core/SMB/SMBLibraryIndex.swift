@@ -37,8 +37,8 @@ struct SMBIndexedTitle: Codable, Equatable, Sendable {
 /// and must survive app eviction, unlike the Caches-backed continue-watching
 /// snapshot (`Models/CatalogModels.swift`, whose own comment notes Caches is
 /// evictable and Application Support only worked in the Simulator on tvOS).
-/// Stored as JSON in the active profile's `UserDefaults`, alongside the
-/// server list.
+/// Stored as a JSON file per profile (`LargePayloadStore`); a copy an earlier
+/// build left in the profile's `UserDefaults` is moved there on first load.
 @MainActor
 final class SMBLibraryIndex: ObservableObject {
     static let shared = SMBLibraryIndex()

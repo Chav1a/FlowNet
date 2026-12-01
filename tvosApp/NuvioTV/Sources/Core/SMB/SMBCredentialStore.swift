@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 /// Device-local SMB passwords, one per server per profile. Mirrors
-/// `AISubtitleKeyStore`'s Keychain pattern (`UI/Settings/SettingsView.swift`):
+/// `AISubtitleKeyStore`'s Keychain pattern (`Core/Subtitles/AISubtitleSettings.swift`):
 /// the server config (host, username, auth kind) lives in per-profile
 /// UserDefaults via `SMBServerStore`, while the password itself stays in
 /// Keychain and is never included in a profile copy, a sync payload, or a
