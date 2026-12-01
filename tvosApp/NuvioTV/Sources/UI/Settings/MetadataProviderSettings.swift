@@ -302,7 +302,7 @@ struct TmdbOptionsSheet: View {
     }
 }
 
-struct RatingProviderRowItem: Identifiable, Equatable {
+private struct RatingProviderRowItem: Identifiable, Equatable {
     let id: String
     let title: String
     let subtitle: String
