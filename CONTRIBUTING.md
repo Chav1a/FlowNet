@@ -12,8 +12,8 @@ Thanks for helping improve FlowNet. Please keep contributions focused and aligne
 ## Engineering standards
 
 FlowNet is maintained to production standards and should hold up to an independent technical
-and security audit. These standards apply to every change, by any contributor, human or AI, here
-and in the future native iOS/iPadOS app.
+and security audit. These standards apply to every change, by any contributor and whatever
+tools they use, here and in the future native iOS/iPadOS app.
 
 **Understand before changing**
 
@@ -27,7 +27,8 @@ and in the future native iOS/iPadOS app.
 
 - Write clean, idiomatic Swift using native Apple APIs and platform conventions.
 - Keep clear component boundaries, explicit ownership and safe concurrency. Bind async work to its
-  profile and account (memory.md). Keep responsibilities separate.
+  profile and account ([maintenance notes](docs/engineering/maintenance-notes.md)). Keep
+  responsibilities separate.
 - Reuse existing, well-designed code instead of duplicating or replacing it.
 - Avoid overengineering:
   - no speculative abstractions;

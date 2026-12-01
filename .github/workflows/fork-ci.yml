@@ -148,7 +148,7 @@ jobs:
           XCODE_XCCONFIG_FILE: ${{ runner.temp }}/fork.xcconfig
         run: bash scripts/build-ipa.sh
 
-      - name: Verify the IPA (memory.md, "Package and verify the IPA")
+      - name: Verify the IPA (docs/engineering/maintenance-notes.md, "Package and verify the IPA")
         id: version
         run: |
           set -euo pipefail

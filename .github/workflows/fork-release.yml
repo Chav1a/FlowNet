@@ -194,7 +194,7 @@ jobs:
           title="FlowNet $VERSION${TITLE_SUFFIX:+ $TITLE_SUFFIX}"
           # Never a prerelease: the in-app update check only offers the latest full release.
           gh release create "$TAG" "$ipa" "$resolved" "$sources" --target "$SHA" --title "$title" --notes-file notes.md --latest
-          # memory.md, release checklist step 10: the uploaded asset is the verified IPA.
+          # docs/engineering/maintenance-notes.md, release checklist step 10: the uploaded asset is the verified IPA.
           asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq ".assets[] | select(.name == \"$IPA\") | [.size, .state, (.digest // \"\")] | @tsv")
           remote_size=$(echo "$asset" | cut -f1); state=$(echo "$asset" | cut -f2); digest=$(echo "$asset" | cut -f3)
           test "$remote_size" = "$SIZE" && test "$state" = "uploaded" || { echo "::error::Uploaded asset: $asset"; exit 1; }

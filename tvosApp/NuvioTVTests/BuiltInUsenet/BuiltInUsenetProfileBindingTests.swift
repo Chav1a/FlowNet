@@ -2,8 +2,8 @@ import Foundation
 import XCTest
 @testable import NuvioTV
 
-// Fork (Chav1a/NuvioTVOS): upstream's profile-binding rule (memory.md, "bind async work to its
-// profile") for built-in Usenet. Work captures its profile when it starts and keeps it through
+// Fork (Chav1a/NuvioTVOS): upstream's profile-binding rule (docs/engineering/maintenance-notes.md,
+// "bind async work to its profile") for built-in Usenet. Work captures its profile when it starts and keeps it through
 // every await, whatever profile is active or saved meanwhile.
 final class BuiltInUsenetProfileBindingTests: XCTestCase {
     final class Box: @unchecked Sendable {

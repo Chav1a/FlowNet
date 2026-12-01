@@ -3,7 +3,8 @@
 FlowNet is an independently maintained native Apple TV media player, originally forked from
 [bobsupra/NuvioTVOS](https://github.com/bobsupra/NuvioTVOS). It follows its own roadmap, versions
 and release schedule. The engineering rules inherited from NuvioTVOS in
-[.agents/rules/tvos.md](.agents/rules/tvos.md), [memory.md](memory.md) and
+[docs/engineering/tvos-ui-rules.md](docs/engineering/tvos-ui-rules.md),
+[docs/engineering/maintenance-notes.md](docs/engineering/maintenance-notes.md) and
 [CONTRIBUTING.md](CONTRIBUTING.md) still apply.
 
 The repository keeps NuvioTVOS's real history, with its authors and dates (fork base `e461311e`,

@@ -450,8 +450,8 @@ Always maintain a clean separation between feature development and release metad
    `application/octet-stream`.
 3. Prefer `gh` when installed. If it is unavailable, use the authenticated
    GitHub REST API through the existing Git credential helper without printing,
-   storing, or exposing the credential. Never ask the user to paste a token
-   into chat.
+   storing, or exposing the credential. Never ask anyone to paste a token
+   into a conversation or issue.
 4. Verify through the public GitHub release/latest API:
    - correct tag/name and latest status
    - `draft=false` and `prerelease=false`
@@ -830,7 +830,7 @@ on a physical Apple TV:
 
 ### 7. Completion checklist
 
-An agent may report the upgrade complete only when:
+Report the upgrade as complete only when:
 
 - the three-way Aether merge and FFmpeg refresh are present in the working tree;
 - local SMB, signing, namespace, translation, diagnostics, and fallback
@@ -840,7 +840,7 @@ An agent may report the upgrade complete only when:
 - the full Aether test suite and tvOS simulator build pass;
 - all review findings have been fixed and re-reviewed;
 - remaining device-only or loader-only limitations are stated explicitly; and
-- the agent clearly says whether changes were committed or pushed.
+- the report says clearly whether changes were committed or pushed.
 
 ## Sources / Stream Picker Refresh
 
