@@ -57,7 +57,6 @@ Put "  render();`n  await loadRanking();" "  render();`n  renderSettings();`n  a
 $script = Get-Content (Join-Path $PSScriptRoot 'fork-search-script.js') -Raw
 Put "load().then(() => {" ($script.TrimEnd() + "`nload().then(() => {")
 
-foreach ($gone in 'provider', 'pName', 'pHost') { if ($script:t -match "'$gone") { } }
 if ($script:t -match 'openProvider|providerForm|panel-providers|pTls') { throw 'provider code left' }
 [IO.File]::WriteAllText($Out, $script:t, (New-Object Text.UTF8Encoding($false)))
 Write-Host "wrote $Out"
