@@ -18042,6 +18042,34 @@ private struct TVGridHeroSlideshowView: View {
             )
     }
 
+    /// The Watchlist, Info and Next buttons: a glass circle that fills and grows with focus.
+    private func heroCircleButton(
+        systemImage: String,
+        size: CGFloat,
+        target: GridHeroFocusTarget,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: size, weight: .bold))
+                .foregroundColor(focusedTarget == target ? .black : .white)
+                .frame(width: 98, height: 98)
+                .modifier(TvDetailsGlassBackground(filled: focusedTarget == target, shape: Capsule()))
+                .shadow(
+                    color: .black.opacity(focusedTarget == target ? 0.35 : 0.18),
+                    radius: focusedTarget == target ? 18 : 7,
+                    y: 8
+                )
+        }
+        .buttonStyle(TvHeroActionButtonStyle(onNativeFocusChange: { isFocused in
+            nativeFocusTracker.update(target: target, isFocused: isFocused)
+        }))
+        .focused($focusedTarget, equals: target)
+        .focusEffectDisabledIfAvailable()
+        .scaleEffect(focusedTarget == target ? 1.08 : 1)
+        .animation(.easeOut(duration: 0.14), value: focusedTarget == target)
+    }
+
     @ViewBuilder
     private func heroActionButtons(_ item: NuvioMeta, playTarget: TvDetailsPlayTarget?) -> some View {
         HStack(spacing: 26) {
@@ -18092,74 +18120,20 @@ private struct TVGridHeroSlideshowView: View {
             }
 
             // Watchlist / Library Button (+)
-            Button {
+            heroCircleButton(systemImage: isInLibraryCache ? "checkmark" : "plus", size: 36, target: .watchlist) {
                 toggleLibraryAction(for: item)
-            } label: {
-                Image(systemName: isInLibraryCache ? "checkmark" : "plus")
-                    .font(.system(size: 36, weight: .bold))
-                    .foregroundColor(focusedTarget == .watchlist ? .black : .white)
-                    .frame(width: 98, height: 98)
-                    .modifier(TvDetailsGlassBackground(filled: focusedTarget == .watchlist, shape: Capsule()))
-                    .shadow(
-                        color: .black.opacity(focusedTarget == .watchlist ? 0.35 : 0.18),
-                        radius: focusedTarget == .watchlist ? 18 : 7,
-                        y: 8
-                    )
             }
-            .buttonStyle(TvHeroActionButtonStyle(onNativeFocusChange: { isFocused in
-                nativeFocusTracker.update(target: .watchlist, isFocused: isFocused)
-            }))
-            .focused($focusedTarget, equals: .watchlist)
-            .focusEffectDisabledIfAvailable()
-            .scaleEffect(focusedTarget == .watchlist ? 1.08 : 1)
-            .animation(.easeOut(duration: 0.14), value: focusedTarget == .watchlist)
 
             // Details / Info Button (ℹ)
-            Button {
+            heroCircleButton(systemImage: "info", size: 36, target: .info) {
                 onSelect(item)
-            } label: {
-                Image(systemName: "info")
-                    .font(.system(size: 36, weight: .bold))
-                    .foregroundColor(focusedTarget == .info ? .black : .white)
-                    .frame(width: 98, height: 98)
-                    .modifier(TvDetailsGlassBackground(filled: focusedTarget == .info, shape: Capsule()))
-                    .shadow(
-                        color: .black.opacity(focusedTarget == .info ? 0.35 : 0.18),
-                        radius: focusedTarget == .info ? 18 : 7,
-                        y: 8
-                    )
             }
-            .buttonStyle(TvHeroActionButtonStyle(onNativeFocusChange: { isFocused in
-                nativeFocusTracker.update(target: .info, isFocused: isFocused)
-            }))
-            .focused($focusedTarget, equals: .info)
-            .focusEffectDisabledIfAvailable()
-            .scaleEffect(focusedTarget == .info ? 1.08 : 1)
-            .animation(.easeOut(duration: 0.14), value: focusedTarget == .info)
 
             // Next Slide Button (>)
             if items.count > 1 {
-                Button {
+                heroCircleButton(systemImage: "chevron.right", size: 32, target: .next) {
                     setIndex((index + 1) % items.count)
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 32, weight: .bold))
-                        .foregroundColor(focusedTarget == .next ? .black : .white)
-                        .frame(width: 98, height: 98)
-                        .modifier(TvDetailsGlassBackground(filled: focusedTarget == .next, shape: Capsule()))
-                        .shadow(
-                            color: .black.opacity(focusedTarget == .next ? 0.35 : 0.18),
-                            radius: focusedTarget == .next ? 18 : 7,
-                            y: 8
-                        )
                 }
-                .buttonStyle(TvHeroActionButtonStyle(onNativeFocusChange: { isFocused in
-                    nativeFocusTracker.update(target: .next, isFocused: isFocused)
-                }))
-                .focused($focusedTarget, equals: .next)
-                .focusEffectDisabledIfAvailable()
-                .scaleEffect(focusedTarget == .next ? 1.08 : 1)
-                .animation(.easeOut(duration: 0.14), value: focusedTarget == .next)
                 .overlay(alignment: .trailing) {
                     // Invisible trailing focus trap: catches Right press on Next button to advance slide
                     Color.clear
