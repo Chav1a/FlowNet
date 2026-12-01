@@ -640,12 +640,12 @@ enum NewznabProtocol {
 
     // MARK: Deduplication, filters and sorting
 
-    /// Keeps one copy of a release found by several indexers: the one from the highest indexer
-    /// priority (then list order) that passes the filters. Names ignore case and punctuation.
+    /// Keeps one copy of a release found by several indexers: the one from the indexer listed first
+    /// (highest priority, then the user's order) that passes the filters. Names ignore case and punctuation.
     static func withoutDuplicates(_ releases: [BuiltInUsenetRelease], _ config: BuiltInUsenetConfiguration,
                                   now: Int64 = BuiltInClock.nowMs(),
                                   seasonEpisodes: [Int: Int]? = nil) -> [BuiltInUsenetRelease] {
-        let order = indexerPositions(config)
+        let position = indexerPositions(config)
         var groups: [String: [BuiltInUsenetRelease]] = [:]
         var keys: [String] = []
         for release in releases {
@@ -658,12 +658,13 @@ enum NewznabProtocol {
             // A preferred copy hidden by a filter (no size, passworded) must not hide the others.
             let passing = copies.filter { !filtered([$0], config, now: now, seasonEpisodes: seasonEpisodes).isEmpty }
             let pool = passing.isEmpty ? copies : passing
-            return pool.min { (order[$0.indexerId] ?? Int.max) < (order[$1.indexerId] ?? Int.max) }
+            return pool.min { (position[$0.indexerId] ?? Int.max) < (position[$1.indexerId] ?? Int.max) }
         }
     }
 
-    /// Each indexer's position in the user's list, which sets its priority. An id listed twice keeps
-    /// its first position.
+    /// Each indexer's position in the configuration's list. A saved configuration lists indexers by
+    /// priority (1 first), then in the user's order within a priority (`normalized()`), so a lower
+    /// position ranks first. An id listed twice keeps its first position.
     private static func indexerPositions(_ config: BuiltInUsenetConfiguration) -> [String: Int] {
         var positions: [String: Int] = [:]
         for (index, indexer) in config.indexers.enumerated() where positions[indexer.id] == nil {
@@ -689,7 +690,7 @@ enum NewznabProtocol {
     static func arrange(_ releases: [BuiltInUsenetRelease], _ config: BuiltInUsenetConfiguration,
                         now: Int64 = BuiltInClock.nowMs(), seasonEpisodes: [Int: Int]? = nil, series: Bool = false,
                         rank: (BuiltInUsenetRelease) -> Int = { _ in 0 }) -> [BuiltInUsenetRelease] {
-        let priority = indexerPositions(config)
+        let position = indexerPositions(config)
         let passing = filtered(releases, config, now: now, seasonEpisodes: seasonEpisodes)
         if let profile = config.ranking.profile(), let engine = try? StreamRankingEngines.get(profile) {
             let useLanguages = !profile.preferredLanguages.isEmpty || profile.rules.contains { rule in
@@ -707,11 +708,11 @@ enum NewznabProtocol {
                 facts.indexer = release.indexerName
                 facts.mediaType = series ? "series" : "movie"
                 return StreamRankingCandidate(value: release, facts: facts, key: release.nzbUrl,
-                                              reliability: rank(release), indexerOrder: priority[release.indexerId] ?? Int.max)
+                                              reliability: rank(release), indexerOrder: position[release.indexerId] ?? Int.max)
             }
             return Array(engine.rank(candidates, now: now).prefix(config.resultLimit).map(\.candidate.value))
         }
-        func order(_ release: BuiltInUsenetRelease) -> Int { priority[release.indexerId] ?? Int.max }
+        func order(_ release: BuiltInUsenetRelease) -> Int { position[release.indexerId] ?? Int.max }
         func smallest(_ release: BuiltInUsenetRelease) -> Int64 {
             let size = release.episodeSize(seasonEpisodes)
             return size > 0 ? size : Int64.max

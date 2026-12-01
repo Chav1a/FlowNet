@@ -2,9 +2,11 @@ import Foundation
 import Security
 
 // Fork addition (Chav1a/NuvioTVOS): where built-in Usenet keeps its settings. Like official
-// NuvioTV's UsenetSourceSettings (encrypted, per profile, never synced), the configuration lives in
-// Keychain under the active profile, since it holds the indexer API keys. Provider priorities are
-// kept beside the servers of Settings → Usenet, by server id.
+// NuvioTV's UsenetSourceSettings (encrypted, per profile), the configuration lives in this Apple
+// TV's Keychain under its profile, since it holds the indexer API keys. This item never leaves the
+// device (`ThisDeviceOnly`); in a Nuvio Account with iCloud Settings Sync on, `NewznabCloudSync`
+// keeps a separate iCloud Keychain copy. Provider priorities are kept beside the servers of
+// Settings → Usenet, by server id, in the profile's settings.
 
 extension Notification.Name {
     static let builtInUsenetChanged = Notification.Name("nuvio.fork.builtinUsenet.changed")
