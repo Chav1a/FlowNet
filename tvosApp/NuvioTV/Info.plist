@@ -87,8 +87,6 @@
 	<string>Allow FlowNet to access your local network</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>This app does not require microphone access.</string>
-	<key>PREMIUMIZE_CLIENT_ID</key>
-	<string></string>
 	<key>WETRAKR_CLIENT_ID</key>
 	<string>$(WETRAKR_CLIENT_ID)</string>
 	<key>UIAppFonts</key>
