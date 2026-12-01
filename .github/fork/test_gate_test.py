@@ -118,6 +118,20 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.first([], status="0", results=results), 1)
         self.assertIn("::error::Required suite StreamRankingTests did not run.", self.output)
 
+    def test_an_empty_known_list_passes_a_clean_run(self):
+        self.known = self.write("known.txt", "# comment only\n")
+        self.assertEqual(self.first([], status="0"), 0)
+        self.assertNotIn("::error::", self.output)
+
+    def test_an_empty_known_list_blocks_any_failure(self):
+        self.known = self.write("known.txt", "# comment only\n")
+        self.assertEqual(self.first([KNOWN], status="65"), 1)
+        self.assertIn("::error::Unexpected failing test: " + KNOWN, self.output)
+
+    def test_the_repositorys_known_list_is_empty(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "known-upstream-test-failures.txt")
+        self.assertEqual(test_gate.known_failures(path), set())
+
     def test_a_compile_failure_blocks(self):
         self.assertEqual(self.first([], status="65", started=False, results={}), 1)
         self.assertIn("::error::The tests did not build or run.", self.output)

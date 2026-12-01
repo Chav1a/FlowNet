@@ -1,17 +1,10 @@
-# Upstream bobsupra/NuvioTVOS tests that already fail on GitHub's xcode-27 image at
-# e461311e (tvos-beta-3.5.4), identically in upstream's own "tvOS tests" workflow.
-# The fork's release gate ignores these and fails on any other failing test.
-# Remove a line once upstream fixes it; never add a test the fork's own changes broke.
-DetailsWatchlistQueueOwnershipTests.testDelayedQueueRejectsSameProfileLogoutAndRelinkForEveryAuthMode()
-DetailsWatchlistQueueOwnershipTests.testMDBListCredentialAndAuthModeChangesRejectCapturedOwnership()
-DetailsWatchlistQueueOwnershipTests.testOldFailurePreservesLatestMutationGenerationGuard()
-DetailsWatchlistQueueOwnershipTests.testStaleFailureCannotRollbackAfterSameProfileRelinkForEveryAuthMode()
-LibraryServiceInFlightSwitchTests.testASuccessConfirmedAfterASameProfileRelinkLeavesTheNewAccountsUIAlone()
-LibraryServiceInFlightSwitchTests.testASuccessConfirmedAfterASwitchIsStillASuccessButLeavesTheNewProfilesUIAlone()
-LibraryServiceInFlightSwitchTests.testWithoutASwitchTheSuccessAlsoUpdatesTheUI()
-SelectedLibraryWriteOwnershipTests.testAnAccountRelinkDuringTheMappingWritesNothingForEveryAuthMode()
-SelectedLibraryWriteOwnershipTests.testAProfileSwitchDuringTheMappingWritesNothingForEveryAuthMode()
-SelectedLibraryWriteOwnershipTests.testAWriteCompletedOnTheOwnerIsReportedForItEvenAfterASwitchForEveryAuthMode()
-TmdbRequestContextTests.testSettingsRemainCapturedAcrossSuspensionAndDirectResolution()
-TrailerSettingsTests.testTrailerConfigurationIdentityDoesNotExposeRawAPIKey()
-TrailerSettingsTests.testTrailerLanguageResolvesIndependentlyFromDisabledTMDBAndArtworkLanguage()
+# Upstream tests known to fail, which the release gate ignores; it fails on any other failing test.
+# A test may be listed only with evidence that its failure is upstream's and not FlowNet's, and
+# only with the owner's approval. Never add a test that FlowNet's own changes broke.
+#
+# Empty since 2026-11-30. The 13 tests listed until then (DetailsWatchlistQueueOwnershipTests,
+# LibraryServiceInFlightSwitchTests, SelectedLibraryWriteOwnershipTests, TmdbRequestContextTests,
+# TrailerSettingsTests) failed because of outdated fixtures, not production defects. They wrote
+# provider API keys straight into UserDefaults, which ProviderCredentialStore deliberately ignores
+# after a profile's credential was cleared, and used suites that share the "default" credential
+# scope that sign-out tests clear. They now store keys as the app does (TestProviderCredentials).

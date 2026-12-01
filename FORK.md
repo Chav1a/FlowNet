@@ -138,6 +138,11 @@ changes), on manual dispatch, and from the release workflow:
    retry. Change either list only with evidence. The Usenet and FlowNet suites must pass.
    `DebridStreamPresentationTests` left the required list on 2026-11-30 with the code it tested;
    `DebridVideoTests` (shared video-file and sample checks) replaced it.
+   `known-upstream-test-failures.txt` has been empty since 2026-11-30, so every failing test blocks.
+   Its 13 former entries were outdated fixtures, not product defects. They wrote provider API keys
+   straight into UserDefaults, a legacy mirror that `ProviderCredentialStore` deliberately ignores
+   after a profile's credential is cleared, and some shared the "default" credential scope that
+   sign-out tests clear. Tests store keys through `TestProviderCredentials`, as the app does.
 
 CI builds only from this repository and its declared Swift packages; it fetches nothing from
 NuvioTVOS. The workflows use Node.js 24 action versions:
