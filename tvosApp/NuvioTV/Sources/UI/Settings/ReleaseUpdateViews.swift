@@ -259,31 +259,6 @@ struct AppNoticeBanner: View {
     }
 }
 
-/// Kept as a compatibility wrapper for callers that present release notices directly.
-struct ReleaseUpdateNoticeBanner: View {
-    let release: ReleaseUpdateMetadata
-    let currentVersion: String
-    let accentColor: Color
-    let focusRequestGeneration: UInt
-    let isQRPresented: Bool
-    let onShowQR: () -> Void
-    let onDismiss: () -> Void
-    let onSkip: () -> Void
-
-    var body: some View {
-        AppNoticeBanner(
-            notice: .release(release),
-            currentVersion: currentVersion,
-            accentColor: accentColor,
-            focusRequestGeneration: focusRequestGeneration,
-            isDetailsPresented: isQRPresented,
-            onShowDetails: onShowQR,
-            onDismiss: onDismiss,
-            onSkip: onSkip
-        )
-    }
-}
-
 struct ReleaseQRCodeSheet: View {
     let release: ReleaseUpdateMetadata
 
