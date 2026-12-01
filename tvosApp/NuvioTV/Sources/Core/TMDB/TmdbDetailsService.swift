@@ -215,10 +215,10 @@ struct TmdbNetworkBrowseRail: Identifiable, Equatable {
 enum TmdbDetailsService {
     private static let apiBase = URL(string: "https://api.themoviedb.org/3")!
     private static let imageBase = "https://image.tmdb.org/t/p/"
-    private static let localizedDetailsCache = TmdbLocalizedDetailsCache()
-    private static let movieCollectionCache = TmdbMovieCollectionCache()
-    private static let findCache = TmdbFindCache()
-    private static let detailsCache = TmdbDetailsCache()
+    private static let localizedDetailsCache = TmdbGenerationalCache<TmdbLocalizedDetailsResponse>(capacity: 256)
+    private static let movieCollectionCache = TmdbGenerationalCache<TmdbMovieCollection>(capacity: 128)
+    private static let findCache = TmdbCoalescingCache<(id: Int, mediaType: String)>(capacity: 1024)
+    private static let detailsCache = TmdbCoalescingCache<TmdbDetailsResponse>(capacity: 256)
 
     private struct RequestContext: Sendable {
         let apiKey: String?
@@ -1824,14 +1824,19 @@ actor TmdbEpisodeRatingsStore {
     }
 }
 
-private actor TmdbDetailsCache {
-    private var values = TmdbResponseCache<TmdbDetailsResponse>(capacity: 256)
-    private var inFlight: [String: Task<TmdbDetailsResponse?, Never>] = [:]
+/// One request per key at a time; successful answers stay in a bounded cache.
+private actor TmdbCoalescingCache<Value: Sendable> {
+    private var values: TmdbResponseCache<Value>
+    private var inFlight: [String: Task<Value?, Never>] = [:]
+
+    init(capacity: Int) {
+        values = TmdbResponseCache(capacity: capacity)
+    }
 
     func resolve(
         for key: String,
-        fetcher: @Sendable @escaping () async -> TmdbDetailsResponse?
-    ) async -> TmdbDetailsResponse? {
+        fetcher: @Sendable @escaping () async -> Value?
+    ) async -> Value? {
         if let cached = values.value(for: key) {
             return cached
         }
@@ -1856,87 +1861,25 @@ private actor TmdbDetailsCache {
     }
 }
 
-private actor TmdbFindCache {
-    private var values = TmdbResponseCache<(id: Int, mediaType: String)>(capacity: 1024)
-    private var inFlight: [String: Task<(id: Int, mediaType: String)?, Never>] = [:]
-
-    func value(for key: String) -> (id: Int, mediaType: String)? {
-        values.value(for: key)
-    }
-
-    func insert(_ value: (id: Int, mediaType: String), for key: String) {
-        values.insert(value, for: key)
-    }
-
-    func resolve(
-        for key: String,
-        fetcher: @Sendable @escaping () async -> (id: Int, mediaType: String)?
-    ) async -> (id: Int, mediaType: String)? {
-        if let cached = values.value(for: key) {
-            return cached
-        }
-        if let existingTask = inFlight[key] {
-            return await existingTask.value
-        }
-        let task = Task {
-            await fetcher()
-        }
-        inFlight[key] = task
-        let result = await task.value
-        inFlight.removeValue(forKey: key)
-        if let result {
-            values.insert(result, for: key)
-        }
-        return result
-    }
-
-    func clear() {
-        values.removeAll()
-        inFlight.removeAll()
-    }
-}
-
-private actor TmdbMovieCollectionCache {
-    private var values = TmdbResponseCache<TmdbMovieCollection>(capacity: 128)
+/// A bounded cache that ignores answers requested before the last `clear()`.
+private actor TmdbGenerationalCache<Value: Sendable> {
+    private var values: TmdbResponseCache<Value>
     private var generation: UInt64 = 0
+
+    init(capacity: Int) {
+        values = TmdbResponseCache(capacity: capacity)
+    }
 
     func snapshotGeneration() -> UInt64 {
         generation
     }
 
-    func value(for key: String) -> TmdbMovieCollection? {
+    func value(for key: String) -> Value? {
         values.value(for: key)
     }
 
     func insert(
-        _ value: TmdbMovieCollection,
-        for key: String,
-        ifGeneration expectedGeneration: UInt64
-    ) {
-        guard generation == expectedGeneration else { return }
-        values.insert(value, for: key)
-    }
-
-    func clear() {
-        generation &+= 1
-        values.removeAll()
-    }
-}
-
-private actor TmdbLocalizedDetailsCache {
-    private var values = TmdbResponseCache<TmdbLocalizedDetailsResponse>(capacity: 256)
-    private var generation: UInt64 = 0
-
-    func snapshotGeneration() -> UInt64 {
-        generation
-    }
-
-    func value(for key: String) -> TmdbLocalizedDetailsResponse? {
-        values.value(for: key)
-    }
-
-    func insert(
-        _ value: TmdbLocalizedDetailsResponse,
+        _ value: Value,
         for key: String,
         ifGeneration expectedGeneration: UInt64
     ) {
@@ -2136,14 +2079,7 @@ extension TmdbDetailsService {
             query["year"] = nil
             results = await surpriseMeMovies(path: "search/movie", query: query, apiKey: apiKey)
         }
-        let wanted = title.lowercased().filter { $0.isLetter || $0.isNumber }
-        return results.first { meta in
-            let yearMatches = year == nil || meta.year.map { abs($0 - year!) <= 1 } == true
-            let name = meta.name.lowercased().filter { $0.isLetter || $0.isNumber }
-            return yearMatches && (name == wanted || results.count == 1)
-        } ?? results.first { meta in
-            year != nil && meta.year.map { abs($0 - year!) <= 1 } == true
-        }
+        return bestMatch(in: results, title: title, year: year)
     }
 
     /// Well-rated movies (or series) in any of `genres`, most popular first.
