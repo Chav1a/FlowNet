@@ -165,8 +165,8 @@ enum MALAccount {
 
     /// Keeps a renewed login for the profile that asked for it. Logged out meanwhile: nothing is
     /// saved. Logged in again or renewed by another call meanwhile: that newer login stays.
-    @discardableResult
     /// The read and the save happen with no logout or login in between.
+    @discardableResult
     static func storeRenewed(_ renewed: Tokens, replacing login: Login, for profileScope: String) -> String? {
         MALKeychain.loginGenerations.exclusive {
             guard let current = MALKeychain.login(for: profileScope) else { return nil }
