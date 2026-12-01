@@ -112,7 +112,7 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
   feature and stays.
 
 Changed upstream files are marked `Fork (FlowNet TV)` or `Fork (Chav1a/NuvioTVOS)`. The main ones
-are `SettingsView.swift`, `DetailsScreen.swift`, `StreamsRepository.swift`, `UsenetSettings.swift`,
+are the Settings screens (`UI/Settings/`, one `SettingsView.swift` until 2026-12), `DetailsScreen.swift`, `StreamsRepository.swift`, `UsenetSettings.swift`,
 `DomainModels.swift` (a deleted profile's Newznab settings go with it), `ReleaseUpdateService.swift`,
 `Core/Torrent/`, `Core/Debrid/`, `Core/AIO/`, `Project.swift`
 and the bridging header. [NOTICE.md](NOTICE.md) lists dated changes.

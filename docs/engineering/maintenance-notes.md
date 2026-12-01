@@ -779,7 +779,7 @@ Update every current-version label:
 - `Vendor/COEXISTENCE.md`
 - both vendored `Package.swift` header comments
 - the playback license entries in
-  `tvosApp/NuvioTV/Sources/UI/Settings/SettingsView.swift`
+  `tvosApp/NuvioTV/Sources/UI/Settings/AboutSettingsView.swift`
 
 Historical release notes, changelog entries, and comments describing an old
 bug/fix may legitimately retain old version numbers. Do not rewrite history.

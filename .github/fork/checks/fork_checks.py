@@ -18,7 +18,12 @@ import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 APP = os.path.join(ROOT, "tvosApp")
-SETTINGS = "tvosApp/NuvioTV/Sources/UI/Settings/SettingsView.swift"
+# Settings was one file at the fork base; FlowNet splits it by pane (2026-12). UPSTREAM_SETTINGS is
+# the fork base's file, SETTINGS_DIR the folder that holds the same code now.
+UPSTREAM_SETTINGS = "tvosApp/NuvioTV/Sources/UI/Settings/SettingsView.swift"
+SETTINGS_DIR = "tvosApp/NuvioTV/Sources/UI/Settings"
+INTEGRATIONS = SETTINGS_DIR + "/IntegrationSettingsView.swift"
+ABOUT = SETTINGS_DIR + "/AboutSettingsView.swift"
 BUILT_IN = "tvosApp/NuvioTV/Sources/UI/Settings/BuiltInUsenetSettingsView.swift"
 UPSTREAM_REF = os.environ.get("UPSTREAM_REF") or "e461311ea400b14c2146842e359affdce7ddfdc6"
 BUNDLE_ID = "chav1a.flownet"
@@ -28,6 +33,22 @@ APP_GROUP = "group.chav1a.flownet"
 def read(path):
     with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
         return handle.read()
+
+
+# The settings models and stores that moved out of SettingsView.swift into Core with the split.
+SETTINGS_CORE = [
+    "tvosApp/NuvioTV/Sources/Core/Settings/SettingsKey.swift",
+    "tvosApp/NuvioTV/Sources/Core/Subtitles/SubtitleStyle.swift",
+    "tvosApp/NuvioTV/Sources/Core/Subtitles/SubtitleLanguagePreferences.swift",
+    "tvosApp/NuvioTV/Sources/Core/Subtitles/AISubtitleSettings.swift",
+    "tvosApp/NuvioTV/Sources/Core/Addons/StremioManifest.swift",
+]
+
+
+def settings_source():
+    """The Settings sources and the models split out of them: what SettingsView.swift held at the fork base."""
+    names = sorted(name for name in os.listdir(os.path.join(ROOT, SETTINGS_DIR)) if name.endswith(".swift"))
+    return "".join(read(path) for path in [f"{SETTINGS_DIR}/{name}" for name in names] + SETTINGS_CORE)
 
 
 def git(*args):
@@ -189,11 +210,10 @@ REMOVED_INTEGRATION_KEYS = {
 
 class IntegrationsNavigation(unittest.TestCase):
     def setUp(self):
-        self.text = read(SETTINGS)
-        self.view = region(self.text, "private struct IntegrationSettingsView: View {")
+        self.view = region(read(INTEGRATIONS), "struct IntegrationSettingsView: View {")
 
     def test_every_retained_upstream_setting_is_still_reachable(self):
-        upstream_text = git("show", f"{UPSTREAM_REF}:{SETTINGS}")
+        upstream_text = git("show", f"{UPSTREAM_REF}:{UPSTREAM_SETTINGS}")
         upstream_view = region(upstream_text, "private struct IntegrationSettingsView: View {")
         missing = settings_identifiers(upstream_view) - settings_identifiers(self.view)
         self.assertEqual(missing - REMOVED_INTEGRATION_KEYS, set(),
@@ -236,7 +256,7 @@ class IntegrationsNavigation(unittest.TestCase):
         self.assertEqual(pane_function.count("{") - pane_function.count("}"), 0)
 
     def test_newznab_indexers_naming_is_presentation_only(self):
-        usenet = region(self.text, "private struct UsenetSettingsSection: View {")
+        usenet = region(read(SETTINGS_DIR + "/UsenetSettingsSection.swift"), "struct UsenetSettingsSection: View {")
         self.assertIn('fallback: "Newznab Indexers"', usenet)
         self.assertIn("BuiltInUsenetSettingsSheet(accentColor: accentColor)", usenet)
         built_in = read(BUILT_IN)
@@ -461,8 +481,8 @@ class RemovedIntegrations(unittest.TestCase):
         self.assertIn("Self.announceCatalogsChanged()", read(core + "Plugins/PluginStore.swift"))
 
     def test_removed_settings_and_tiles_are_absent(self):
-        settings = read(SETTINGS)
-        view = region(settings, "private struct IntegrationSettingsView: View {")
+        settings = settings_source()
+        view = region(read(INTEGRATIONS), "struct IntegrationSettingsView: View {")
         for needle in ("AIOStreamsHostSummaryCard", "showingDebridSettings", "DebridDeviceAuthorizationSheet",
                        "PremiumizeApiKeySheet", "p2pToggleBinding", "tvos_settings_p2p_title"):
             self.assertNotIn(needle, view, needle)
@@ -506,7 +526,7 @@ class AccountAndAppStyle(unittest.TestCase):
         self.assertEqual(icloud.count("guard isActive"), 3)
 
     def test_inherited_styling_features_are_gone(self):
-        settings = read(SETTINGS)
+        settings = settings_source()
         for needle in ("Nuvio Android TV Styling", "settings_nuvio_rail", "useNuvioRail", "Perish",
                        "continueWatchingPerishAnimation", "tvos_settings_nuvio_branding", "NuvioBranding",
                        "SettingsPageGroup", "nuvioRailExitCount"):
@@ -531,7 +551,7 @@ class AccountAndAppStyle(unittest.TestCase):
                 self.assertNotIn(key, table, f"{language}: {key}")
 
     def test_about_keeps_its_rows_without_engine_core(self):
-        about = region(read(SETTINGS), "private struct AboutSettingsView: View {")
+        about = region(read(ABOUT), "struct AboutSettingsView: View {")
         self.assertNotIn("Engine Core", about)
         self.assertNotIn("Pure Swift", about)
         self.assertIn('value: "AetherEngine / MPVKit"', about)
