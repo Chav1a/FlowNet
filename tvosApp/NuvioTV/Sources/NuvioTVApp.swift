@@ -7889,9 +7889,7 @@ struct TVHomeView: View {
                                         // (or the next one, when focus came back to the row it left).
                                         focusWork.rowsBuiltDuringRun.removeAll()
                                         guard settledRowIndex != row else { return }
-                                        var transaction = Transaction(animation: nil)
-                                        transaction.disablesAnimations = true
-                                        withTransaction(transaction) {
+                                        withoutAnimation {
                                             settledRowIndex = focusedRowIndex
                                             // A row far above may have turned back into its estimated-height
                                             // placeholder; keep the focused row where it is.
@@ -7935,9 +7933,7 @@ struct TVHomeView: View {
                                         )
                                     }
                                     .onChange(of: scrollToTopGeneration) { _, _ in
-                                        let animation = (isFastScrolling || fastNavigation)
-                                            ? TVHomeLayout.fastVerticalScrollAnimation
-                                            : TVHomeLayout.verticalScrollAnimation
+                                        let animation = verticalScrollAnimation
                                         let targetId = targetScrollToTopSectionId ?? firstFocusableSectionId
                                         if let targetId, moveHome(to: targetId, fast: isFastScrolling || fastNavigation) {
                                             return
@@ -7956,9 +7952,7 @@ struct TVHomeView: View {
                                                 .filter({ target.hasPrefix("\($0.id)\u{1}") })
                                                 .max(by: { $0.id.count < $1.id.count })?.id
                                         else { return }
-                                        var transaction = Transaction(animation: nil)
-                                        transaction.disablesAnimations = true
-                                        withTransaction(transaction) {
+                                        withoutAnimation {
                                             verticalScrollProxy.scrollTo(sectionID, anchor: .top)
                                         }
                                         DispatchQueue.main.async {
@@ -7967,9 +7961,7 @@ struct TVHomeView: View {
                                                   !isFullScreenOverlayPresented,
                                                   visibleSections.contains(where: { $0.id == sectionID })
                                             else { return }
-                                            var asyncTransaction = Transaction(animation: nil)
-                                            asyncTransaction.disablesAnimations = true
-                                            withTransaction(asyncTransaction) {
+                                            withoutAnimation {
                                                 verticalScrollProxy.scrollTo(sectionID, anchor: .top)
                                             }
                                         }
@@ -8245,11 +8237,7 @@ struct TVHomeView: View {
                         self.releaseReturnFocusAnimationSuppression()
                     }
                 }
-                if usesRemoteProgress {
-                    scheduleContinueWatchingRefresh()
-                } else {
-                    refreshContinueWatching()
-                }
+                refreshContinueWatchingRow()
             } else {
                 collectionHome?.cancel()
                 // Details and Player leave Home selected; a real tab change
@@ -8286,18 +8274,10 @@ struct TVHomeView: View {
             if !rawContinueWatchingItems.isEmpty {
                 setContinueWatching(rawContinueWatchingItems)
             }
-            if usesRemoteProgress {
-                scheduleContinueWatchingRefresh()
-            } else {
-                refreshContinueWatching()
-            }
+            refreshContinueWatchingRow()
         }
         .onChange(of: hideUnreleased) { _, _ in
-            if usesRemoteProgress {
-                scheduleContinueWatchingRefresh()
-            } else {
-                refreshContinueWatching()
-            }
+            refreshContinueWatchingRow()
         }
         .onChange(of: showUnairedNextUp) { _, _ in
             guard collectionHome == nil else { return }
@@ -8365,9 +8345,7 @@ struct TVHomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: TVHomeCatalogOrder.changedNotification).receive(on: RunLoop.main)) { _ in
             if collectionHome != nil {
                 guard isActive, !isFullScreenOverlayPresented else { return }
-                homeReloadTask?.cancel()
-                let identity = contentIdentity
-                homeReloadTask = Task { @MainActor in await load(for: identity, forceReload: true) }
+                scheduleHomeReload()
                 return
             }
             guard isActive && !isFullScreenOverlayPresented else { return }
@@ -8376,22 +8354,14 @@ struct TVHomeView: View {
                 store.sections = reordered
             }
             if repository.homeCatalogInputSignature != lastLoadedInputSignature {
-                homeReloadTask?.cancel()
-                let identity = contentIdentity
-                homeReloadTask = Task { @MainActor in
-                    await load(for: identity, forceReload: true)
-                }
+                scheduleHomeReload()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: SimklAuthStore.changedNotification).receive(on: RunLoop.main)) { _ in
             guard isActive && !isFullScreenOverlayPresented else { return }
             scheduleContinueWatchingRefresh()
             if repository.homeCatalogInputSignature != lastLoadedInputSignature {
-                homeReloadTask?.cancel()
-                let identity = contentIdentity
-                homeReloadTask = Task { @MainActor in
-                    await load(for: identity, forceReload: true)
-                }
+                scheduleHomeReload()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: MdbListAuthStore.changedNotification).receive(on: RunLoop.main)) { _ in
@@ -8401,11 +8371,7 @@ struct TVHomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: TraktSettingsStore.libraryChangedNotification).receive(on: RunLoop.main)) { _ in
             guard isActive && !isFullScreenOverlayPresented else { return }
             if SimklSettingsStore.isPlanToWatchHomeCatalogsEnabled {
-                homeReloadTask?.cancel()
-                let identity = contentIdentity
-                homeReloadTask = Task { @MainActor in
-                    await load(for: identity, forceReload: true)
-                }
+                scheduleHomeReload()
             }
         }
         // Individual revision changes can arrive while the initial physical-
@@ -8591,9 +8557,7 @@ struct TVHomeView: View {
             try? await Task.sleep(nanoseconds: 150_000_000)
             for reach in 1...3 {
                 guard !Task.isCancelled else { return }
-                var transaction = Transaction(animation: nil)
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { rowBuildReach = reach }
+                withoutAnimation { rowBuildReach = reach }
                 try? await Task.sleep(nanoseconds: 120_000_000)
             }
         }
@@ -8670,6 +8634,36 @@ struct TVHomeView: View {
             },
             onLongPress: onLongPressCard
         )
+    }
+
+    /// Applies `changes` with animations off, including those of views that ask for their own.
+    private func withoutAnimation(_ changes: () -> Void) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction, changes)
+    }
+
+    /// The animation for a vertical move of Home's rows: quicker while focus runs fast.
+    private var verticalScrollAnimation: Animation {
+        (isFastScrolling || fastNavigation)
+            ? TVHomeLayout.fastVerticalScrollAnimation
+            : TVHomeLayout.verticalScrollAnimation
+    }
+
+    /// Replaces any pending Home reload with a forced one for the identity Home shows now.
+    private func scheduleHomeReload() {
+        homeReloadTask?.cancel()
+        let identity = contentIdentity
+        homeReloadTask = Task { @MainActor in await load(for: identity, forceReload: true) }
+    }
+
+    /// Remote progress is fetched again; local progress is read again from the ledger.
+    private func refreshContinueWatchingRow() {
+        if usesRemoteProgress {
+            scheduleContinueWatchingRefresh()
+        } else {
+            refreshContinueWatching()
+        }
     }
 
     private func handleScenePhaseChange(_ phase: ScenePhase) {
@@ -8841,9 +8835,7 @@ struct TVHomeView: View {
                                     hasReceivedNativeHomeFocusSinceLaunch = true
                                     focusedCardID = nil
                                     focusedSectionId = nil
-                                    let animation = (isFastScrolling || fastNavigation)
-                                        ? TVHomeLayout.fastVerticalScrollAnimation
-                                        : TVHomeLayout.verticalScrollAnimation
+                                    let animation = verticalScrollAnimation
                                     withAnimation(animation) {
                                         verticalScrollProxy.scrollTo("home-grid-hero-top", anchor: .top)
                                     }
@@ -9085,9 +9077,7 @@ struct TVHomeView: View {
                 }
                 .onChange(of: isGridHeroFocused) { wasFocused, isFocused in
                     if isFocused {
-                        let animation = (isFastScrolling || fastNavigation)
-                            ? TVHomeLayout.fastVerticalScrollAnimation
-                            : TVHomeLayout.verticalScrollAnimation
+                        let animation = verticalScrollAnimation
                         withAnimation(animation) {
                             verticalScrollProxy.scrollTo("home-grid-hero-top", anchor: .top)
                         }
@@ -9106,9 +9096,7 @@ struct TVHomeView: View {
                                   let sectionID = focusedSectionId,
                                   let cardID = focusedCardID,
                                   cardID.hasPrefix("\(sectionID)\u{1}") else { return }
-                            let animation = (isFastScrolling || fastNavigation)
-                                ? TVHomeLayout.fastVerticalScrollAnimation
-                                : TVHomeLayout.verticalScrollAnimation
+                            let animation = verticalScrollAnimation
                             withAnimation(animation) {
                                 verticalScrollProxy.scrollTo(sectionID, anchor: .top)
                             }
@@ -9122,9 +9110,7 @@ struct TVHomeView: View {
                     )
                 }
                 .onChange(of: scrollToTopGeneration) { _, _ in
-                    let animation = (isFastScrolling || fastNavigation)
-                        ? TVHomeLayout.fastVerticalScrollAnimation
-                        : TVHomeLayout.verticalScrollAnimation
+                    let animation = verticalScrollAnimation
                     withAnimation(animation) {
                         if heroEnabled && !heroItems.isEmpty && isGridHeroFocused {
                             verticalScrollProxy.scrollTo("home-grid-hero-top", anchor: .top)
@@ -10131,16 +10117,12 @@ struct TVHomeView: View {
         guard abs(oldIndex - newIndex) > 3 else { return }
         focusWork.rowStageTask?.cancel()
         focusWork.isStagingRowsAfterJump = true
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { rowBuildReach = -1 }
+        withoutAnimation { rowBuildReach = -1 }
         focusWork.rowStageTask = Task { @MainActor in
             for reach in 0...3 {
                 try? await Task.sleep(nanoseconds: 120_000_000)
                 guard !Task.isCancelled else { return }
-                var transaction = Transaction(animation: nil)
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { rowBuildReach = reach }
+                withoutAnimation { rowBuildReach = reach }
             }
             focusWork.isStagingRowsAfterJump = false
         }
@@ -10273,9 +10255,7 @@ struct TVHomeView: View {
         focusedRowIndex = previousIndex
         recordFocusTransition()
 
-        let animation = (isFastScrolling || fastNavigation)
-            ? TVHomeLayout.fastVerticalScrollAnimation
-            : TVHomeLayout.verticalScrollAnimation
+        let animation = verticalScrollAnimation
         withAnimation(animation) {
             proxy.scrollTo(previousSection.id, anchor: .top)
         }
@@ -10329,9 +10309,7 @@ struct TVHomeView: View {
                     focusedSectionId = section.id
                     if changedRow {
                         focusedRowIndex = index
-                        let animation = (isFastScrolling || fastNavigation)
-                            ? TVHomeLayout.fastVerticalScrollAnimation
-                            : TVHomeLayout.verticalScrollAnimation
+                        let animation = verticalScrollAnimation
                         TVHomeDebugTrace.log("🚀 [SCROLL_TO] section=\(section.id) anchor=top anim=\(isFastScrolling || fastNavigation ? "FAST" : "NORMAL")")
                         if !moveHome(to: section.id, fast: isFastScrolling || fastNavigation) {
                             withAnimation(animation) {
@@ -10339,9 +10317,7 @@ struct TVHomeView: View {
                             }
                         }
                     } else {
-                        var transaction = Transaction(animation: nil)
-                        transaction.disablesAnimations = true
-                        withTransaction(transaction) {
+                        withoutAnimation {
                             verticalScrollProxy.scrollTo(section.id, anchor: .top)
                         }
                     }
@@ -10399,15 +10375,11 @@ struct TVHomeView: View {
                     if changedRow {
                         focusedRowIndex = index
                         if suppressReturnFocusAnimations || pendingInitialFocusCardKey != nil {
-                            var transaction = Transaction(animation: nil)
-                            transaction.disablesAnimations = true
-                            withTransaction(transaction) {
+                            withoutAnimation {
                                 verticalScrollProxy.scrollTo(section.id, anchor: .top)
                             }
                         } else {
-                            let animation = (isFastScrolling || fastNavigation)
-                                ? TVHomeLayout.fastVerticalScrollAnimation
-                                : TVHomeLayout.verticalScrollAnimation
+                            let animation = verticalScrollAnimation
                             TVHomeDebugTrace.log("🚀 [SCROLL_TO] section=\(section.id) anchor=top anim=\(isFastScrolling || fastNavigation ? "FAST" : "NORMAL")")
                             if !moveHome(to: section.id, fast: isFastScrolling || fastNavigation) {
                                 withAnimation(animation) {
@@ -10416,9 +10388,7 @@ struct TVHomeView: View {
                             }
                         }
                     } else {
-                        var transaction = Transaction(animation: nil)
-                        transaction.disablesAnimations = true
-                        withTransaction(transaction) {
+                        withoutAnimation {
                             verticalScrollProxy.scrollTo(section.id, anchor: .top)
                         }
                     }
@@ -10507,15 +10477,11 @@ struct TVHomeView: View {
                     if changedRow {
                         focusedRowIndex = index
                         if suppressReturnFocusAnimations || pendingInitialFocusCardKey != nil {
-                            var transaction = Transaction(animation: nil)
-                            transaction.disablesAnimations = true
-                            withTransaction(transaction) {
+                            withoutAnimation {
                                 verticalScrollProxy.scrollTo(section.id, anchor: .top)
                             }
                         } else {
-                            let animation = (isFastScrolling || fastNavigation)
-                                ? TVHomeLayout.fastVerticalScrollAnimation
-                                : TVHomeLayout.verticalScrollAnimation
+                            let animation = verticalScrollAnimation
                             TVHomeDebugTrace.log(
                                 "🚀 [SCROLL_TO] section=\(section.id) anchor=top fromRow=\(focusedRowIndex) toRow=\(index) anim=\(isFastScrolling || fastNavigation ? "FAST(0.18s)" : "NORMAL(0.28s)")"
                             )
@@ -10526,9 +10492,7 @@ struct TVHomeView: View {
                             }
                         }
                     } else {
-                        var transaction = Transaction(animation: nil)
-                        transaction.disablesAnimations = true
-                        withTransaction(transaction) {
+                        withoutAnimation {
                             verticalScrollProxy.scrollTo(section.id, anchor: .top)
                         }
                     }
@@ -11248,7 +11212,7 @@ struct TVHomeView: View {
         if isProfileFocusPending, contentIdentity == identity {
             profileGateFailedLoadIdentity = nil
         }
-        guard identity.profileId != "none" && !identity.profileId.isEmpty else {
+        guard identity.hasProfile else {
             isLoading = false
             return
         }
@@ -11279,7 +11243,7 @@ struct TVHomeView: View {
             refreshWatchedTitles()
             return
         }
-        guard identity.profileId != "none" && !identity.profileId.isEmpty else {
+        guard identity.hasProfile else {
             isLoading = false
             return
         }
@@ -11412,7 +11376,7 @@ struct TVHomeView: View {
             return
         }
         TVHomeDebugTrace.log("home.reloadHomeAfterSyncedInputs started for \(identity.profileId):\(identity.catalogRevision)")
-        guard identity.profileId != "none" && !identity.profileId.isEmpty else { return }
+        guard identity.hasProfile else { return }
         // Do not overlap the revision-owned load. Waiting preserves its useful
         // rows, then forceReload replaces them using the complete synced inputs.
         while store.isLoading(for: identity) {
@@ -11584,7 +11548,7 @@ struct TVHomeView: View {
     /// lands while Home is already loaded, without disturbing catalog rows.
     private func refreshCollectionSections(for identity: TVHomeContentIdentity) async {
         guard collectionHome == nil else { return }
-        guard identity.profileId != "none" && !identity.profileId.isEmpty else { return }
+        guard identity.hasProfile else { return }
         // The revision is retained even if it changes during the initial catalog
         // request. Wait for that identity to finish, then apply the latest store
         // snapshot instead of dropping an early collection update.
@@ -12223,9 +12187,7 @@ struct TVHomeView: View {
     private func checkAndTriggerAutoRefresh() {
         guard isActive && !isFullScreenOverlayPresented else { return }
         if let collectionHome, collectionHome.requiresReload {
-            homeReloadTask?.cancel()
-            let identity = contentIdentity
-            homeReloadTask = Task { @MainActor in await load(for: identity, forceReload: true) }
+            scheduleHomeReload()
             return
         }
         guard let lastLoaded = store.lastLoadedAt else { return }
@@ -12274,20 +12236,14 @@ struct TVHomeView: View {
                 store.refreshLoadedMainCatalogRows(for: key, protectedSectionIDs: protectedSectionIDs)
                 return
             }
-            homeReloadTask?.cancel()
-            let identity = contentIdentity
-            homeReloadTask = Task { @MainActor in
-                await load(for: identity, forceReload: true)
-            }
+            scheduleHomeReload()
         }
     }
 
     @MainActor
     private func refreshHomeSection(sectionId: String) {
         if collectionHome != nil {
-            homeReloadTask?.cancel()
-            let identity = contentIdentity
-            homeReloadTask = Task { @MainActor in await load(for: identity, forceReload: true) }
+            scheduleHomeReload()
             return
         }
         if sectionId == TVHomeSection.continueWatchingId {
@@ -13284,7 +13240,7 @@ struct TVHomeView: View {
         focusWork.localTitlesTask = nil
 
         guard collectionHome == nil else { return }
-        guard contentIdentity.profileId != "none" && !contentIdentity.profileId.isEmpty else {
+        guard contentIdentity.hasProfile else {
             localTitlesSection = nil
             return
         }
@@ -13347,7 +13303,7 @@ struct TVHomeView: View {
         focusWork.jellyfinSectionsTask = nil
 
         guard collectionHome == nil else { return }
-        guard contentIdentity.profileId != "none" && !contentIdentity.profileId.isEmpty else {
+        guard contentIdentity.hasProfile else {
             focusWork.cachedVisibleSections = nil
             jellyfinSections = []
             return
@@ -13510,7 +13466,7 @@ extension TVHomeView {
         focusWork.plexSectionsTask = nil
 
         guard collectionHome == nil,
-              contentIdentity.profileId != "none", !contentIdentity.profileId.isEmpty,
+              contentIdentity.hasProfile,
               plexLocalRowEnabled else {
             focusWork.cachedVisibleSections = nil
             plexSections = []
@@ -15228,6 +15184,12 @@ struct TVHomeContentIdentity: Hashable {
     let profileId: String
     let catalogRevision: UInt
     var collectionScope: String? = nil
+}
+
+
+extension TVHomeContentIdentity {
+    /// False before a profile is chosen (an empty or "none" id).
+    var hasProfile: Bool { profileId != "none" && !profileId.isEmpty }
 }
 
 struct TVHomeMainCatalogLoadKey: Hashable {
