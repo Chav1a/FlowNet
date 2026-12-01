@@ -1,4 +1,4 @@
-# tvOS & SwiftUI Best Practices for NuvioTVOS
+# tvOS and SwiftUI rules
 
 ## Focus Engine & Navigation Lifecycle
 

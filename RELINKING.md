@@ -41,7 +41,7 @@ The AVS3 decoder uses [uavs3d at 0e20d2c2](https://github.com/uavs3/uavs3d/tree/
 
 ## Relink on macOS
 
-1. Check out the app release tag including submodules. Select an Xcode installation with the
+1. Check out the app release tag (MPVKit is a directory of the repository, not a submodule). Select an Xcode installation with the
    tvOS SDK and install the Tuist version in `mise.toml` with `mise install`.
 2. Prepare an interface-compatible modified XCFramework with the original module and headers and
    the tvOS device slice. To rebuild MPVKit libraries, start with the tagged MPVKit recipe above

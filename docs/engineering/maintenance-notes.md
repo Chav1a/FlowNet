@@ -1,18 +1,25 @@
-# tvOS post-login sync fix
+# Maintenance notes
+
+Dated records of regressions, their root causes and the invariants that keep them fixed, kept
+from NuvioTVOS and extended for FlowNet. The invariants still apply. Build and install details in
+the older sections describe NuvioTVOS at the time (bundle identifier `com.nuvio.app.tv`, its beta
+releases); notes marked **FlowNet** say where FlowNet differs today.
+
+## tvOS post-login sync fix
 
 Last verified: 2026-07-11 on a clean Apple TV simulator install.
 
-## Symptom
+### Symptom
 
 After deleting and reinstalling NuvioTV, signing in showed the local **Nuvio Guest** profile. Entering it produced an empty Home screen. Opening Switch Profile and selecting the profile again triggered a second sync, after which the correct profile and content appeared.
 
-## Root cause
+### Root cause
 
 The reliable account pull was accidentally coming from the profile-switch path. The initial login pull could be missed, canceled, or considered finished before profiles, settings, add-ons, library, progress, and Home inputs were all applied. A canceled older task could also lower the shared loading gate while its replacement was still running. Slow profile recovery previously continued in the background after Guest had already become selectable.
 
 The fresh-install Guest also used to overlap with remote profile slot `1`, making the temporary placeholder look like account identity.
 
-## Fix and required invariants
+### Fix and required invariants
 
 - Successful login explicitly calls `NuvioSyncManager.beginPostLoginSync()`.
 - Profile selection remains blocked by `isPullingAccountProfiles` until the login-owned pull finishes.
@@ -29,7 +36,7 @@ The fresh-install Guest also used to overlap with remote profile slot `1`, makin
 - Initial data loading must never depend on `activeProfileChanged` or the user selecting the same profile twice.
 - Account snapshots must not be pushed until the initial pull has completed successfully, or empty local state could overwrite remote data.
 
-## Key code
+### Key code
 
 - `tvosApp/NuvioTV/Sources/Core/Sync/NuvioSyncService.swift`
   - `authStateChanged`
@@ -49,7 +56,7 @@ The fresh-install Guest also used to overlap with remote profile slot `1`, makin
   - The freshly authenticated in-memory session is immediately available to sync.
   - Same-user refresh publication must not interrupt bootstrap.
 
-## Regression test
+### Regression test
 
 1. Build from `tvosApp/NuvioTV.xcworkspace`, not the standalone project.
 2. Boot an Apple TV simulator.
@@ -72,6 +79,10 @@ xcodebuild -workspace tvosApp/NuvioTV.xcworkspace \
 ```
 
 The repository currently has test source folders but no runnable `NuvioTVTests` bundle in the project, so the clean-install simulator flow is the important regression check.
+
+> **FlowNet:** the `NuvioTVTests` bundle now exists and runs in CI (FORK.md, "CI"); the
+> clean-install flow above remains the end-to-end check. FlowNet's bundle identifier is
+> `chav1a.flownet`.
 
 ## Physical Apple TV follow-up (build 32)
 
@@ -467,6 +478,9 @@ Always maintain a clean separation between feature development and release metad
 
 ## Future exact-ID IPA creation for the physical Apple TV
 
+> **FlowNet:** this describes sideloading NuvioTVOS over its own beta (`com.nuvio.app.tv`). FlowNet
+> installs as `chav1a.flownet`; the verification steps for a signed IPA still apply.
+
 Last verified: 2026-08-01 with NuvioTV 3.2.2 (build 53).
 
 Use this procedure when creating a future IPA that the user can install over
@@ -534,6 +548,10 @@ Navigating vertically between catalog rows on Home (e.g. between "Popular - Seri
    - Every focus change (`focusedRowIndex`, `focusedCardID`) re-evaluated `TVHomeView.body`.
    - Because `TVCatalogRow`, `TVCollectionFolderRow`, `TVHeroView`, and `CrossfadingBackdrop` were not `Equatable`, SwiftUI was evaluating their body blocks on every focus step (e.g. `TVHeroView` was rendering 6 times per step).
 
+> **FlowNet:** superseded in part. The main Home rows now use a `VStack` that builds only the rows
+> near focus (`isHomeRowMaterialized` in `NuvioTVApp.swift`), as the [tvOS UI rules](tvos-ui-rules.md)
+> require; the Home Grid and Collection folder browse views still use `LazyVStack`.
+
 ### Fix and Required Invariants
 
 1. **Removed `HomeTabBarScrollState`**:
@@ -595,8 +613,8 @@ edit or wholesale replacement of either directory is therefore incorrect.
   framework/module identities and removes stale upstream signatures; the
   second thins and signs the embedded simulator frameworks.
 - Do not commit, push, or overwrite unrelated working-tree changes unless the
-  user explicitly requests it. The nested/untracked `MPVKit` status is commonly
-  pre-existing and must not be disturbed.
+  user explicitly requests it. (`MPVKit/` is a tracked directory of this
+  repository in FlowNet, not a nested checkout.)
 
 ### 1. Preflight and version discovery
 
