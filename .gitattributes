@@ -1,4 +1,4 @@
-# Fork (Chav1a/NuvioTVOS): the root README is the fork's own. When an upstream release also
-# changes it, merges keep the fork's version (driver "fork-readme", defined by the sync workflow:
-# git config merge.fork-readme.driver true). Only this one file; see FORK.md.
+# Fork (FlowNet TV): the root README is FlowNet's own. A manual merge of NuvioTVOS changes keeps it
+# once the driver is set (`git config merge.fork-readme.driver true`; FORK.md, "NuvioTVOS
+# changes"). Only this one file.
 /README.md merge=fork-readme
