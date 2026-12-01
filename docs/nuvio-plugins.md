@@ -157,7 +157,7 @@ All new code is in `Sources/Core/Plugins/`. Outside it, only small hooks were ne
 | **Subtitles** (`PluginSubtitleDiscovery.swift`) | `CatalogRepository.subtitlesProgressively` asks the subtitle providers next to the add-ons. Answers are cached for 10 minutes, and the cache is cleared when settings are saved. |
 | **Catalogs, metadata, ratings** (`PluginAddons.swift`) | The virtual add-on registry, the manifest builder, the `URLProtocol` and the response cache. `CatalogRepository` appends the URLs and installs the protocol into its two sessions (+22 lines in total with subtitles); `StreamsRepository` installs it into its manifest session and only asks stream providers whose `idPrefixes` match (+21). |
 | **Sync** (`NuvioSyncService.swift`, +116) | Pull/push of the `plugins` table, with the same RPC and rules as Android. |
-| **UI** (`SettingsView.swift`, +921) | The Plugins screen, the settings / test / logs sheets and the setup sheet. |
+| **UI** (`SettingsView.swift` when written, +921; now `UI/Settings/PluginsSettingsSection.swift`) | The Plugins screen, the settings / test / logs sheets and the setup sheet. |
 | **Web setup** (`PluginWebServer.swift`, `PluginWebAPI.swift`, `PluginWebPage.swift`) | As described above. |
 | **Test** (`PluginTester.swift`) | Shared by the TV and the web page. |
 | **Dependency** | `SwiftSoup` 2.14.3 (`Project.swift`, +3). |
