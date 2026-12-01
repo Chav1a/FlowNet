@@ -74,7 +74,8 @@ struct JellyfinIndexedTitle: Codable, Equatable, Sendable {
 /// ordinary `getMetadata` path — this is also the metadata store: everything
 /// `meta(forContentId:)` needs is already here after a sync, so Home and
 /// Details never hit the network for a Jellyfin title's display data. Stored
-/// as JSON in the active profile's `UserDefaults`, alongside the server list.
+/// as a JSON file per profile (`LargePayloadStore`); a copy an earlier build left
+/// in the profile's `UserDefaults` is moved there on first load.
 @MainActor
 final class JellyfinLibraryIndex: ObservableObject {
     static let shared = JellyfinLibraryIndex()
