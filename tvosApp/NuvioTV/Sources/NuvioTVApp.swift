@@ -8894,8 +8894,7 @@ struct TVHomeView: View {
                                     }
                                 )
                                 .id(section.id)
-                            } else if section.id == TVHomeSection.continueWatchingId || section.id == TVHomeSection.upcomingId
-                                        || section.id == TVHomeSection.calendarTodayId {
+                            } else if section.isProgressOrTodayRow {
                                 let isCalendarToday = section.id == TVHomeSection.calendarTodayId
                                 TVCatalogRow(
                                     id: section.id,
@@ -9149,10 +9148,7 @@ struct TVHomeView: View {
                 keys = section.collectionFolders.map {
                     TVHomeCardIdentity.folderKey(rowID: section.id, folder: $0)
                 }
-            } else if homeLayout == "Grid View",
-                      section.id != TVHomeSection.continueWatchingId,
-                      section.id != TVHomeSection.upcomingId,
-                      section.id != TVHomeSection.calendarTodayId {
+            } else if homeLayout == "Grid View", !section.isProgressOrTodayRow {
                 if TVHomeGridLayout.showsAllItems(itemsPerRow: gridItemsPerRow) {
                     keys = section.items.map { TVHomeCardIdentity.key(rowID: section.id, item: $0) }
                 } else {
@@ -9179,6 +9175,12 @@ struct TVHomeView: View {
         return rows
     }
 
+    /// A catalog row Grid View lays out as a poster grid: not a folder row, Continue Watching,
+    /// Upcoming or Today.
+    private func isGridCatalogSection(_ section: TVHomeSection) -> Bool {
+        homeLayout == "Grid View" && section.collectionFolders.isEmpty && !section.isProgressOrTodayRow
+    }
+
     private func validRestoreTarget(_ saved: String) -> String? {
         let rows = focusRows
         let row = rows.filter { saved.hasPrefix("\($0.id)\u{1}") }
@@ -9196,11 +9198,7 @@ struct TVHomeView: View {
               let section = visibleSections.first(where: { $0.id == row.id }),
               !section.isLoadingPlaceholder else { return nil }
 
-        let isGridCatalog = homeLayout == "Grid View"
-            && section.collectionFolders.isEmpty
-            && section.id != TVHomeSection.continueWatchingId
-            && section.id != TVHomeSection.upcomingId
-            && section.id != TVHomeSection.calendarTodayId
+        let isGridCatalog = isGridCatalogSection(section)
         let layout: TVHomeRestoreLeftNeighbor.RowLayout
         if isGridCatalog && TVHomeGridLayout.showsAllItems(itemsPerRow: gridItemsPerRow) {
             layout = .horizontalGrid(rows: TVHomeGridLayout.clampedRows(gridRows))
@@ -10600,11 +10598,7 @@ struct TVHomeView: View {
             if let cardIndex = section.collectionFolders.firstIndex(where: { TVHomeCardIdentity.folderKey(rowID: section.id, folder: $0) == focusKey }) {
                 return (sectionIndex, section.id, cardIndex)
             }
-            if homeLayout == "Grid View",
-               section.collectionFolders.isEmpty,
-               section.id != TVHomeSection.continueWatchingId,
-               section.id != TVHomeSection.upcomingId,
-               section.id != TVHomeSection.calendarTodayId {
+            if isGridCatalogSection(section) {
                 let seeAllKey = "\(section.id)\u{1}\(TVHomeGridLayout.seeAllID)"
                 if TVHomeGridLayout.showsAllItems(itemsPerRow: gridItemsPerRow) {
                     if let cardIndex = section.items.firstIndex(where: {
@@ -10645,9 +10639,7 @@ struct TVHomeView: View {
               let focusKey = initialFocusCardKey else { return }
         for section in sections {
             guard section.collectionFolders.isEmpty,
-                  section.id != TVHomeSection.continueWatchingId,
-                  section.id != TVHomeSection.upcomingId,
-                  section.id != TVHomeSection.calendarTodayId else {
+                  !section.isProgressOrTodayRow else {
                 continue
             }
             let matchingIndex = section.items.firstIndex {
@@ -10738,15 +10730,11 @@ struct TVHomeView: View {
             focusedSectionId = location.sectionID
             rowScrollStore.setIndex(location.cardIndex, for: location.sectionID)
         }
-        let isGridCatalogSection = homeLayout == "Grid View"
-            && targetSection.collectionFolders.isEmpty
-            && targetSection.id != TVHomeSection.continueWatchingId
-            && targetSection.id != TVHomeSection.upcomingId
-            && targetSection.id != TVHomeSection.calendarTodayId
+        let isGridCatalog = isGridCatalogSection(targetSection)
         let gridRowIndex: Int
-        if isGridCatalogSection && TVHomeGridLayout.showsAllItems(itemsPerRow: gridItemsPerRow) {
+        if isGridCatalog && TVHomeGridLayout.showsAllItems(itemsPerRow: gridItemsPerRow) {
             gridRowIndex = location.cardIndex % TVHomeGridLayout.clampedRows(gridRows)
-        } else if isGridCatalogSection {
+        } else if isGridCatalog {
             gridRowIndex = location.cardIndex / TVHomeGridLayout.clampedItemsPerRow(gridItemsPerRow)
         } else {
             gridRowIndex = 0
@@ -10862,8 +10850,7 @@ struct TVHomeView: View {
     }
 
     private func effectiveTileShape(for section: TVHomeSection) -> CollectionTileShape {
-        if section.id == TVHomeSection.continueWatchingId || section.id == TVHomeSection.upcomingId
-            || section.id == TVHomeSection.calendarTodayId {
+        if section.isProgressOrTodayRow {
             return continueWatchingLandscape ? .landscape : .poster
         }
         if section.isCollectionRow {
@@ -11046,8 +11033,7 @@ struct TVHomeView: View {
     /// the catalog order without duplicates.
     private var gridHeroItems: [NuvioMeta] {
         let catalogSections = visibleSections.filter {
-            $0.id != TVHomeSection.continueWatchingId && $0.id != TVHomeSection.upcomingId
-                && $0.id != TVHomeSection.calendarTodayId && $0.collectionFolders.isEmpty
+            !$0.isProgressOrTodayRow && $0.collectionFolders.isEmpty
         }
         let selectedIDs = (try? JSONDecoder().decode([String].self, from: heroCatalogsData)) ?? []
         let selectedSet = collectionHome == nil ? Set(selectedIDs) : Set<String>()
@@ -13650,6 +13636,10 @@ struct TVHomeSection: Identifiable, Sendable {
     }
 
     var isCollectionRow: Bool { id.hasPrefix(Self.collectionIdPrefix) }
+    /// Continue Watching, Upcoming or Today: rows Home builds itself, not catalogs.
+    var isProgressOrTodayRow: Bool {
+        id == Self.continueWatchingId || id == Self.upcomingId || id == Self.calendarTodayId
+    }
     /// Skeletons count as content so every consumer — row rendering, the
     /// materialization window, paging offsets — sees one list with one set of
     /// indices. The few places that need a *real* row (hero, initial focus)
@@ -15889,9 +15879,7 @@ final class TVHomeStore: ObservableObject {
 
     private static func isNetworkCatalogPosition(_ section: TVHomeSection) -> Bool {
         !section.isCollectionRow
-            && section.id != TVHomeSection.continueWatchingId
-            && section.id != TVHomeSection.upcomingId
-            && section.id != TVHomeSection.calendarTodayId
+            && !section.isProgressOrTodayRow
             && section.contentType != nil
             && section.catalogId != nil
     }
@@ -16307,9 +16295,7 @@ final class TVHomeStore: ObservableObject {
 
     private static func isEligibleDeferredCatalogRow(_ section: TVHomeSection) -> Bool {
         guard !section.isCollectionRow,
-              section.id != TVHomeSection.continueWatchingId,
-              section.id != TVHomeSection.upcomingId,
-              section.id != TVHomeSection.calendarTodayId,
+              !section.isProgressOrTodayRow,
               let addonId = section.addonId, !addonId.isEmpty,
               let manifestURL = section.manifestURL, URL(string: manifestURL)?.host != nil,
               let contentType = section.contentType, !contentType.isEmpty,
