@@ -74,23 +74,6 @@ public struct StremioMeta: Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// Watched progress row used by continue-watching style surfaces.
-public struct WatchedItem: Equatable, Hashable, Identifiable {
-    public var id: String
-    public var metaId: String
-    public var metaType: String
-    public var progressPercent: Double
-    public var lastWatched: Int64
-
-    public init(id: String, metaId: String, metaType: String, progressPercent: Double, lastWatched: Int64) {
-        self.id = id
-        self.metaId = metaId
-        self.metaType = metaType
-        self.progressPercent = progressPercent
-        self.lastWatched = lastWatched
-    }
-}
-
 // MARK: - ProfileManager
 
 public enum ProfileManagerError: LocalizedError, Equatable {
@@ -99,7 +82,7 @@ public enum ProfileManagerError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .maxProfilesReached:
-            return "You've reached the maximum of 6 profiles. Remove one to create another."
+            return "You've reached the maximum of \(ProfileManager.maxProfiles) profiles. Remove one to create another."
         }
     }
 }
@@ -109,7 +92,7 @@ public class ProfileManager {
     static let profilesChangedNotification = Notification.Name("nuvio.tv.profiles.changed")
 
     private static let profilesKey = "nuvio.profiles"
-    private static let activePinKey = "nuvio.active_profile_id"
+    private static let activeProfileIDKey = "nuvio.active_profile_id"
     public static let maxProfiles = 6
     private static let maxProfileIdCharacters = 64
     private static let maxProfileNameCharacters = 80
@@ -209,7 +192,7 @@ public class ProfileManager {
 
     public func getActiveProfile() throws -> Profile? {
         let profiles = (try? getProfiles()) ?? []
-        if let id = UserDefaults.standard.string(forKey: Self.activePinKey),
+        if let id = UserDefaults.standard.string(forKey: Self.activeProfileIDKey),
            let activeProfile = profiles.first(where: { $0.id == id }) {
             return activeProfile
         }
@@ -217,7 +200,7 @@ public class ProfileManager {
     }
 
     public func switchProfile(id: String) throws {
-        UserDefaults.standard.set(Self.sanitizedProfileId(id), forKey: Self.activePinKey)
+        UserDefaults.standard.set(Self.sanitizedProfileId(id), forKey: Self.activeProfileIDKey)
     }
 
     public func deleteProfile(id: String) throws {
@@ -311,12 +294,12 @@ public class ProfileManager {
             // Fork (FlowNet TV): profile ids are reused; its Newznab indexers and API keys go with it.
             BuiltInUsenetStore.removeProfile(removedId)
         }
-        if let activeId = UserDefaults.standard.string(forKey: Self.activePinKey),
+        if let activeId = UserDefaults.standard.string(forKey: Self.activeProfileIDKey),
            profiles.contains(where: { $0.id == activeId }) {
             return
         }
         if let first = profiles.first {
-            UserDefaults.standard.set(first.id, forKey: Self.activePinKey)
+            UserDefaults.standard.set(first.id, forKey: Self.activeProfileIDKey)
         }
     }
 
@@ -593,25 +576,32 @@ public enum ProfileTypeStub {
     case admin, adult, kids
 }
 
-// Alias so ProfileViewModel can use .admin / .adult without changes
-typealias ProfileType = ProfileTypeStub
-
 // MARK: - ProfileViewModel
 
 @MainActor
 public class ProfileViewModel: ObservableObject {
+    /// The placeholder profile a fresh install, or a sign-out, leaves; account sync replaces it.
+    static let guestPlaceholder = Profile(
+        id: "guest",
+        name: "Nuvio Guest",
+        isPinProtected: false,
+        isAdmin: true,
+        avatarId: ""
+    )
+    private static let lastActiveProfileIDKey = "nuvio.lastActiveProfileId"
+
     /// Account-bound transient work must stop before settings/watch stores change scope.
     /// Same-profile metadata refreshes deliberately do not cross this boundary.
     public let contextWillChange = PassthroughSubject<Void, Never>()
     @Published public var profiles: [Profile] = []
     @Published public var activeProfile: Profile? {
         willSet {
-            if newValue?.id != activeProfile?.id { contextWillChange.send(()); FlowNetAccountContext.advance() }
+            if newValue?.id != activeProfile?.id { announceContextChange() }
         }
         didSet {
             if let id = activeProfile?.id {
                 lastActiveProfileId = id
-                UserDefaults.standard.set(id, forKey: "nuvio.lastActiveProfileId")
+                UserDefaults.standard.set(id, forKey: Self.lastActiveProfileIDKey)
             }
         }
     }
@@ -652,7 +642,7 @@ public class ProfileViewModel: ObservableObject {
                 self.profileManager = ProfileManager.userDefaultsBacked()
             }
         }
-        lastActiveProfileId = UserDefaults.standard.string(forKey: "nuvio.lastActiveProfileId")
+        lastActiveProfileId = UserDefaults.standard.string(forKey: Self.lastActiveProfileIDKey)
         loadProfiles()
         loadActiveProfile()
 
@@ -777,15 +767,7 @@ public class ProfileViewModel: ObservableObject {
         guard let manager = profileManager else {
             // Seed a default profile so the UI isn't empty
             if profiles.isEmpty {
-                profiles = [
-                    Profile(
-                        id: "guest",
-                        name: "Nuvio Guest",
-                        isPinProtected: false,
-                        isAdmin: true,
-                        avatarId: ""
-                    )
-                ]
+                profiles = [Self.guestPlaceholder]
             }
             return
         }
@@ -795,15 +777,7 @@ public class ProfileViewModel: ObservableObject {
                 // Keep the fresh-install placeholder distinct from remote slot
                 // 1. Account sync replaces `guest` with the real primary profile
                 // instead of preserving the placeholder as account identity.
-                try manager.replaceProfiles([
-                    Profile(
-                        id: "guest",
-                        name: "Nuvio Guest",
-                        isPinProtected: false,
-                        isAdmin: true,
-                        avatarId: ""
-                    )
-                ])
+                try manager.replaceProfiles([Self.guestPlaceholder])
                 list = try manager.getProfiles()
             }
             self.profiles = list
@@ -812,9 +786,30 @@ public class ProfileViewModel: ObservableObject {
         }
     }
 
+    /// Announces that account-bound work must stop: the profile, or what it is bound to,
+    /// changes next.
+    private func announceContextChange() {
+        contextWillChange.send(())
+        FlowNetAccountContext.advance()
+    }
+
+    /// Scopes settings, watch history, library and collections to `profile` before the UI
+    /// reads them.
+    private func scopeStores(to profile: Profile?) {
+        prepareProfileContextChange(to: profile?.id)
+        ProfileSettings.setActiveProfile(profile?.id, isPrimary: profile?.isAdmin)
+        ContinueWatchingStore.setActiveProfile(profile?.id)
+        LibraryStore.setActiveProfile(profile?.id)
+        WatchedStore.setActiveProfile(profile?.id)
+        CollectionsStore.setActiveProfile(profile?.id)
+        // Before anything else can write: an oversized preferences
+        // plist aborts the process on the next unrelated set.
+        SimklSyncCache.purgeLegacyPreferenceBlobs(in: ProfileSettings.current)
+    }
+
     private func prepareProfileContextChange(to id: String?) {
         if activeProfile?.id != id || ProfileSettings.activeProfileID != id {
-            contextWillChange.send(()); FlowNetAccountContext.advance()
+            announceContextChange()
         }
     }
 
@@ -822,30 +817,14 @@ public class ProfileViewModel: ObservableObject {
         guard let manager = profileManager else {
             let profile = profiles.first
             // Scope watch history and settings to this profile before the UI reads them.
-            prepareProfileContextChange(to: profile?.id)
-            ProfileSettings.setActiveProfile(profile?.id, isPrimary: profile?.isAdmin)
-            ContinueWatchingStore.setActiveProfile(profile?.id)
-            LibraryStore.setActiveProfile(profile?.id)
-            WatchedStore.setActiveProfile(profile?.id)
-            CollectionsStore.setActiveProfile(profile?.id)
-            // Before anything else can write: an oversized preferences
-            // plist aborts the process on the next unrelated set.
-            SimklSyncCache.purgeLegacyPreferenceBlobs(in: ProfileSettings.current)
+            scopeStores(to: profile)
             self.activeProfile = profile
             return
         }
         do {
             let profile = try manager.getActiveProfile()
             // Scope watch history and settings to this profile before the UI reads them.
-            prepareProfileContextChange(to: profile?.id)
-            ProfileSettings.setActiveProfile(profile?.id, isPrimary: profile?.isAdmin)
-            ContinueWatchingStore.setActiveProfile(profile?.id)
-            LibraryStore.setActiveProfile(profile?.id)
-            WatchedStore.setActiveProfile(profile?.id)
-            CollectionsStore.setActiveProfile(profile?.id)
-            // Before anything else can write: an oversized preferences
-            // plist aborts the process on the next unrelated set.
-            SimklSyncCache.purgeLegacyPreferenceBlobs(in: ProfileSettings.current)
+            scopeStores(to: profile)
             self.activeProfile = profile
         } catch {
             print("Failed to load active profile: \(error)")
@@ -1133,15 +1112,7 @@ public class ProfileViewModel: ObservableObject {
             remoteProfiles.first(where: { $0.id == preferredId })
         } ?? remoteProfiles.first
 
-        prepareProfileContextChange(to: profile?.id)
-        ProfileSettings.setActiveProfile(profile?.id, isPrimary: profile?.isAdmin)
-        ContinueWatchingStore.setActiveProfile(profile?.id)
-        LibraryStore.setActiveProfile(profile?.id)
-        WatchedStore.setActiveProfile(profile?.id)
-        CollectionsStore.setActiveProfile(profile?.id)
-        // Before anything else can write: an oversized preferences
-        // plist aborts the process on the next unrelated set.
-        SimklSyncCache.purgeLegacyPreferenceBlobs(in: ProfileSettings.current)
+        scopeStores(to: profile)
         activeProfile = profile
 
         guard profiles == remoteProfiles, let profile else { return false }
@@ -1150,14 +1121,8 @@ public class ProfileViewModel: ObservableObject {
 
     public func resetForSignedOut() {
         // Even a repeated reset of the same guest erases its stores.
-        contextWillChange.send(()); FlowNetAccountContext.advance()
-        let guest = Profile(
-            id: "guest",
-            name: "Nuvio Guest",
-            isPinProtected: false,
-            isAdmin: true,
-            avatarId: ""
-        )
+        announceContextChange()
+        let guest = Self.guestPlaceholder
         // Collect ids before replacing the profile list so their settings
         // suites can be deleted below.
         let previousIds = ((try? profileManager?.getProfiles()) ?? profiles).map(\.id)
@@ -1267,25 +1232,11 @@ public class ProfileViewModel: ObservableObject {
         WatchedStore.eraseProfile(id)
         CollectionsStore.eraseProfile(id)
         ProfileSettings.eraseProfile(id)
-        if UserDefaults.standard.string(forKey: "nuvio.lastActiveProfileId") == id {
-            UserDefaults.standard.set(primary.id, forKey: "nuvio.lastActiveProfileId")
+        if UserDefaults.standard.string(forKey: Self.lastActiveProfileIDKey) == id {
+            UserDefaults.standard.set(primary.id, forKey: Self.lastActiveProfileIDKey)
         }
         loadProfiles()
         return true
     }
 }
 
-/// Preview/test helper that returns canned catalog search hits.
-public class StremioService {
-    public init() throws {}
-
-    public func getCatalog(addonId: String, contentType: String, catalogId: String, page: Int32, search: String?) async throws -> [StremioMeta] {
-        if let query = search, !query.isEmpty {
-            return [
-                StremioMeta(id: "mock1", name: "\(query) Result 1", contentType: contentType),
-                StremioMeta(id: "mock2", name: "\(query) Result 2", contentType: contentType)
-            ]
-        }
-        return []
-    }
-}
