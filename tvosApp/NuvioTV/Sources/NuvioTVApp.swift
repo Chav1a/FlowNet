@@ -14667,6 +14667,16 @@ private actor TVHomeCatalogSnapshotWriter {
     }
 }
 
+extension Array where Element: Hashable {
+    /// The elements without repeats (first occurrence kept), then each of `defaults` not
+    /// already present, in their order: how saved orders of Details sections, player buttons
+    /// and InSight tabs are read and saved.
+    func uniquedAppendingMissing(from defaults: [Element]) -> [Element] {
+        var seen = Set<Element>()
+        return (self + defaults).filter { seen.insert($0).inserted }
+    }
+}
+
 /// Section identifier for custom ordering on the Details screen.
 enum TVDetailsSection: String, CaseIterable, Identifiable, Codable {
     case episodes
@@ -14739,25 +14749,13 @@ enum TVDetailsSectionOrder {
     static let defaultOrder: [TVDetailsSection] = [.episodes, .cast, .related, .network, .production, .comments]
 
     static func currentOrder(in settings: UserDefaults = ProfileSettings.current) -> [TVDetailsSection] {
-        var result: [TVDetailsSection] = []
-        var seen = Set<TVDetailsSection>()
-
+        var saved: [TVDetailsSection] = []
         if let data = settings.data(forKey: SettingsKey.detailsSectionOrder),
            let rawKeys = try? JSONDecoder().decode([String].self, from: data) {
-            for raw in rawKeys {
-                if let section = TVDetailsSection(caseInsensitive: raw), seen.insert(section).inserted {
-                    result.append(section)
-                }
-            }
+            saved = rawKeys.compactMap { TVDetailsSection(caseInsensitive: $0) }
         }
-
-        // Append any default sections not present in saved order to preserve forward compatibility
-        for section in defaultOrder {
-            if seen.insert(section).inserted {
-                result.append(section)
-            }
-        }
-        return result
+        // Defaults missing from the saved order are appended, for forward compatibility.
+        return saved.uniquedAppendingMissing(from: defaultOrder)
     }
 
     static func disabledSections(in settings: UserDefaults = ProfileSettings.current) -> Set<TVDetailsSection> {
@@ -14802,19 +14800,7 @@ enum TVDetailsSectionOrder {
     }
 
     static func saveOrder(_ order: [TVDetailsSection], in settings: UserDefaults = ProfileSettings.current) {
-        var seen = Set<TVDetailsSection>()
-        var normalized: [TVDetailsSection] = []
-        for section in order {
-            if seen.insert(section).inserted {
-                normalized.append(section)
-            }
-        }
-        for section in defaultOrder {
-            if seen.insert(section).inserted {
-                normalized.append(section)
-            }
-        }
-        let rawKeys = normalized.map(\.rawValue)
+        let rawKeys = order.uniquedAppendingMissing(from: defaultOrder).map(\.rawValue)
         if let data = try? JSONEncoder().encode(rawKeys) {
             settings.set(data, forKey: SettingsKey.detailsSectionOrder)
         }
@@ -14880,33 +14866,16 @@ enum TVPlayerButtonOrder {
     static let defaultOrder: [TVPlayerButton] = [.pip, .episodes, .sources, .subtitles, .audio, .speed]
 
     static func currentOrder(in settings: UserDefaults = ProfileSettings.current) -> [TVPlayerButton] {
-        var result: [TVPlayerButton] = []
-        var seen = Set<TVPlayerButton>()
-
+        var saved: [TVPlayerButton] = []
         if let data = settings.data(forKey: SettingsKey.playerButtonOrder),
            let rawKeys = try? JSONDecoder().decode([String].self, from: data) {
-            for raw in rawKeys {
-                if let button = TVPlayerButton(caseInsensitive: raw), seen.insert(button).inserted {
-                    result.append(button)
-                }
-            }
+            saved = rawKeys.compactMap { TVPlayerButton(caseInsensitive: $0) }
         }
-
-        for button in defaultOrder where seen.insert(button).inserted {
-            result.append(button)
-        }
-        return result
+        return saved.uniquedAppendingMissing(from: defaultOrder)
     }
 
     static func saveOrder(_ order: [TVPlayerButton], in settings: UserDefaults = ProfileSettings.current) {
-        var seen = Set<TVPlayerButton>()
-        var normalized: [TVPlayerButton] = []
-        for button in order where seen.insert(button).inserted {
-            normalized.append(button)
-        }
-        for button in defaultOrder where seen.insert(button).inserted {
-            normalized.append(button)
-        }
+        let normalized = order.uniquedAppendingMissing(from: defaultOrder)
         if let data = try? JSONEncoder().encode(normalized.map(\.rawValue)) {
             settings.set(data, forKey: SettingsKey.playerButtonOrder)
         }
@@ -14943,22 +14912,12 @@ enum TVSceneTabOrder {
     }
 
     static func currentOrder(in settings: UserDefaults = ProfileSettings.current) -> [SceneTab] {
-        var result: [SceneTab] = []
-        var seen = Set<SceneTab>()
-
+        var saved: [SceneTab] = []
         if let data = settings.data(forKey: SettingsKey.sceneTabOrder),
            let rawIDs = try? JSONDecoder().decode([String].self, from: data) {
-            for rawID in rawIDs {
-                if let tab = sceneTab(for: rawID), seen.insert(tab).inserted {
-                    result.append(tab)
-                }
-            }
+            saved = rawIDs.compactMap { sceneTab(for: $0) }
         }
-
-        for tab in defaultOrder where seen.insert(tab).inserted {
-            result.append(tab)
-        }
-        return result
+        return saved.uniquedAppendingMissing(from: defaultOrder)
     }
 
     static func disabledTabs(in settings: UserDefaults = ProfileSettings.current) -> Set<SceneTab> {
@@ -14993,14 +14952,7 @@ enum TVSceneTabOrder {
     }
 
     static func saveOrder(_ order: [SceneTab], in settings: UserDefaults = ProfileSettings.current) {
-        var seen = Set<SceneTab>()
-        var normalized: [SceneTab] = []
-        for tab in order where seen.insert(tab).inserted {
-            normalized.append(tab)
-        }
-        for tab in defaultOrder where seen.insert(tab).inserted {
-            normalized.append(tab)
-        }
+        let normalized = order.uniquedAppendingMissing(from: defaultOrder)
         if let data = try? JSONEncoder().encode(normalized.map { stableID(for: $0) }) {
             settings.set(data, forKey: SettingsKey.sceneTabOrder)
         }
