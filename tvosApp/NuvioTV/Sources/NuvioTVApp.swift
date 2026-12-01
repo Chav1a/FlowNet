@@ -7641,7 +7641,7 @@ struct TVHomeView: View {
             GeometryReader { proxy in
                 if fullscreenHeroBackdrop {
                     CrossfadingBackdrop(
-                        url: showsLoading || homeLayout == "Grid View" || showsNoCatalogsMessage ? nil : homeBackdropURL, // Fork (FlowNet TV)
+                        url: visibleBackdropURL, // Fork (FlowNet TV)
                         placeholder: backdropColor,
                         alignment: focusedCollectionFolder != nil ? .topTrailing : .center,
                         clearsWithoutURL: showsNoCatalogsMessage // Fork (FlowNet TV)
@@ -7657,7 +7657,7 @@ struct TVHomeView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                         CrossfadingBackdrop(
-                            url: showsLoading || homeLayout == "Grid View" || showsNoCatalogsMessage ? nil : homeBackdropURL, // Fork (FlowNet TV)
+                            url: visibleBackdropURL, // Fork (FlowNet TV)
                             placeholder: backdropColor,
                             alignment: .topTrailing,
                             clearsWithoutURL: showsNoCatalogsMessage // Fork (FlowNet TV)
@@ -10782,9 +10782,14 @@ struct TVHomeView: View {
         }
     }
 
+    /// A row's poster image height in the current layout.
+    private var posterImageHeight: CGFloat {
+        homeLayout == "Compact" ? 255 : 315
+    }
+
     /// Catalog poster row estimate (title + strip + labels padding).
     private var estimatedCatalogRowHeight: CGFloat {
-        let imageHeight: CGFloat = homeLayout == "Compact" ? 255 : 315
+        let imageHeight = posterImageHeight
         let stripHeight = imageHeight + (posterLabels ? 48 : 0) + TVHomeLayout.stripVerticalPadding * 2
         // One 30pt Inter title line plus the row's 10pt internal spacing.
         return stripHeight + TVHomeLayout.rowTitleBlock
@@ -10793,7 +10798,7 @@ struct TVHomeView: View {
     /// Collection folder row estimate. Curated templates may hide every folder
     /// label even when poster labels are enabled globally.
     private func estimatedCollectionRowHeight(for section: TVHomeSection) -> CGFloat {
-        let imageHeight: CGFloat = homeLayout == "Compact" ? 255 : 315
+        let imageHeight = posterImageHeight
         let showsLabels = posterLabels && section.collectionFolders.contains { !$0.hideTitle }
         let stripHeight = imageHeight + (showsLabels ? 48 : 0) + TVHomeLayout.stripVerticalPadding * 2
         return stripHeight + TVHomeLayout.rowTitleBlock
@@ -11077,6 +11082,12 @@ struct TVHomeView: View {
         return landscapeFocusedId
     }
 
+    /// Fork (FlowNet TV): no backdrop while Home loads, in Grid View (its hero draws its own)
+    /// or while it shows no catalogs.
+    private var visibleBackdropURL: String? {
+        showsLoading || homeLayout == "Grid View" || showsNoCatalogsMessage ? nil : homeBackdropURL
+    }
+
     private var homeBackdropURL: String? {
         // Collection folder focus uses its own hero backdrop (Android Modern
         // Home parity). Fall back to the focused/hero title poster otherwise.
@@ -11148,11 +11159,7 @@ struct TVHomeView: View {
     }
 
     private func shouldDisplayContinueWatchingItem(_ item: ContinueWatchingItem) -> Bool {
-        let isNextUpAllowed = !item.isUpNextEntry || ContinueWatchingFeatureFlags.nextUpCardsEnabled
-        let isMetaVisible = isVisible(item.meta)
-        let isAiredAllowed = showUnairedNextUp || !item.isUpNextEntry || item.hasAired || item.isAiringToday
-        let notDismissed = !ContinueWatchingDismissStore.isDismissed(item)
-        return isNextUpAllowed && isMetaVisible && isAiredAllowed && notDismissed
+        Self.isContinueWatchingItemVisible(item, hideUnreleased: hideUnreleased, showUnairedNextUp: showUnairedNextUp)
     }
 
     private func requestLoadingFocus() {
@@ -17746,21 +17753,11 @@ private struct TVGridHeroSlideshowView: View {
             refreshHeroPlayTargetFromCurrentData()
         }
         .onChange(of: currentTrailerPreviewIdentity) { _, _ in
-            activeTrailerPreviewIdentity = nil
-            finishedTrailerPreviewIdentity = nil
-            unavailableTrailerPreviewIdentity = nil
-            readyTrailerPreviewIdentity = nil
-            trailerPlaybackProgress = 0
-            fallbackCountdownProgress = 0
+            resetTrailerPreview()
         }
         .onChange(of: isTrailerPreviewEligible) { _, eligible in
             guard !eligible else { return }
-            activeTrailerPreviewIdentity = nil
-            finishedTrailerPreviewIdentity = nil
-            unavailableTrailerPreviewIdentity = nil
-            readyTrailerPreviewIdentity = nil
-            trailerPlaybackProgress = 0
-            fallbackCountdownProgress = 0
+            resetTrailerPreview()
         }
         .task(id: trailerPreviewTaskIdentity) {
             await activateTrailerPreviewAfterDelay()
@@ -17774,6 +17771,16 @@ private struct TVGridHeroSlideshowView: View {
             trailerPlaybackProgress = 0
             fallbackCountdownProgress = 0
         }
+    }
+
+    /// Forgets the trailer preview of the slide that was showing, and both progress bars.
+    private func resetTrailerPreview() {
+        activeTrailerPreviewIdentity = nil
+        finishedTrailerPreviewIdentity = nil
+        unavailableTrailerPreviewIdentity = nil
+        readyTrailerPreviewIdentity = nil
+        trailerPlaybackProgress = 0
+        fallbackCountdownProgress = 0
     }
 
     @MainActor
