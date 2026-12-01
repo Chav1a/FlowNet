@@ -31,16 +31,6 @@ enum SubtitleFontOption: String, CaseIterable, Identifiable {
         case .courierNew: return "Courier New"
         }
     }
-
-    var mpvFontName: String {
-        switch self {
-        case .system: return ""
-        case .rounded: return "Arial Rounded MT Bold"
-        case .serif: return "Times New Roman"
-        case .monospaced: return "Courier"
-        default: return rawValue
-        }
-    }
 }
 
 /// Screen placement options for subtitles.
@@ -477,15 +467,7 @@ final class SubtitleStylePresetStore: @unchecked Sendable {
     }
 
     func activePresetTitle(for style: SubtitleStyle, defaults: UserDefaults = ProfileSettings.current) -> String {
-        let presets = allPresets(defaults: defaults)
-        if let exact = presets.first(where: { $0.style.matches(style) }) {
-            return exact.name
-        }
-        if let savedID = savedPresetID(defaults: defaults),
-           let saved = presets.first(where: { $0.id == savedID }) {
-            return saved.name
-        }
-        return L10n.string("subtitle_style_custom", fallback: "Custom")
+        activePreset(for: style, defaults: defaults)?.name ?? L10n.string("subtitle_style_custom", fallback: "Custom")
     }
 
     func applyPreset(_ preset: SubtitleStylePreset, defaults: UserDefaults = ProfileSettings.current) {

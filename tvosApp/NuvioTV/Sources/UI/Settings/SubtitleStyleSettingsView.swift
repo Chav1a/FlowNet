@@ -156,33 +156,17 @@ private struct SubtitlePresetsSettingsSection: View {
                             canDelete: presets.count > 1,
                             onSelect: {
                                 if isActive {
-                                    if renamingPresetID == preset.id {
-                                        renamingPresetID = nil
-                                        renamingText = ""
-                                    } else {
-                                        renamingPresetID = preset.id
-                                        renamingText = preset.name
-                                    }
+                                    toggleRenaming(preset)
                                 } else {
                                     onSelectPreset(preset)
-                                    renamingPresetID = nil
-                                    renamingText = ""
+                                    stopRenaming()
                                 }
                             },
                             onRename: {
-                                if renamingPresetID == preset.id {
-                                    renamingPresetID = nil
-                                    renamingText = ""
-                                } else {
-                                    renamingPresetID = preset.id
-                                    renamingText = preset.name
-                                }
+                                toggleRenaming(preset)
                             },
                             onDelete: {
-                                if renamingPresetID == preset.id {
-                                    renamingPresetID = nil
-                                    renamingText = ""
-                                }
+                                if renamingPresetID == preset.id { stopRenaming() }
                                 SubtitleStylePresetStore.shared.deleteCustomPreset(id: preset.id)
                                 refreshPresets()
                                 if activePreset?.id == preset.id,
@@ -192,10 +176,7 @@ private struct SubtitlePresetsSettingsSection: View {
                                 onChange?()
                             },
                             onMove: { up in
-                                if renamingPresetID == preset.id {
-                                    renamingPresetID = nil
-                                    renamingText = ""
-                                }
+                                if renamingPresetID == preset.id { stopRenaming() }
                                 SubtitleStylePresetStore.shared.movePreset(at: index, up: up)
                                 refreshPresets()
                                 onChange?()
@@ -216,8 +197,7 @@ private struct SubtitlePresetsSettingsSection: View {
                                     commitRename(for: preset.id)
                                 }
                                 AddonReorderButton(systemImage: "xmark", disabled: false) {
-                                    renamingPresetID = nil
-                                    renamingText = ""
+                                    stopRenaming()
                                 }
                             }
                             .padding(.leading, 20)
@@ -236,8 +216,7 @@ private struct SubtitlePresetsSettingsSection: View {
                         if let first = presets.first {
                             onSelectPreset(first)
                         }
-                        renamingPresetID = nil
-                        renamingText = ""
+                        stopRenaming()
                         onChange?()
                     }
                 )
@@ -264,6 +243,19 @@ private struct SubtitlePresetsSettingsSection: View {
             refreshPresets()
             onChange?()
         }
+        stopRenaming()
+    }
+
+    private func toggleRenaming(_ preset: SubtitleStylePreset) {
+        if renamingPresetID == preset.id {
+            stopRenaming()
+        } else {
+            renamingPresetID = preset.id
+            renamingText = preset.name
+        }
+    }
+
+    private func stopRenaming() {
         renamingPresetID = nil
         renamingText = ""
     }
@@ -579,21 +571,7 @@ struct SubtitleStyleEditor: View {
 
     private func applyPreset(_ preset: SubtitleStylePreset) {
         isApplyingPreset = true
-        fontName = preset.style.fontName
-        textSize = preset.style.textSize
-        bold = preset.style.bold
-        verticalAlignment = preset.style.verticalAlignment
-        bottomOffset = preset.style.bottomOffset
-        horizontalMargin = preset.style.horizontalMargin
-        letterSpacing = preset.style.letterSpacing
-        textColor = preset.style.textColorHex
-        textOpacity = preset.style.textOpacity
-        outlineEnabled = preset.style.outlineEnabled
-        outlineColor = preset.style.outlineColorHex
-        outlineWidth = preset.style.outlineWidth
-        backgroundEnabled = preset.style.backgroundEnabled
-        backgroundColor = preset.style.backgroundColorHex
-        backgroundOpacity = preset.style.backgroundOpacity
+        setControls(to: preset.style)
         SubtitleStylePresetStore.shared.applyPreset(preset)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             isApplyingPreset = false
@@ -602,21 +580,26 @@ struct SubtitleStyleEditor: View {
     }
 
     private func resetDefaults() {
-        fontName = SubtitleStyleDefaults.fontName
-        textSize = SubtitleStyleDefaults.textSize
-        bold = SubtitleStyleDefaults.bold
-        verticalAlignment = SubtitleStyleDefaults.verticalAlignment
-        bottomOffset = SubtitleStyleDefaults.bottomOffset
-        horizontalMargin = SubtitleStyleDefaults.horizontalMargin
-        letterSpacing = SubtitleStyleDefaults.letterSpacing
-        textColor = SubtitleStyleDefaults.textColor
-        textOpacity = SubtitleStyleDefaults.textOpacity
-        outlineEnabled = SubtitleStyleDefaults.outlineEnabled
-        outlineColor = SubtitleStyleDefaults.outlineColor
-        outlineWidth = SubtitleStyleDefaults.outlineWidth
-        backgroundEnabled = SubtitleStyleDefaults.backgroundEnabled
-        backgroundColor = SubtitleStyleDefaults.backgroundColor
-        backgroundOpacity = SubtitleStyleDefaults.backgroundOpacity
+        setControls(to: SubtitleStyle())
+    }
+
+    /// Puts every field of `style` into the editor's controls.
+    private func setControls(to style: SubtitleStyle) {
+        fontName = style.fontName
+        textSize = style.textSize
+        bold = style.bold
+        verticalAlignment = style.verticalAlignment
+        bottomOffset = style.bottomOffset
+        horizontalMargin = style.horizontalMargin
+        letterSpacing = style.letterSpacing
+        textColor = style.textColorHex
+        textOpacity = style.textOpacity
+        outlineEnabled = style.outlineEnabled
+        outlineColor = style.outlineColorHex
+        outlineWidth = style.outlineWidth
+        backgroundEnabled = style.backgroundEnabled
+        backgroundColor = style.backgroundColorHex
+        backgroundOpacity = style.backgroundOpacity
     }
 }
 
