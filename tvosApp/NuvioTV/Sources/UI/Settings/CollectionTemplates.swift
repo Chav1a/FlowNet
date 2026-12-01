@@ -441,15 +441,6 @@ private enum StreamingServicesCollectionTemplate {
         return tmdbImageURL(path: path)
     }
 
-    private static func tmdbImageURL(path: String) -> String {
-        if path.hasPrefix("https://") { return path }
-        return "https://image.tmdb.org/t/p/w500\(path)"
-    }
-
-    private static func tmdbBackdropURL(path: String) -> String {
-        "https://image.tmdb.org/t/p/w1280\(path)"
-    }
-
     private struct WatchProviderResponse: Decodable {
         let results: [WatchProvider]
     }
@@ -639,14 +630,6 @@ private enum StudiosFranchisesCollectionTemplate {
         if let filters { source["filters"] = filters }
         return source
     }
-
-    private static func tmdbImageURL(path: String) -> String {
-        "https://image.tmdb.org/t/p/w500\(path)"
-    }
-
-    private static func tmdbBackdropURL(path: String) -> String {
-        "https://image.tmdb.org/t/p/w1280\(path)"
-    }
 }
 
 private enum DiscoverGenresCollectionTemplate {
@@ -768,10 +751,6 @@ private enum DiscoverGenresCollectionTemplate {
             "sortBy": sortBy,
             "filters": filters
         ]
-    }
-
-    private static func tmdbBackdropURL(path: String) -> String {
-        "https://image.tmdb.org/t/p/w1280\(path)"
     }
 }
 
@@ -1135,8 +1114,15 @@ private enum AsianFilmAndSeriesCollectionTemplate {
             "filters": filters
         ]
     }
+}
 
-    private static func tmdbBackdropURL(path: String) -> String {
-        "https://image.tmdb.org/t/p/w1280\(path)"
-    }
+/// A TMDB image at poster or logo size; a path that is already a full URL is returned as is.
+private func tmdbImageURL(path: String) -> String {
+    if path.hasPrefix("https://") { return path }
+    return "https://image.tmdb.org/t/p/w500\(path)"
+}
+
+/// A TMDB image at backdrop size.
+private func tmdbBackdropURL(path: String) -> String {
+    "https://image.tmdb.org/t/p/w1280\(path)"
 }
