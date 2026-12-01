@@ -844,9 +844,8 @@ final class JellyfinSessionManager: ObservableObject {
 
     // MARK: - Login
 
-    /// Exchanges username/password for an access token and user id, storing
-    /// the token in Keychain immediately — called from the edit sheet before
-    /// the server config itself is saved.
+    /// Exchanges username/password for an access token and user id, called from the
+    /// edit sheet, which keeps the token in the Keychain when it saves the server.
     static func login(baseURL: URL, username: String, password: String) async throws -> JellyfinClient.AuthResult {
         try await JellyfinClient.authenticate(baseURL: baseURL, username: username, password: password)
     }
