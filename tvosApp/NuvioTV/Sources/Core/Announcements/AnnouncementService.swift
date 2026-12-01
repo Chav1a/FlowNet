@@ -10,8 +10,7 @@ struct Announcement: Equatable, Identifiable {
     let endsAt: Date?
 
     func isActive(at date: Date) -> Bool {
-        (startsAt == nil || date >= startsAt!)
-            && (endsAt == nil || date < endsAt!)
+        (startsAt.map { date >= $0 } ?? true) && (endsAt.map { date < $0 } ?? true)
     }
 }
 
@@ -40,15 +39,6 @@ final class AnnouncementService: ObservableObject {
         let linkURL: String?
         let startsAt: String?
         let endsAt: String?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case title
-            case message
-            case linkURL
-            case startsAt
-            case endsAt
-        }
     }
 
     @Published private(set) var isEnabled: Bool
