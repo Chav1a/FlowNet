@@ -961,7 +961,7 @@ struct ContentView: View {
                 watchPartyOwner.cancelIncomingMediaTransition(transitionID)
             }
             if oldScreen != newScreen, !newScreen.isPlayer, partyLaunchTask != nil {
-                partyLaunchID = UUID(); partyLaunchTask?.cancel(); partyLaunchTask = nil
+                cancelPartyLaunch()
             }
         }
         .onChange(of: visibleAppNotice?.id) { _, noticeID in
@@ -972,7 +972,7 @@ struct ContentView: View {
                 VStack(spacing: 24) {
                     ProgressView(L10n.string("party_preparing_room", fallback: "Preparing Watch Party…"))
                     Button(L10n.string("action_cancel", fallback: "Cancel")) {
-                        partyLaunchID = UUID(); partyLaunchTask?.cancel(); partyLaunchTask = nil
+                        cancelPartyLaunch()
                         creatingParty = false; choosingPartySource = false
                         selectedTab = .party; activeScreen = .main
                     }
@@ -989,11 +989,7 @@ struct ContentView: View {
         // catches those stray presses and dismisses the overlay instead. When
         // focus is settled inside Details/Player their own handler fires first,
         // so this only kicks in for the in-between frames.
-        .onExitCommand(perform: visibleAppNotice != nil
-            ? dismissVisibleAppNotice
-            : (playerDismissalHandoffTarget == activeScreen
-                ? ignorePlayerDismissalHandoffExit
-                : (isOverlayPresented ? dismissOverlay : nil)))
+        .onExitCommand(perform: exitCommandAction)
         .sheet(item: $presentedAppNoticeDetails, onDismiss: {
             appNoticeFocusRequestGeneration &+= 1
         }) {
@@ -1017,8 +1013,7 @@ struct ContentView: View {
         }
         .onReceive(authManager.contextWillChange.merge(with: profileViewModel.contextWillChange)) { _ in
             partyDetailsOrigin = nil
-            partyLaunchID = UUID()
-            partyLaunchTask?.cancel(); partyLaunchTask = nil
+            cancelPartyLaunch()
             creatingParty = false; choosingPartySource = false
         }
         // Deep links, and "Find on AniList / MyAnimeList" from a card's long-press menu, in one
@@ -1687,6 +1682,14 @@ struct ContentView: View {
         default:
             break
         }
+    }
+
+    /// The root Menu-button handler: the visible notice first, then a press that lands during
+    /// the player's dismissal handoff (ignored), then any overlay. Nil lets tvOS handle it.
+    private var exitCommandAction: (() -> Void)? {
+        if visibleAppNotice != nil { return dismissVisibleAppNotice }
+        if playerDismissalHandoffTarget == activeScreen { return ignorePlayerDismissalHandoffExit }
+        return isOverlayPresented ? dismissOverlay : nil
     }
 
     private func ignorePlayerDismissalHandoffExit() {}
@@ -2803,6 +2806,14 @@ struct ContentView: View {
         }
     }
 
+    /// Abandons a Watch Party launch in progress: its task stops, and a new launch mark keeps a
+    /// late result from applying.
+    private func cancelPartyLaunch() {
+        partyLaunchID = UUID()
+        partyLaunchTask?.cancel()
+        partyLaunchTask = nil
+    }
+
     private func rememberPartyDetailsOrigin(_ destination: PartyDetailsDestination,
                                             media: WatchPartyMedia, service: WatchPartyService) {
         guard watchPartyOwner.service === service,
@@ -3202,7 +3213,7 @@ struct ContentView: View {
                 reopenStreamPickerEpisode = nil
                 reopenStreamPickerResumePosition = nil
                 pendingDetailsPlaybackRequestID = nil
-                let subtitle = target.episode.map { "S\($0.season) · E\($0.episode) · \($0.title)" } ?? ""
+                let subtitle = target.episode.map(Self.episodeSubtitleLine) ?? ""
                 presentBuiltInPlayer(
                     url: target.url, meta: target.meta, subtitle: subtitle,
                     httpHeaders: target.stream.headers, externalSubtitles: [], resumeFrom: nil,
@@ -3241,8 +3252,7 @@ struct ContentView: View {
         liveProgrammes: [IPTVProgramme] = []
     ) {
         if party == nil {
-            partyLaunchID = UUID()
-            partyLaunchTask?.cancel(); partyLaunchTask = nil
+            cancelPartyLaunch()
             watchPartyOwner.finishPlayback()
         }
         playbackPartyID = party?.id
@@ -3442,9 +3452,7 @@ struct ContentView: View {
                         }
                     },
                     onBack: {
-                        if ["STREAMING_SERVICE", "STUDIO_FRANCHISE"].contains(
-                            folder.presentationStyle?.uppercased() ?? ""
-                        ) {
+                        if Self.opensWithoutAnimation(folder) {
                             var transaction = Transaction()
                             transaction.animation = nil
                             withTransaction(transaction) {
@@ -3608,7 +3616,7 @@ struct ContentView: View {
             partyIsChoosing: creatingParty || choosingPartySource,
             onCancelPartySelection: {
                 creatingParty = false; choosingPartySource = false
-                partyLaunchID = UUID(); partyLaunchTask?.cancel(); partyLaunchTask = nil
+                cancelPartyLaunch()
             },
             onSwitchProfile: {
                 // A fresh profile should get a fresh Home (different Continue
@@ -3713,12 +3721,7 @@ struct ContentView: View {
                 }
             },
             onOpenCollectionFolder: { folder, collectionTitle in
-                if ["STREAMING_SERVICE", "STUDIO_FRANCHISE"].contains(
-                    folder.presentationStyle?.uppercased() ?? ""
-                ) {
-                    // This template owns a full-bleed backdrop and several
-                    // poster rails. Cross-fading it with the equally heavy Home
-                    // tree makes entry hitch, so hand off in one transaction.
+                if Self.opensWithoutAnimation(folder) {
                     var transaction = Transaction()
                     transaction.animation = nil
                     withTransaction(transaction) {
@@ -3974,7 +3977,7 @@ struct ContentView: View {
         return await resolveStream(
             contentId: streamId,
             type: "series",
-            subtitleLine: "S\(episode.season) · E\(episode.episode) · \(episode.title)",
+            subtitleLine: Self.episodeSubtitleLine(episode),
             profileId: profileId,
             seriesMetaId: seriesMeta.id,
             episodeTarget: StreamEpisodeTarget(season: episode.season, episode: episode.episode, allowsMismatch: !seriesMeta.isAnime),
@@ -4068,32 +4071,12 @@ struct ContentView: View {
                   resolvedEpisodeTarget?.match(url: rawURL) != .mismatch,
                   let url = await Self.playableURL(for: rawURL) else { continue }
             PlaybackStartupTiming.markSourcePicked(stream: candidate, token: startupToken)
-            LastStreamQualityStore.save(
-                metaId: metaIdForTags,
-                stream: candidate,
-                profileId: profileId
-            )
-            BingeGroupStore.save(
-                seriesId: metaIdForTags,
-                stream: candidate,
-                profileId: profileId
-            )
-            return PreparedNextStream(
+            return preparedStream(
+                candidate,
                 url: url,
-                cacheFileIdentity: PlaybackCacheFileIdentity(infoHash: candidate.effectiveInfoHash, fileIndex: candidate.effectiveFileIdx),
-                httpHeaders: candidate.httpHeaders ?? [:],
                 subtitleLine: subtitleLine,
-                subtitles: candidate.subtitles,
-                streamName: candidate.name,
-                streamDescription: candidate.description,
-                filename: candidate.filename,
-                addonName: candidate.addonName,
-                videoSize: candidate.videoSize,
-                videoHash: candidate.videoHash,
-                provider: "Direct",
-                bingeGroup: candidate.bingeGroup ?? StreamQualityTags.syntheticBingeGroup(for: candidate),
-                trickplayURL: candidate.trickplayURL,
-                sourceID: candidate.id
+                metaIdForTags: metaIdForTags,
+                profileId: profileId
             )
         }
         return nil
@@ -4188,7 +4171,6 @@ struct ContentView: View {
         guard stream.unavailabilityReason == nil else { return nil }
         PlaybackStartupTiming.markSourcePicked(stream: stream, token: startupToken)
         let metaIdForTags = seriesMetaId ?? StreamQualityTags.seriesId(fromContentId: contentId)
-        let bingeGroup = stream.bingeGroup ?? StreamQualityTags.syntheticBingeGroup(for: stream)
 
         if stream.isDebridResolvable {
             // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
@@ -4197,6 +4179,24 @@ struct ContentView: View {
 
         guard let urlString = stream.directURL, let rawURL = URL(string: urlString),
               let url = await playableURL(for: rawURL) else { return nil }
+        return preparedStream(
+            stream,
+            url: url,
+            subtitleLine: subtitleLine,
+            metaIdForTags: metaIdForTags,
+            profileId: profileId
+        )
+    }
+
+    /// The chosen stream, ready for the player. Its quality tags and binge group are saved for
+    /// the next episode's automatic choice first.
+    private static func preparedStream(
+        _ stream: NuvioStream,
+        url: URL,
+        subtitleLine: String,
+        metaIdForTags: String,
+        profileId: String?
+    ) -> PreparedNextStream {
         LastStreamQualityStore.save(
             metaId: metaIdForTags,
             stream: stream,
@@ -4220,10 +4220,23 @@ struct ContentView: View {
             videoSize: stream.videoSize,
             videoHash: stream.videoHash,
             provider: "Direct",
-            bingeGroup: bingeGroup,
+            bingeGroup: stream.bingeGroup ?? StreamQualityTags.syntheticBingeGroup(for: stream),
             trickplayURL: stream.trickplayURL,
             sourceID: stream.id
         )
+    }
+
+    /// Streaming-service and studio templates own a full-bleed backdrop and several poster
+    /// rails. Cross-fading them with the equally heavy Home tree makes the hand-off hitch, so
+    /// they open and close in one transaction, without animation.
+    private static func opensWithoutAnimation(_ folder: TVCollectionFolderItem) -> Bool {
+        ["STREAMING_SERVICE", "STUDIO_FRANCHISE"].contains(folder.presentationStyle?.uppercased() ?? "")
+    }
+
+    /// The subtitle line a series episode plays under ("S1 · E3 · Title"); `episodeNumbers`
+    /// reads the numbers back from it.
+    private static func episodeSubtitleLine(_ episode: NuvioVideo) -> String {
+        "S\(episode.season) · E\(episode.episode) · \(episode.title)"
     }
 
     /// Parses the season/episode out of a Stremio series content id of the form
@@ -4366,7 +4379,7 @@ struct ContentView: View {
                         return await Self.resolveStream(
                             contentId: streamId,
                             type: "series",
-                            subtitleLine: "S\(episode.season) · E\(episode.episode) · \(episode.title)",
+                            subtitleLine: Self.episodeSubtitleLine(episode),
                             profileId: profileId,
                             excludingURLs: excluded,
                             seriesMetaId: meta.id,
