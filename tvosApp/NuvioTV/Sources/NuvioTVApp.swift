@@ -89,8 +89,8 @@ struct NuvioTVApp: App {
     }
 }
 
-/// Temporary Home performance tracing. Enabled by default in DEBUG so console
-/// output shows main-thread stalls, or via `-TVHomeDebugTrace` argument.
+/// Home performance tracing, off unless the app is launched with the
+/// `-TVHomeDebugTrace` argument; then console output shows main-thread stalls.
 enum TVHomeDebugTrace {
     static var enabled = false
     private static let logger = Logger(
@@ -430,7 +430,6 @@ enum TVTab: Hashable, Identifiable, CaseIterable {
     }
 }
 
-/// Main content view - entry point for the app with screen routing
 struct DetailsNavigationEntry {
     let id: String
     let type: String
@@ -627,6 +626,7 @@ struct DetailsNavigationContextTransition {
     }
 }
 
+/// Main content view: the app's entry point, routing between screens.
 struct ContentView: View {
     private enum DetailsBackDestination {
         case details(DetailsNavigationEntry)
@@ -1033,7 +1033,7 @@ struct ContentView: View {
         .onAppear {
             Task { await releaseUpdateService.checkIfNeeded() }
             Task { await announcementService.checkIfNeeded() }
-            startAIOStreamsAndPlugins()
+            startPluginsAfterLaunch()
             if WatchPartyConfiguration.isEnabled {
                 watchPartyOwner.attach(authManager: authManager, profiles: profileViewModel)
             }
@@ -1490,8 +1490,6 @@ struct ContentView: View {
         }
     }
 
-    /// Whether Details, Player, or the card quick-actions menu is currently
-    /// covering the tab view (drives `.disabled` and the Menu-button safety net).
     /// True when the profile list on disk holds nothing but the fresh-install
     /// placeholder, so there is no real profile to show or enter.
     ///
@@ -1513,6 +1511,8 @@ struct ContentView: View {
             && name == "nuvio guest"
     }
 
+    /// Whether a full-screen overlay (Details, Player, a browse screen or the
+    /// Continue Watching loader) covers the tab view.
     private var isOverlayPresented: Bool {
         if isResolvingContinueWatchingStream { return true }
         return fullScreenOverlayPresented
@@ -1814,14 +1814,14 @@ struct ContentView: View {
     /// The plugins' repository updates once the first screen has loaded (Fork (FlowNet): the
     /// built-in AIOStreams it also started is removed). Out of `body`: its long chain of
     /// modifiers is all the type checker gets through in time.
-    private func startAIOStreamsAndPlugins() {
+    private func startPluginsAfterLaunch() {
         Task(priority: .utility) {
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             await PluginStore.shared.appBecameActive()
         }
     }
 
-    /// The plugins' repository updates when Nuvio comes back.
+    /// The plugins' repository updates when the app comes back to the foreground.
     private func pluginsBecameActive() {
         Task(priority: .utility) { await PluginStore.shared.appBecameActive() }
     }
@@ -2232,11 +2232,6 @@ struct ContentView: View {
         }
     }
 
-    /// Routes a chosen stream either to an installed external player (per the
-    /// External Player setting) or the built-in mpv player. Trailers always use
-    /// the built-in player since they are YouTube-resolved. If the external app
-    /// isn't installed / declines to open, playback falls back to the built-in
-    /// player so the user is never left on a dead end.
     /// Ordered episodes + the currently-resuming one for a Continue Watching /
     /// Next Up item, so Home-launched playback can also auto-advance.
     private static func episodeContext(for item: ContinueWatchingItem) -> (episodes: [NuvioVideo], current: NuvioVideo?) {
@@ -2568,6 +2563,11 @@ struct ContentView: View {
         }
     }
 
+    /// Routes a chosen stream either to an installed external player (per the
+    /// External Player setting) or the built-in mpv player. Trailers always use
+    /// the built-in player since they are YouTube-resolved. If the external app
+    /// isn't installed / declines to open, playback falls back to the built-in
+    /// player so the user is never left on a dead end.
     private func presentPlayback(
         url: URL,
         meta: NuvioMeta,
@@ -4582,7 +4582,6 @@ struct ContentView: View {
     }
 }
 
-
 private struct SimklHomeLoadingDebugReport: View {
     let report: String
 
@@ -4819,7 +4818,7 @@ final class BackdropImageCache: @unchecked Sendable {
     private let lock = NSLock()
     private var inFlight: [String: Task<UIImage?, Never>] = [:]
 
-    init() {
+    private init() {
         cache.totalCostLimit = Self.tracker.maxCost
         cache.delegate = Self.tracker
         #if canImport(UIKit)
@@ -6577,7 +6576,6 @@ private final class TVHomeFocusWork {
         lastRatingsPrefetchedSectionID = nil
     }
 
-
     func cancelAll() {
         cachedVisibleSections = nil
         restoreReleaseTask?.cancel()
@@ -6658,7 +6656,6 @@ private final class TVHomeRowScrollStore {
         indices.removeAll()
     }
 }
-
 
 struct TVReauthBannerView: View {
     let onSignIn: () -> Void
@@ -6860,22 +6857,6 @@ struct TVScrollViewFocusConfigurator: UIViewRepresentable {
             return nil
         }
     }
-}
-#endif
-
-#if os(tvOS)
-private struct TVTopBarSelectionSynchronizer: UIViewRepresentable {
-    let expectedTab: TVTab
-    let isProfilePending: Bool
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        view.backgroundColor = .clear
-        return view
-    }
-
-    func updateUIView(_ uiView: UIView, context: Context) {}
 }
 #endif
 
@@ -7700,7 +7681,7 @@ struct TVHomeView: View {
             }
             .ignoresSafeArea()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            
+
             // 2. Gradients overlay for backdrop blending and readability (Fullscreen mode)
             if fullscreenHeroBackdrop {
                 GeometryReader { proxy in
@@ -7791,7 +7772,7 @@ struct TVHomeView: View {
                             .equatable()
                         }
                     }
-                    
+
                     // Android uses a LazyColumn of LazyRows: only viewport rows
                     // and cards own render work. Keep the vertical Home strip
                     // lazy as well; rows retain their horizontal position in
@@ -8256,9 +8237,6 @@ struct TVHomeView: View {
                 } else {
                     refreshContinueWatching()
                 }
-                #if DEBUG
-                logRowWindow("home became active")
-                #endif
             } else {
                 collectionHome?.cancel()
                 // Details and Player leave Home selected; a real tab change
@@ -10029,10 +10007,6 @@ struct TVHomeView: View {
         }
     }
 
-    private func scrollHomeToTop() {
-        handleBackCommand()
-    }
-
     private func targetTop(for sectionID: String) -> CGFloat? {
         if let knownTop = focusWork.rowTops[sectionID] {
             return knownTop
@@ -11085,7 +11059,6 @@ struct TVHomeView: View {
         return hero
     }
 
-
     private var visibleFocusedMeta: NuvioMeta? {
         guard let focusedMeta, isVisible(focusedMeta) else { return nil }
         return focusedMeta
@@ -11226,15 +11199,15 @@ struct TVHomeView: View {
         }
     }
 
-    /// Fork (FlowNet TV): the rows went while one of their cards had focus (their add-on was
-    /// removed). Ends that focus as a card's blur does (`noteRowCardBlur`), drops the removed
-    /// title, which was still the backdrop, and gives focus to the message instead.
     /// Fork (FlowNet TV): whether Home shows `TVHomeNoCatalogsView`, as its branch decides.
     private var showsNoCatalogsMessage: Bool {
         !showsLoading && TVHomeNoCatalogsView.isShown(isMainHome: collectionHome == nil, isLoading: isLoading,
                                                       hasError: errorMessage != nil, sections: visibleSections)
     }
 
+    /// Fork (FlowNet TV): the rows went while one of their cards had focus (their add-on was
+    /// removed). Ends that focus as a card's blur does (`noteRowCardBlur`), drops the removed
+    /// title, which was still the backdrop, and gives focus to the message instead.
     private func noCatalogsDidAppear() {
         guard TVHomeNoCatalogsView.takesFocus(focusedCardID: currentFocusedCardID, focusedMetaID: focusedMeta?.id) else { return }
         if usesRowFocus, let key = focusWork.rowFocusedCardID {
@@ -12484,8 +12457,6 @@ struct TVHomeView: View {
         }
     }
 
-    /// Prepare annotations outside focus-driven body evaluation. Resolve the
-    /// current collection definition so deletes and artwork edits are honored.
     private struct ContinueWatchingSpoilerOutput: Sendable {
         let completedLedgerEpisodeKeysByContentID: [String: Set<String>]
         let hasCachedCompletedLedgerEvidence: Bool
@@ -12520,6 +12491,8 @@ struct TVHomeView: View {
         return isNextUpAllowed && isMetaVisible && isAiredAllowed && notDismissed
     }
 
+    /// Prepare annotations outside focus-driven body evaluation. Resolve the
+    /// current collection definition so deletes and artwork edits are honored.
     nonisolated private static func computeContinueWatchingOrigins(
         for items: [ContinueWatchingItem],
         profileID: String,
@@ -12736,7 +12709,6 @@ struct TVHomeView: View {
         }
     }
 
-    /// Publish Continue Watching and derived lookups together, outside body.
     /// The Top Shelf's Continue Watching in the order Home shows it.
     private func writeDisplayedContinueWatchingToTopShelf() {
         TVHomeDebugTrace.measure("home.topShelf.write") {
@@ -12753,6 +12725,7 @@ struct TVHomeView: View {
         }
     }
 
+    /// Publish Continue Watching and derived lookups together, outside body.
     private func applyPreparedContinueWatching(_ prepared: PreparedContinueWatchingPayload) {
         PlexContinueWatchingMerge.commitLatestSnapshot(prepared.plexSnapshot)
         if prepared.origins != continueWatchingOrigins {
@@ -12899,21 +12872,13 @@ struct TVHomeView: View {
                 focusWork.localContinueWatchingTask = nil
                 print("[ContinueWatching][Home] refreshContinueWatching: usesRemoteProgress=true (\(selectedProgressSource.rawValue))")
                 if let displayed = displayedProgressSource, displayed != selectedProgressSource {
-                    let cached = loadSavedRemoteContinueWatching()
-                    if !cached.isEmpty {
-                        setContinueWatching(cached)
-                    } else {
-                        setContinueWatching([])
-                    }
+                    setContinueWatching(loadSavedRemoteContinueWatching())
                     displayedProgressSource = selectedProgressSource
                     didRemoteContinueWatchingAnswer = false
                 } else if displayedProgressSource == nil {
                     displayedProgressSource = selectedProgressSource
                 }
                 showSavedRemoteContinueWatchingIfEmpty()
-                #if DEBUG
-                logRowWindow("remote progress source (\(selectedProgressSource.rawValue))")
-                #endif
                 return
             }
 
@@ -12988,22 +12953,10 @@ struct TVHomeView: View {
                           !usesRemoteProgress else { return }
                     applyPreparedContinueWatching(prepared)
                     displayedProgressSource = .nuvioSync
-                    #if DEBUG
-                    logRowWindow("after CW refresh (\(continueWatching.count) item(s), \(upcomingItems.count) upcoming)")
-                    #endif
                 }
             }
         }
     }
-
-    #if DEBUG
-    /// Reports which rows are focusable versus placeholders, and what the row
-    /// window is centred on. Vertical navigation dying on Home means the centre
-    /// disagrees with where focus actually is, and that is invisible otherwise.
-    private func logRowWindow(_ reason: String) {
-        let sections = visibleSections.filter(\.hasContent)
-    }
-    #endif
 
     /// Pages in more of the account's history as focus nears the end of the
     /// Continue Watching row, the same way a catalog row loads its next page.
@@ -15171,9 +15124,6 @@ enum CatalogHomeVisibilityResolver {
                     }
             }
     }
-
-    /// Compatibility name retained for existing callers.
-    static func activeCollectionSources() -> [Source] { collectionSources() }
 
     static func shouldInclude(
         addonID: String,
@@ -18662,7 +18612,6 @@ private struct TVHeroMetaLine: View {
     }
 }
 
-
 private struct TVLoadingView: View {
     @AppStorage(SettingsKey.theme) private var theme = SettingsAccent.white.rawValue
 
@@ -18699,8 +18648,6 @@ private struct TVErrorView: View {
 
 extension Color {
     static let tvBackground = Color(red: 0.015, green: 0.015, blue: 0.018)
-    static let tvCard = Color(red: 0.105, green: 0.108, blue: 0.115)
-    static let tvAccent = Color(red: 0.94, green: 0.13, blue: 0.13)
 
     /// App body background. AMOLED forces pure black; otherwise the selected
     /// background tint (Settings → Appearance → App Background) is used.
