@@ -9,6 +9,65 @@ Thanks for helping improve FlowNet. Please keep contributions focused and aligne
 - Cosmetic-only UI changes are not accepted.
 - Open one issue per problem and link the issue in your pull request.
 
+## Engineering standards
+
+FlowNet is maintained to production standards and should hold up to an independent technical
+and security audit. These standards apply to every change, by any contributor, human or AI, here
+and in the future native iOS/iPadOS app.
+
+**Understand before changing**
+
+- Read the actual implementation, its architecture, dependencies, conventions and tests before
+  changing it.
+- Establish a problem's root cause from evidence (code, logs, test results, history), not from
+  assumptions. Fix the cause, not the symptom.
+- Change working behavior only when technical evidence justifies it.
+
+**Write maintainable code**
+
+- Write clean, idiomatic Swift using native Apple APIs and platform conventions.
+- Keep clear component boundaries, explicit ownership and safe concurrency. Bind async work to its
+  profile and account (memory.md). Keep responsibilities separate.
+- Reuse existing, well-designed code instead of duplicating or replacing it.
+- Avoid overengineering:
+  - no speculative abstractions;
+  - no unnecessary dependencies;
+  - no dead code or excess complexity;
+  - no unrelated refactoring.
+
+**Fail safely and protect users**
+
+- Handle errors explicitly. Fail securely, and keep data recoverable.
+- Protect credentials, privacy, profile and account isolation, and data integrity. Never put
+  credentials, keys or tokens in code, logs, test output, commits or reports.
+
+**Test honestly**
+
+- Write meaningful, deterministic tests of real behavior, including failure, cancellation and
+  interruption, not only the success path.
+- Never weaken assertions, skip or suppress failures, add unjustified exemptions, or adjust tests
+  just to make CI pass. A failing test is fixed at its cause, or documented as an evidenced
+  blocker.
+- Don't treat passing simulator tests as proof of device behavior. Playback, HDR/Dolby Vision,
+  audio, focus and Top Shelf need a physical Apple TV.
+
+**Measure and document**
+
+- Measure performance before claiming an improvement or adding an optimization.
+- Keep documentation, dependency provenance, licenses and attribution accurate.
+- Make focused, understandable commits whose messages explain the decision.
+- Report verified results separately from assumptions, risks and untested behavior.
+
+**Take responsibility for the solution**
+
+- Challenge a proposed solution that is technically inferior, insecure, needlessly complex or
+  inconsistent with FlowNet's architecture. Explain the trade-offs and recommend the better
+  approach.
+- Put long-term correctness, security, reliability and maintainability ahead of speed or the
+  amount of code produced.
+- Group related work so CI runs only when it adds evidence, without lowering any of the standards
+  above.
+
 ## UI and behavior changes
 
 UI changes must fix a specific, reproducible glitch or regression and include before/after screenshots or a short video. Behavior changes must explain the old behavior, the problem, the new behavior, and how it was tested.
@@ -67,3 +126,4 @@ Before opening a PR, confirm that it:
 - Includes appropriate tests or manual verification
 - Includes visual proof for UI fixes
 - Does not add unrelated changes or dependencies
+- Meets the [engineering standards](#engineering-standards)
