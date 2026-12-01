@@ -4329,152 +4329,152 @@ struct ContentView: View {
             }
         }()
         if playbackPartyID == nil || party != nil {
-        PlayerView(
-            url: url,
-            meta: meta,
-            subtitle: subtitle,
-            httpHeaders: httpHeaders,
-            externalSubtitles: externalSubtitles,
-            resumeFrom: resumeFrom,
-            isActionPlaybackSession: isActionPlaybackSession,
-            playbackOrigin: playbackOrigin,
-            filename: isStandalonePlaybackSession ? nil : playbackFilename,
-            videoSize: isStandalonePlaybackSession ? nil : playbackVideoSize,
-            videoHash: isStandalonePlaybackSession ? nil : playbackVideoHash,
-            cacheFileIdentity: isStandalonePlaybackSession ? nil : playbackCacheFileIdentity,
-            sourceID: isStandalonePlaybackSession ? nil : playbackSourceID,
-            episodes: isStandalonePlaybackSession ? [] : playbackEpisodes,
-            currentEpisode: isStandalonePlaybackSession ? nil : playbackCurrentEpisode,
-            liveProgrammes: isStandalonePlaybackSession ? [] : playbackLiveProgrammes,
-            initialStartupBenchmarkToken: startupBenchmarkToken,
-            autoPlayNextEnabled: party == nil && autoPlayNext,
-            autoPlayNextCountdownSeconds: autoPlayNextCountdown,
-            allowsManualEpisodeSelection: party == nil || partyIsHost,
-            resolveNextStream: (isStandalonePlaybackSession || !meta.isSeries) ? nil : { episode, startupToken in
-                await Self.resolveNextEpisodeStream(
-                    episode: episode,
-                    seriesMeta: meta,
-                    profileId: profileViewModel.activeProfile?.id,
-                    startupToken: startupToken
-                )
-            },
-            reloadCurrentStream: (isStandalonePlaybackSession || party != nil) ? nil : { currentEpisode, excludedURLs in
-                let profileId = profileViewModel.activeProfile?.id
-                let excluded = Set(excludedURLs)
-                if let episode = currentEpisode {
-                    let streamId = meta.canonicalEpisodeStreamId(for: episode)
+            PlayerView(
+                url: url,
+                meta: meta,
+                subtitle: subtitle,
+                httpHeaders: httpHeaders,
+                externalSubtitles: externalSubtitles,
+                resumeFrom: resumeFrom,
+                isActionPlaybackSession: isActionPlaybackSession,
+                playbackOrigin: playbackOrigin,
+                filename: isStandalonePlaybackSession ? nil : playbackFilename,
+                videoSize: isStandalonePlaybackSession ? nil : playbackVideoSize,
+                videoHash: isStandalonePlaybackSession ? nil : playbackVideoHash,
+                cacheFileIdentity: isStandalonePlaybackSession ? nil : playbackCacheFileIdentity,
+                sourceID: isStandalonePlaybackSession ? nil : playbackSourceID,
+                episodes: isStandalonePlaybackSession ? [] : playbackEpisodes,
+                currentEpisode: isStandalonePlaybackSession ? nil : playbackCurrentEpisode,
+                liveProgrammes: isStandalonePlaybackSession ? [] : playbackLiveProgrammes,
+                initialStartupBenchmarkToken: startupBenchmarkToken,
+                autoPlayNextEnabled: party == nil && autoPlayNext,
+                autoPlayNextCountdownSeconds: autoPlayNextCountdown,
+                allowsManualEpisodeSelection: party == nil || partyIsHost,
+                resolveNextStream: (isStandalonePlaybackSession || !meta.isSeries) ? nil : { episode, startupToken in
+                    await Self.resolveNextEpisodeStream(
+                        episode: episode,
+                        seriesMeta: meta,
+                        profileId: profileViewModel.activeProfile?.id,
+                        startupToken: startupToken
+                    )
+                },
+                reloadCurrentStream: (isStandalonePlaybackSession || party != nil) ? nil : { currentEpisode, excludedURLs in
+                    let profileId = profileViewModel.activeProfile?.id
+                    let excluded = Set(excludedURLs)
+                    if let episode = currentEpisode {
+                        let streamId = meta.canonicalEpisodeStreamId(for: episode)
+                        return await Self.resolveStream(
+                            contentId: streamId,
+                            type: "series",
+                            subtitleLine: "S\(episode.season) · E\(episode.episode) · \(episode.title)",
+                            profileId: profileId,
+                            excludingURLs: excluded,
+                            seriesMetaId: meta.id,
+                            episodeTarget: StreamEpisodeTarget(
+                                season: episode.season,
+                                episode: episode.episode,
+                                allowsMismatch: !meta.isAnime
+                            ),
+                            forceRefresh: true,
+                            startupToken: nil
+                        )
+                    }
                     return await Self.resolveStream(
-                        contentId: streamId,
-                        type: "series",
-                        subtitleLine: "S\(episode.season) · E\(episode.episode) · \(episode.title)",
+                        contentId: meta.id,
+                        type: meta.type,
+                        subtitleLine: subtitle,
                         profileId: profileId,
                         excludingURLs: excluded,
-                        seriesMetaId: meta.id,
-                        episodeTarget: StreamEpisodeTarget(
-                            season: episode.season,
-                            episode: episode.episode,
-                            allowsMismatch: !meta.isAnime
-                        ),
+                        seriesMetaId: meta.isSeries ? meta.id : nil,
                         forceRefresh: true,
                         startupToken: nil
                     )
-                }
-                return await Self.resolveStream(
-                    contentId: meta.id,
-                    type: meta.type,
-                    subtitleLine: subtitle,
-                    profileId: profileId,
-                    excludingURLs: excluded,
-                    seriesMetaId: meta.isSeries ? meta.id : nil,
-                    forceRefresh: true,
-                    startupToken: nil
-                )
-            },
-            fetchPlaybackSources: isStandalonePlaybackSession ? nil : { contentId, type, episodeTarget in
-                Self.playbackSourcesProgressively(
-                    contentId: contentId,
-                    type: type,
-                    profileId: profileViewModel.activeProfile?.id,
-                    episodeTarget: episodeTarget
-                )
-            },
-            resolvePlaybackStream: isStandalonePlaybackSession ? nil : { stream, contentId, subtitleLine, startupToken in
-                await Self.resolveChosenStream(
-                    stream,
-                    contentId: contentId,
-                    subtitleLine: subtitleLine,
-                    seriesMetaId: meta.isSeries ? meta.id : nil,
-                    profileId: profileViewModel.activeProfile?.id,
-                    startupToken: startupToken
-                )
-            },
-            onWatchPartyIncomingMediaResolved: incomingMediaCompletion,
-            onWatchPartyEpisodeResolved: hostEpisodeResolved,
-            onWatchPartySourceChanged: watchPartySourceChanged,
-            onEpisodeChanged: { newEpisode in
-                playbackCurrentEpisode = newEpisode
-            },
-            onRequestSources: (isStandalonePlaybackSession || party != nil) ? nil : { targetEpisode in
-                withAnimation(.easeInOut(duration: 0.28)) {
-                    reopenStreamPickerOnDetails = true
-                    reopenStreamPickerEpisode = targetEpisode ?? playbackCurrentEpisode
-                    reopenStreamPickerResumePosition = nil
-                    openDetailsRoot(
-                        id: meta.id,
-                        type: meta.type,
-                        collectionContext: provenance,
-                        libraryWatchedContext: playbackLibraryWatchedContext
+                },
+                fetchPlaybackSources: isStandalonePlaybackSession ? nil : { contentId, type, episodeTarget in
+                    Self.playbackSourcesProgressively(
+                        contentId: contentId,
+                        type: type,
+                        profileId: profileViewModel.activeProfile?.id,
+                        episodeTarget: episodeTarget
                     )
-                }
-            },
-            onFinished: isActionPlaybackSession ? {
-                dismissPlayer(meta: meta, subtitle: subtitle)
-            } : (isTrailer ? {
-                withAnimation(.easeInOut(duration: 0.24)) {
-                    activeScreen = .details(id: meta.id, type: meta.type)
-                }
-            // A movie or episode that ends with nothing to play next leaves
-            // the player, as Back would, and doesn't stay on the last frame.
-            } : (party == nil ? {
-                dismissPlayer(meta: meta, subtitle: subtitle)
-            } : nil)),
-            onPlaybackStarted: {
-                playbackDidStart = true
-                if !isStandalonePlaybackSession, let provenance,
-                   ProfileSettings.activeProfileID == provenance.profileID {
-                    CollectionPlaybackOriginStore.recordStarted(
-                        meta: meta, context: provenance,
-                        activeProfileID: profileViewModel.activeProfile?.id
+                },
+                resolvePlaybackStream: isStandalonePlaybackSession ? nil : { stream, contentId, subtitleLine, startupToken in
+                    await Self.resolveChosenStream(
+                        stream,
+                        contentId: contentId,
+                        subtitleLine: subtitleLine,
+                        seriesMetaId: meta.isSeries ? meta.id : nil,
+                        profileId: profileViewModel.activeProfile?.id,
+                        startupToken: startupToken
                     )
-                }
-            },
-            onPlayRecommendation: (isStandalonePlaybackSession || party != nil) ? nil : { recMeta, playManually in
-                dismissPlayer(meta: meta, subtitle: subtitle)
-                playRecommendedTitle(meta: recMeta, playManually: playManually)
-            },
-            onOpenRecommendationDetails: (isStandalonePlaybackSession || party != nil) ? nil : { recMeta in
-                dismissPlayer(meta: meta, subtitle: subtitle)
-                withAnimation(.easeInOut(duration: 0.28)) {
-                    openDetailsRoot(id: recMeta.id, type: recMeta.type)
-                }
-            },
-            partyPlayback: party,
-            partyPlaybackIdentity: playbackPartyID,
-            watchPartyOwner: watchPartyOwner,
-            isCurrentPlayerSurface: {
-                self.activeScreen.isPlayer
-                    && self.playerSurfaceID == surfaceIdentity
-                    && UIApplication.shared.applicationState == .active
-            },
-            onOpenWatchPartyLobby: {
-                guard WatchPartyConfiguration.isEnabled, party == nil else { return }
-                selectedTab = .party
-                activeScreen = .main
-            },
-            onBack: { dismissPlayer(meta: meta, subtitle: subtitle) },
-            onRemoteBack: { dismissPlayer(meta: meta, subtitle: subtitle, protectsBackHandoff: true) }
-        )
-        .id(playerSurfaceID.uuidString)
+                },
+                onWatchPartyIncomingMediaResolved: incomingMediaCompletion,
+                onWatchPartyEpisodeResolved: hostEpisodeResolved,
+                onWatchPartySourceChanged: watchPartySourceChanged,
+                onEpisodeChanged: { newEpisode in
+                    playbackCurrentEpisode = newEpisode
+                },
+                onRequestSources: (isStandalonePlaybackSession || party != nil) ? nil : { targetEpisode in
+                    withAnimation(.easeInOut(duration: 0.28)) {
+                        reopenStreamPickerOnDetails = true
+                        reopenStreamPickerEpisode = targetEpisode ?? playbackCurrentEpisode
+                        reopenStreamPickerResumePosition = nil
+                        openDetailsRoot(
+                            id: meta.id,
+                            type: meta.type,
+                            collectionContext: provenance,
+                            libraryWatchedContext: playbackLibraryWatchedContext
+                        )
+                    }
+                },
+                onFinished: isActionPlaybackSession ? {
+                    dismissPlayer(meta: meta, subtitle: subtitle)
+                } : (isTrailer ? {
+                    withAnimation(.easeInOut(duration: 0.24)) {
+                        activeScreen = .details(id: meta.id, type: meta.type)
+                    }
+                // A movie or episode that ends with nothing to play next leaves
+                // the player, as Back would, and doesn't stay on the last frame.
+                } : (party == nil ? {
+                    dismissPlayer(meta: meta, subtitle: subtitle)
+                } : nil)),
+                onPlaybackStarted: {
+                    playbackDidStart = true
+                    if !isStandalonePlaybackSession, let provenance,
+                       ProfileSettings.activeProfileID == provenance.profileID {
+                        CollectionPlaybackOriginStore.recordStarted(
+                            meta: meta, context: provenance,
+                            activeProfileID: profileViewModel.activeProfile?.id
+                        )
+                    }
+                },
+                onPlayRecommendation: (isStandalonePlaybackSession || party != nil) ? nil : { recMeta, playManually in
+                    dismissPlayer(meta: meta, subtitle: subtitle)
+                    playRecommendedTitle(meta: recMeta, playManually: playManually)
+                },
+                onOpenRecommendationDetails: (isStandalonePlaybackSession || party != nil) ? nil : { recMeta in
+                    dismissPlayer(meta: meta, subtitle: subtitle)
+                    withAnimation(.easeInOut(duration: 0.28)) {
+                        openDetailsRoot(id: recMeta.id, type: recMeta.type)
+                    }
+                },
+                partyPlayback: party,
+                partyPlaybackIdentity: playbackPartyID,
+                watchPartyOwner: watchPartyOwner,
+                isCurrentPlayerSurface: {
+                    self.activeScreen.isPlayer
+                        && self.playerSurfaceID == surfaceIdentity
+                        && UIApplication.shared.applicationState == .active
+                },
+                onOpenWatchPartyLobby: {
+                    guard WatchPartyConfiguration.isEnabled, party == nil else { return }
+                    selectedTab = .party
+                    activeScreen = .main
+                },
+                onBack: { dismissPlayer(meta: meta, subtitle: subtitle) },
+                onRemoteBack: { dismissPlayer(meta: meta, subtitle: subtitle, protectsBackHandoff: true) }
+            )
+            .id(playerSurfaceID.uuidString)
         }
     }
 
@@ -5829,7 +5829,7 @@ private struct TVMainTabView: View {
             },
             onLongPress: onLongPressCard
         )
-            .id(activeProfile?.id ?? "none")
+        .id(activeProfile?.id ?? "none")
     }
 
     private var calendarTabContent: some View {
@@ -5837,7 +5837,7 @@ private struct TVMainTabView: View {
             onOpenEntry: { entry in onOpenCalendarEntry?(entry) },
             onOpenSettings: { selectedTab = .settings }
         )
-            .id(activeProfile?.id ?? "none")
+        .id(activeProfile?.id ?? "none")
     }
 
     /// Settings → Appearance → Sidebar → Surprise Me (off until the viewer turns it on).
@@ -5847,7 +5847,7 @@ private struct TVMainTabView: View {
             isActive: selectedTab == .surprise,
             onOpenDetails: { meta in onNavigateToDetails(meta.id, meta.type) }
         )
-            .id(activeProfile?.id ?? "none")
+        .id(activeProfile?.id ?? "none")
     }
 
     private var liveTVTabContent: some View {
@@ -6115,90 +6115,90 @@ private struct TVMainTabView: View {
 
     private var tabs: some View {
         tabShell
-        .background(
-            TVMainTabSettingsObserver(profileID: profileID, onChange: receiveTabSettings)
-                .defaultAppStorage(ProfileSettings.store(for: profileID))
-                .id(profileID ?? "none")
-        )
-        .background(
-            NativeTopBarProfilePlaceholder(
-                enabled: useTopNavigation,
-                title: profileTabTitle,
-                avatar: profileTabAvatar.image,
-                avatarSymbol: ProfileAvatarCatalog.symbolName(for: displayedProfile?.avatarId),
-                needsReauth: sessionNeedsReauthentication
+            .background(
+                TVMainTabSettingsObserver(profileID: profileID, onChange: receiveTabSettings)
+                    .defaultAppStorage(ProfileSettings.store(for: profileID))
+                    .id(profileID ?? "none")
             )
-        )
-        .background(NativeTopBarClock(enabled: useTopNavigation))
-        .background(Color.nuvioBackground(amoled: amoled, body: bodyColor).ignoresSafeArea())
-        .sheet(isPresented: $showingReauthSheet) {
-            ReauthSheet(auth: authManager) {
-                syncManager.beginPostLoginSync()
-            }
-        }
-        .onAppear {
-#if NUVIO_SIDEBAR_WATCHDOG
-            let operation = TVHomeDebugTrace.beginHomeOperation("home.tabShell.appear")
-            defer { TVHomeDebugTrace.endHomeOperation(operation) }
-#endif
-            if selectedTab != .home { lastNonHomeTab = selectedTab }
-            TVHomeDebugTrace.startWatchdogIfNeeded()
-            refreshCollectionDestinations()
-            AvatarCatalogStore.shared.loadIfNeeded()
-            profileTabAvatar.refresh(avatarId: displayedProfile?.avatarId)
-            if sessionNeedsReauthentication {
-                showingReauthSheet = true
-            }
-        }
-        .onChange(of: sessionNeedsReauthentication) { _, needsReauth in
-            if needsReauth {
-                showingReauthSheet = true
-            }
-        }
-        .onChange(of: activeProfile?.id) { _, newProfileID in
-            if observedTabSettings?.profileID != newProfileID { observedTabSettings = nil }
-            liveTVLoadedCache.clear()
-            refreshCollectionDestinations()
-        }
-        .task(id: collectionDestinations.map(\.revision)) {
-            await collectionSidebarArtwork.load(collectionDestinations)
-        }
-        .onChange(of: homeCollectionsRevision) { _, _ in refreshCollectionDestinations() }
-        .onReceive(NotificationCenter.default.publisher(for: CollectionsStore.changedNotification).receive(on: RunLoop.main)) { _ in
-            refreshCollectionDestinations()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: CollectionSidebarPreferences.changedNotification).receive(on: RunLoop.main)) { _ in
-            refreshCollectionDestinations()
-        }
-        .onChange(of: displayedProfile?.avatarId) { _, newValue in
-            profileTabAvatar.refresh(avatarId: newValue)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: TVHomeCatalogOrder.forceRefreshNotification).receive(on: RunLoop.main)) { _ in
-            homeStore.requestManualCatalogRefresh(profileID: activeProfile?.id)
-        }
-        .onChange(of: selectedTab) { oldTab, tab in
-            TVHomeDebugTrace.log("app.selectedTab changed from \(oldTab.rawValue) to \(tab.rawValue)")
-            if tab != .home { lastNonHomeTab = tab }
-            #if NUVIO_SIDEBAR_WATCHDOG
-            TVSidebarWatchdog.shared.committedTabChange(from: oldTab, to: tab)
-            #endif
-            if oldTab == .settings {
-                syncManager.flushPendingPushes()
-            }
-            if tab == .profile {
-                if isProfileFocusPending {
-                    TVHomeDebugTrace.log("app.selectedTab reset from Profile to Home because isProfileFocusPending is true")
-                    selectedTab = .home
-                    return
+            .background(
+                NativeTopBarProfilePlaceholder(
+                    enabled: useTopNavigation,
+                    title: profileTabTitle,
+                    avatar: profileTabAvatar.image,
+                    avatarSymbol: ProfileAvatarCatalog.symbolName(for: displayedProfile?.avatarId),
+                    needsReauth: sessionNeedsReauthentication
+                )
+            )
+            .background(NativeTopBarClock(enabled: useTopNavigation))
+            .background(Color.nuvioBackground(amoled: amoled, body: bodyColor).ignoresSafeArea())
+            .sheet(isPresented: $showingReauthSheet) {
+                ReauthSheet(auth: authManager) {
+                    syncManager.beginPostLoginSync()
                 }
-                if !useTopNavigation { onSwitchProfile() }
             }
-        }
-        // Re-attempt once the catalog finishes loading, since the first refresh
-        // can't resolve the avatar image before then.
-        .onReceive(AvatarCatalogStore.shared.$items.receive(on: RunLoop.main)) { _ in
-            profileTabAvatar.refresh(avatarId: displayedProfile?.avatarId)
-        }
+            .onAppear {
+    #if NUVIO_SIDEBAR_WATCHDOG
+                let operation = TVHomeDebugTrace.beginHomeOperation("home.tabShell.appear")
+                defer { TVHomeDebugTrace.endHomeOperation(operation) }
+    #endif
+                if selectedTab != .home { lastNonHomeTab = selectedTab }
+                TVHomeDebugTrace.startWatchdogIfNeeded()
+                refreshCollectionDestinations()
+                AvatarCatalogStore.shared.loadIfNeeded()
+                profileTabAvatar.refresh(avatarId: displayedProfile?.avatarId)
+                if sessionNeedsReauthentication {
+                    showingReauthSheet = true
+                }
+            }
+            .onChange(of: sessionNeedsReauthentication) { _, needsReauth in
+                if needsReauth {
+                    showingReauthSheet = true
+                }
+            }
+            .onChange(of: activeProfile?.id) { _, newProfileID in
+                if observedTabSettings?.profileID != newProfileID { observedTabSettings = nil }
+                liveTVLoadedCache.clear()
+                refreshCollectionDestinations()
+            }
+            .task(id: collectionDestinations.map(\.revision)) {
+                await collectionSidebarArtwork.load(collectionDestinations)
+            }
+            .onChange(of: homeCollectionsRevision) { _, _ in refreshCollectionDestinations() }
+            .onReceive(NotificationCenter.default.publisher(for: CollectionsStore.changedNotification).receive(on: RunLoop.main)) { _ in
+                refreshCollectionDestinations()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: CollectionSidebarPreferences.changedNotification).receive(on: RunLoop.main)) { _ in
+                refreshCollectionDestinations()
+            }
+            .onChange(of: displayedProfile?.avatarId) { _, newValue in
+                profileTabAvatar.refresh(avatarId: newValue)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: TVHomeCatalogOrder.forceRefreshNotification).receive(on: RunLoop.main)) { _ in
+                homeStore.requestManualCatalogRefresh(profileID: activeProfile?.id)
+            }
+            .onChange(of: selectedTab) { oldTab, tab in
+                TVHomeDebugTrace.log("app.selectedTab changed from \(oldTab.rawValue) to \(tab.rawValue)")
+                if tab != .home { lastNonHomeTab = tab }
+                #if NUVIO_SIDEBAR_WATCHDOG
+                TVSidebarWatchdog.shared.committedTabChange(from: oldTab, to: tab)
+                #endif
+                if oldTab == .settings {
+                    syncManager.flushPendingPushes()
+                }
+                if tab == .profile {
+                    if isProfileFocusPending {
+                        TVHomeDebugTrace.log("app.selectedTab reset from Profile to Home because isProfileFocusPending is true")
+                        selectedTab = .home
+                        return
+                    }
+                    if !useTopNavigation { onSwitchProfile() }
+                }
+            }
+            // Re-attempt once the catalog finishes loading, since the first refresh
+            // can't resolve the avatar image before then.
+            .onReceive(AvatarCatalogStore.shared.$items.receive(on: RunLoop.main)) { _ in
+                profileTabAvatar.refresh(avatarId: displayedProfile?.avatarId)
+            }
     }
 }
 
@@ -8848,197 +8848,197 @@ struct TVHomeView: View {
                         .id("home-grid-hero-top")
                     }
 
-                LazyVStack(alignment: .leading, spacing: TVHomeGridLayout.sectionSpacing) {
-                    ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-                        if !section.collectionFolders.isEmpty {
-                            TVCollectionFolderRow(
-                                id: section.id,
-                                title: section.title,
-                                showsSectionTitle: true,
-                                horizontalEdgeInset: heroBleed,
-                                folders: section.collectionFolders,
-                                initialScrollIndex: rowScrollStore.index(for: section.id),
-                                onScrollIndexChange: { rowScrollStore.setIndex($0, for: section.id) },
-                                initialFocusCardKey: initialFocusCardKey,
-                                externalFocus: $focusedCardID,
-                                restrictFocusToCardKey: activeFocusRestrictionCardID,
-                                retainFocusAppearanceForCardKey: activeFocusRestrictionCardID,
-                                suppressFocusAnimations: suppressReturnFocusAnimations,
-                                onInitialFocusRequested: { didRequestInitialCardFocus = true },
-                                onFocus: { folder in
-                                    recordFocusTransition()
-                                    let cardKey = TVHomeCardIdentity.folderKey(rowID: section.id, folder: folder)
-                                    acknowledgeNativeProfileCardFocus(cardKey)
-                                    acknowledgeNativeOverlayFocusRestore(for: cardKey)
-                                    focusedRowIndex = index
-                                    focusedSectionId = section.id
-                                    focusedCardID = cardKey
-                                    settleFolderFocus(folder, in: section.id)
-                                },
-                                onBlur: { folder in
-                                    clearNativeProfileCardFocus(
-                                        TVHomeCardIdentity.folderKey(rowID: section.id, folder: folder)
-                                    )
-                                },
-                                onSelect: { folder in
-                                    openCollectionFolderFromHome(
-                                        folder: folder,
-                                        sectionTitle: section.title,
-                                        restoreCardID: TVHomeCardIdentity.folderKey(rowID: section.id, folder: folder)
-                                    )
-                                }
-                            )
-                            .id(section.id)
-                        } else if section.id == TVHomeSection.continueWatchingId || section.id == TVHomeSection.upcomingId
-                                    || section.id == TVHomeSection.calendarTodayId {
-                            let isCalendarToday = section.id == TVHomeSection.calendarTodayId
-                            TVCatalogRow(
-                                id: section.id,
-                                customPosterScreen: isCalendarToday ? .home : .continueWatching,
-                                title: section.title,
-                                addonName: section.addonName,
-                                showAddonName: catalogAddonNames,
-                                showsSectionTitle: true,
-                                horizontalEdgeInset: heroBleed,
-                                items: section.items,
-                                progressByItemId: isCalendarToday ? [:] : continueWatchingByMetaId,
-                                revealableNextEpisodeMetaIDs: isCalendarToday ? [] : revealableNextEpisodeMetaIDs,
-                                calendarLabelsByItemId: isCalendarToday ? calendarToday.labels : [:],
-                                collectionOriginsByItemId: collectionHome == nil && section.id == TVHomeSection.continueWatchingId
-                                    ? continueWatchingOrigins : [:],
-                                watchedTitleKeys: watchedTitleKeys,
-                                initialScrollIndex: rowScrollStore.index(for: section.id),
-                                onScrollIndexChange: { rowScrollStore.setIndex($0, for: section.id) },
-                                initialFocusCardKey: initialFocusCardKey,
-                                landscapeFocusedId: nil,
-                                explicitTileShape: effectiveTileShape(for: section),
-                                externalFocus: $focusedCardID,
-                                restrictFocusToCardKey: activeFocusRestrictionCardID,
-                                retainFocusAppearanceForCardKey: activeFocusRestrictionCardID,
-                                suppressFocusAnimations: suppressReturnFocusAnimations,
-                                onInitialFocusRequested: { didRequestInitialCardFocus = true },
-                                onFocus: { meta in
-                                    recordFocusTransition()
-                                    let cardKey = TVHomeCardIdentity.key(rowID: section.id, item: meta)
-                                    acknowledgeNativeProfileCardFocus(cardKey)
-                                    acknowledgeNativeOverlayFocusRestore(for: cardKey)
-                                    focusedRowIndex = index
-                                    focusedSectionId = section.id
-                                    focusedCardID = cardKey
-                                    settleCatalogFocus(on: meta, in: section.id)
-                                    let previewLimit = TVHomeGridLayout.previewItemCount(
-                                        rows: gridRows,
-                                        itemsPerRow: gridItemsPerRow
-                                    )
-                                    if section.items.count < previewLimit {
-                                        loadMoreSectionIfNeeded(sectionId: section.id, currentItem: meta)
+                    LazyVStack(alignment: .leading, spacing: TVHomeGridLayout.sectionSpacing) {
+                        ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                            if !section.collectionFolders.isEmpty {
+                                TVCollectionFolderRow(
+                                    id: section.id,
+                                    title: section.title,
+                                    showsSectionTitle: true,
+                                    horizontalEdgeInset: heroBleed,
+                                    folders: section.collectionFolders,
+                                    initialScrollIndex: rowScrollStore.index(for: section.id),
+                                    onScrollIndexChange: { rowScrollStore.setIndex($0, for: section.id) },
+                                    initialFocusCardKey: initialFocusCardKey,
+                                    externalFocus: $focusedCardID,
+                                    restrictFocusToCardKey: activeFocusRestrictionCardID,
+                                    retainFocusAppearanceForCardKey: activeFocusRestrictionCardID,
+                                    suppressFocusAnimations: suppressReturnFocusAnimations,
+                                    onInitialFocusRequested: { didRequestInitialCardFocus = true },
+                                    onFocus: { folder in
+                                        recordFocusTransition()
+                                        let cardKey = TVHomeCardIdentity.folderKey(rowID: section.id, folder: folder)
+                                        acknowledgeNativeProfileCardFocus(cardKey)
+                                        acknowledgeNativeOverlayFocusRestore(for: cardKey)
+                                        focusedRowIndex = index
+                                        focusedSectionId = section.id
+                                        focusedCardID = cardKey
+                                        settleFolderFocus(folder, in: section.id)
+                                    },
+                                    onBlur: { folder in
+                                        clearNativeProfileCardFocus(
+                                            TVHomeCardIdentity.folderKey(rowID: section.id, folder: folder)
+                                        )
+                                    },
+                                    onSelect: { folder in
+                                        openCollectionFolderFromHome(
+                                            folder: folder,
+                                            sectionTitle: section.title,
+                                            restoreCardID: TVHomeCardIdentity.folderKey(rowID: section.id, folder: folder)
+                                        )
                                     }
-                                },
-                                onBlur: { meta in
-                                    clearNativeProfileCardFocus(TVHomeCardIdentity.key(rowID: section.id, item: meta))
-                                },
-                                onApproachEnd: { _ in },
-                                onSelect: { meta in
-                                    let cardKey = TVHomeCardIdentity.key(rowID: section.id, item: meta)
-                                    if isCalendarToday {
-                                        openCalendarTodayCard(meta, restoreCardID: cardKey)
-                                    } else if let item = continueWatchingByMetaId[meta.id] {
-                                        if item.isUpNextEntry && !item.hasAired && !item.isAiringToday {
+                                )
+                                .id(section.id)
+                            } else if section.id == TVHomeSection.continueWatchingId || section.id == TVHomeSection.upcomingId
+                                        || section.id == TVHomeSection.calendarTodayId {
+                                let isCalendarToday = section.id == TVHomeSection.calendarTodayId
+                                TVCatalogRow(
+                                    id: section.id,
+                                    customPosterScreen: isCalendarToday ? .home : .continueWatching,
+                                    title: section.title,
+                                    addonName: section.addonName,
+                                    showAddonName: catalogAddonNames,
+                                    showsSectionTitle: true,
+                                    horizontalEdgeInset: heroBleed,
+                                    items: section.items,
+                                    progressByItemId: isCalendarToday ? [:] : continueWatchingByMetaId,
+                                    revealableNextEpisodeMetaIDs: isCalendarToday ? [] : revealableNextEpisodeMetaIDs,
+                                    calendarLabelsByItemId: isCalendarToday ? calendarToday.labels : [:],
+                                    collectionOriginsByItemId: collectionHome == nil && section.id == TVHomeSection.continueWatchingId
+                                        ? continueWatchingOrigins : [:],
+                                    watchedTitleKeys: watchedTitleKeys,
+                                    initialScrollIndex: rowScrollStore.index(for: section.id),
+                                    onScrollIndexChange: { rowScrollStore.setIndex($0, for: section.id) },
+                                    initialFocusCardKey: initialFocusCardKey,
+                                    landscapeFocusedId: nil,
+                                    explicitTileShape: effectiveTileShape(for: section),
+                                    externalFocus: $focusedCardID,
+                                    restrictFocusToCardKey: activeFocusRestrictionCardID,
+                                    retainFocusAppearanceForCardKey: activeFocusRestrictionCardID,
+                                    suppressFocusAnimations: suppressReturnFocusAnimations,
+                                    onInitialFocusRequested: { didRequestInitialCardFocus = true },
+                                    onFocus: { meta in
+                                        recordFocusTransition()
+                                        let cardKey = TVHomeCardIdentity.key(rowID: section.id, item: meta)
+                                        acknowledgeNativeProfileCardFocus(cardKey)
+                                        acknowledgeNativeOverlayFocusRestore(for: cardKey)
+                                        focusedRowIndex = index
+                                        focusedSectionId = section.id
+                                        focusedCardID = cardKey
+                                        settleCatalogFocus(on: meta, in: section.id)
+                                        let previewLimit = TVHomeGridLayout.previewItemCount(
+                                            rows: gridRows,
+                                            itemsPerRow: gridItemsPerRow
+                                        )
+                                        if section.items.count < previewLimit {
+                                            loadMoreSectionIfNeeded(sectionId: section.id, currentItem: meta)
+                                        }
+                                    },
+                                    onBlur: { meta in
+                                        clearNativeProfileCardFocus(TVHomeCardIdentity.key(rowID: section.id, item: meta))
+                                    },
+                                    onApproachEnd: { _ in },
+                                    onSelect: { meta in
+                                        let cardKey = TVHomeCardIdentity.key(rowID: section.id, item: meta)
+                                        if isCalendarToday {
+                                            openCalendarTodayCard(meta, restoreCardID: cardKey)
+                                        } else if let item = continueWatchingByMetaId[meta.id] {
+                                            if item.isUpNextEntry && !item.hasAired && !item.isAiringToday {
+                                                navigateToDetailsFromHome(
+                                                    id: meta.id,
+                                                    type: meta.type,
+                                                    restoreCardID: cardKey
+                                                )
+                                            } else {
+                                                prepareForOverlayPresentation(restoreCardID: cardKey)
+                                                onResumePlayback(item)
+                                            }
+                                        } else {
                                             navigateToDetailsFromHome(
                                                 id: meta.id,
                                                 type: meta.type,
                                                 restoreCardID: cardKey
                                             )
-                                        } else {
-                                            prepareForOverlayPresentation(restoreCardID: cardKey)
-                                            onResumePlayback(item)
                                         }
-                                    } else {
+                                    },
+                                    onLongPress: longPressHandler(for: section.id),
+                                    onOpenDetails: { meta in
+                                        let cardKey = TVHomeCardIdentity.key(rowID: section.id, item: meta)
                                         navigateToDetailsFromHome(
                                             id: meta.id,
                                             type: meta.type,
-                                            restoreCardID: cardKey
+                                            restoreCardID: cardKey,
+                                            preserveCollectionOrigin: section.id == TVHomeSection.continueWatchingId
                                         )
-                                    }
-                                },
-                                onLongPress: longPressHandler(for: section.id),
-                                onOpenDetails: { meta in
-                                    let cardKey = TVHomeCardIdentity.key(rowID: section.id, item: meta)
-                                    navigateToDetailsFromHome(
-                                        id: meta.id,
-                                        type: meta.type,
-                                        restoreCardID: cardKey,
-                                        preserveCollectionOrigin: section.id == TVHomeSection.continueWatchingId
-                                    )
-                                },
-                                onPlayContinueWatchingManually: { item in
-                                    let cardKey = TVHomeCardIdentity.key(rowID: section.id, item: item.meta)
-                                    prepareForOverlayPresentation(restoreCardID: cardKey)
-                                    onPlayContinueWatchingManually?(item)
-                                },
-                                onStartContinueWatchingFromBeginning: { item in
-                                    let cardKey = TVHomeCardIdentity.key(rowID: section.id, item: item.meta)
-                                    prepareForOverlayPresentation(restoreCardID: cardKey)
-                                    onStartContinueWatchingFromBeginning?(item)
-                                },
-                                onRemoveFromContinueWatching: onRemoveFromContinueWatching,
-                                onRefreshCatalog: { refreshHomeSection(sectionId: section.id) }
-                            )
-                            .id(section.id)
-                        } else {
-                            TVHomeCatalogGridSection(
-                                section: section,
-                                customPosterScreen: collectionHome == nil ? .home : .collections,
-                                watchedTitleKeys: watchedTitleKeys,
-                                initialFocusCardKey: initialFocusCardKey,
-                                externalFocus: $focusedCardID,
-                                restrictFocusToCardKey: activeFocusRestrictionCardID,
-                                showAddonName: catalogAddonNames,
-                                onInitialFocusRequested: { didRequestInitialCardFocus = true },
-                                onFocus: { meta in
-                                    let cardKey = TVHomeCardIdentity.key(rowID: section.id, item: meta)
-                                    acknowledgeNativeProfileCardFocus(cardKey)
-                                    acknowledgeNativeOverlayFocusRestore(for: cardKey)
-                                    focusedRowIndex = index
-                                    focusedSectionId = section.id
-                                    focusedCardID = cardKey
-                                    settleCatalogFocus(on: meta, in: section.id)
-                                    let previewLimit = TVHomeGridLayout.previewItemCount(
-                                        rows: gridRows,
-                                        itemsPerRow: gridItemsPerRow
-                                    )
-                                    if TVHomeGridLayout.showsAllItems(itemsPerRow: gridItemsPerRow)
-                                        || section.items.count < previewLimit {
-                                        loadMoreSectionIfNeeded(sectionId: section.id, currentItem: meta)
-                                    }
-                                },
-                                onBlur: { meta in
-                                    clearNativeProfileCardFocus(TVHomeCardIdentity.key(rowID: section.id, item: meta))
-                                },
-                                onSelect: { meta in
-                                    navigateToDetailsFromHome(
-                                        id: meta.id,
-                                        type: meta.type,
-                                        restoreCardID: TVHomeCardIdentity.key(rowID: section.id, item: meta)
-                                    )
-                                },
-                                onLongPress: onLongPressCard,
-                                onRefreshCatalog: { refreshHomeSection(sectionId: section.id) },
-                                onSeeAllFocus: {
-                                    let cardKey = "\(section.id)\u{1}\(TVHomeGridLayout.seeAllID)"
-                                    acknowledgeNativeProfileCardFocus(cardKey)
-                                    focusedRowIndex = index
-                                    focusedSectionId = section.id
-                                    focusedCardID = cardKey
-                                },
-                                onSeeAll: { browsingSection = section }
-                            )
-                            .padding(.bottom, TVHomeLayout.stripVerticalPadding)
-                            .id(section.id)
+                                    },
+                                    onPlayContinueWatchingManually: { item in
+                                        let cardKey = TVHomeCardIdentity.key(rowID: section.id, item: item.meta)
+                                        prepareForOverlayPresentation(restoreCardID: cardKey)
+                                        onPlayContinueWatchingManually?(item)
+                                    },
+                                    onStartContinueWatchingFromBeginning: { item in
+                                        let cardKey = TVHomeCardIdentity.key(rowID: section.id, item: item.meta)
+                                        prepareForOverlayPresentation(restoreCardID: cardKey)
+                                        onStartContinueWatchingFromBeginning?(item)
+                                    },
+                                    onRemoveFromContinueWatching: onRemoveFromContinueWatching,
+                                    onRefreshCatalog: { refreshHomeSection(sectionId: section.id) }
+                                )
+                                .id(section.id)
+                            } else {
+                                TVHomeCatalogGridSection(
+                                    section: section,
+                                    customPosterScreen: collectionHome == nil ? .home : .collections,
+                                    watchedTitleKeys: watchedTitleKeys,
+                                    initialFocusCardKey: initialFocusCardKey,
+                                    externalFocus: $focusedCardID,
+                                    restrictFocusToCardKey: activeFocusRestrictionCardID,
+                                    showAddonName: catalogAddonNames,
+                                    onInitialFocusRequested: { didRequestInitialCardFocus = true },
+                                    onFocus: { meta in
+                                        let cardKey = TVHomeCardIdentity.key(rowID: section.id, item: meta)
+                                        acknowledgeNativeProfileCardFocus(cardKey)
+                                        acknowledgeNativeOverlayFocusRestore(for: cardKey)
+                                        focusedRowIndex = index
+                                        focusedSectionId = section.id
+                                        focusedCardID = cardKey
+                                        settleCatalogFocus(on: meta, in: section.id)
+                                        let previewLimit = TVHomeGridLayout.previewItemCount(
+                                            rows: gridRows,
+                                            itemsPerRow: gridItemsPerRow
+                                        )
+                                        if TVHomeGridLayout.showsAllItems(itemsPerRow: gridItemsPerRow)
+                                            || section.items.count < previewLimit {
+                                            loadMoreSectionIfNeeded(sectionId: section.id, currentItem: meta)
+                                        }
+                                    },
+                                    onBlur: { meta in
+                                        clearNativeProfileCardFocus(TVHomeCardIdentity.key(rowID: section.id, item: meta))
+                                    },
+                                    onSelect: { meta in
+                                        navigateToDetailsFromHome(
+                                            id: meta.id,
+                                            type: meta.type,
+                                            restoreCardID: TVHomeCardIdentity.key(rowID: section.id, item: meta)
+                                        )
+                                    },
+                                    onLongPress: onLongPressCard,
+                                    onRefreshCatalog: { refreshHomeSection(sectionId: section.id) },
+                                    onSeeAllFocus: {
+                                        let cardKey = "\(section.id)\u{1}\(TVHomeGridLayout.seeAllID)"
+                                        acknowledgeNativeProfileCardFocus(cardKey)
+                                        focusedRowIndex = index
+                                        focusedSectionId = section.id
+                                        focusedCardID = cardKey
+                                    },
+                                    onSeeAll: { browsingSection = section }
+                                )
+                                .padding(.bottom, TVHomeLayout.stripVerticalPadding)
+                                .id(section.id)
+                            }
                         }
                     }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 // The poster grids have a narrower intrinsic width than the screen.
                 // Without this, LazyVStack proposes that width to the hero too,
@@ -10458,16 +10458,16 @@ struct TVHomeView: View {
                 onScrollIndexChange: { newIndex in
                     rowScrollStore.setIndex(newIndex, for: section.id)
                 },
-                            initialFocusCardKey: rowInitialFocusCardKey(section.id),
-                            landscapeFocusedId: landscapeFocusedId(for: section.id),
-                            explicitTileShape: effectiveTileShape(for: section),
-                            externalFocus: cardFocusBinding,
-                            ownsCardFocus: usesRowFocus,
-                            focusRequest: rowFocusRequest.forRow(section.id),
-                            stagesCardBuild: abs(index - focusedRowIndex) > 2
-                                || (index != focusedRowIndex && (isFastScrolling || fastNavigation || focusWork.isStagingRowsAfterJump)),
-                            restrictFocusToCardKey: rowFocusRestriction(section.id),
-                            retainFocusAppearanceForCardKey: activeFocusRestrictionCardID,
+                initialFocusCardKey: rowInitialFocusCardKey(section.id),
+                landscapeFocusedId: landscapeFocusedId(for: section.id),
+                explicitTileShape: effectiveTileShape(for: section),
+                externalFocus: cardFocusBinding,
+                ownsCardFocus: usesRowFocus,
+                focusRequest: rowFocusRequest.forRow(section.id),
+                stagesCardBuild: abs(index - focusedRowIndex) > 2
+                    || (index != focusedRowIndex && (isFastScrolling || fastNavigation || focusWork.isStagingRowsAfterJump)),
+                restrictFocusToCardKey: rowFocusRestriction(section.id),
+                retainFocusAppearanceForCardKey: activeFocusRestrictionCardID,
                 suppressFocusAnimations: rowSuppressesReturnFocusAnimations(section.id),
                 onInitialFocusRequested: {
                     didRequestInitialCardFocus = true
@@ -14062,7 +14062,7 @@ enum TVHomeCatalogOrder {
             .filter { bestIndex(for: $0) != nil }
             .sorted {
                 (bestIndex(for: $0) ?? 0) < (bestIndex(for: $1) ?? 0)
-        }
+            }
         let unknown = sections.filter { bestIndex(for: $0) == nil }
         return known + unknown
     }
@@ -18030,7 +18030,7 @@ private struct TVGridHeroSlideshowView: View {
             ) {
                 heroActionButtons(item, playTarget: currentPlayTarget)
             }
-                .padding(.top, 4)
+            .padding(.top, 4)
             #else
             heroActionButtons(item, playTarget: currentPlayTarget)
                 .padding(.top, 4)
