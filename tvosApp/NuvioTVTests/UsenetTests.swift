@@ -34,7 +34,7 @@ private enum UsenetFixture {
         }
         if !line.isEmpty { lines.append(Data(line)) }
         let crc = String(format: "%08x", UsenetCRC32.checksum(of: payload))
-        let tail = part != nil ? "=yend size=\(payload.count) part=\(part!) pcrc32=\(crc)" : "=yend size=\(payload.count) crc32=\(crc)"
+        let tail = part.map { "=yend size=\(payload.count) part=\($0) pcrc32=\(crc)" } ?? "=yend size=\(payload.count) crc32=\(crc)"
         lines.append(Data(tail.utf8))
         return lines
     }
@@ -829,7 +829,9 @@ final class UsenetSourceTests: XCTestCase {
     }
 
     func testDiskReadAheadSetting() {
-        let store = UserDefaults(suiteName: "usenet-disk-\(UUID().uuidString)")!
+        let suite = "usenet-disk-\(UUID().uuidString)"
+        let store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
         // On with 1 GB unless changed.
         XCTAssertTrue(UsenetSettings.diskReadAhead(store: store))
         XCTAssertEqual(UsenetSettings.diskReadAheadSizeMB(store: store), 1024)
@@ -862,7 +864,9 @@ final class UsenetSourceTests: XCTestCase {
     }
 
     func testSpeedLimitSetting() {
-        let store = UserDefaults(suiteName: "usenet-speed-\(UUID().uuidString)")!
+        let suite = "usenet-speed-\(UUID().uuidString)"
+        let store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
         XCTAssertEqual(UsenetSettings.speedLimitMbps(store: store), 0)
         UsenetSettings.setSpeedLimitMbps(50, store: store)
         XCTAssertEqual(UsenetSettings.speedLimitMbps(store: store), 50)
@@ -1029,7 +1033,9 @@ final class UsenetServerTests: XCTestCase {
     }
 
     func testAddonServersComeFirstThenOwn() {
-        let store = UserDefaults(suiteName: "usenet-tests-\(UUID().uuidString)")!
+        let suite = "usenet-tests-\(UUID().uuidString)"
+        let store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
         let own = UsenetSavedServer(name: "Mine", host: "mine.example", port: 563, useSSL: true, username: "me", connections: 6)
         store.set(try? JSONEncoder().encode([own]), forKey: UsenetSettings.serversKey)
         let addon = UsenetServerConfig(host: "addon.example", port: 563, useSSL: true, username: "x", password: "y", maxConnections: 3)
