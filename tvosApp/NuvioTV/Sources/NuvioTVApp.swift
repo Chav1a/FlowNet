@@ -9953,11 +9953,11 @@ struct TVHomeView: View {
             guard let topSection else { return nil }
             let savedIndex = rowScrollStore.index(for: topSection.id)
             if !topSection.collectionFolders.isEmpty {
-                let clamped = min(max(savedIndex, 0), topSection.collectionFolders.count - 1)
+                let clamped = topSection.collectionFolders.clampedIndex(savedIndex)
                 return TVHomeCardIdentity.folderKey(rowID: topSection.id, folder: topSection.collectionFolders[clamped])
             }
             if !topSection.items.isEmpty {
-                let clamped = min(max(savedIndex, 0), topSection.items.count - 1)
+                let clamped = topSection.items.clampedIndex(savedIndex)
                 return TVHomeCardIdentity.key(rowID: topSection.id, item: topSection.items[clamped])
             }
             return nil
@@ -10101,11 +10101,11 @@ struct TVHomeView: View {
         guard let section = visibleSections.first(where: { $0.id == sectionID }) else { return }
         let savedIndex = rowScrollStore.index(for: sectionID)
         if !section.collectionFolders.isEmpty {
-            let folderIndex = min(max(savedIndex, 0), section.collectionFolders.count - 1)
+            let folderIndex = section.collectionFolders.clampedIndex(savedIndex)
             let folder = section.collectionFolders[folderIndex]
             settleFolderFocus(folder, in: sectionID)
         } else if !section.items.isEmpty {
-            let itemIndex = min(max(savedIndex, 0), section.items.count - 1)
+            let itemIndex = section.items.clampedIndex(savedIndex)
             let item = section.items[itemIndex]
             settleCatalogFocus(on: item, in: sectionID)
             scheduleLandscapeFocus(cardKey: cardKey)
@@ -10232,7 +10232,7 @@ struct TVHomeView: View {
 
         let targetCardKey: String?
         if !previousSection.collectionFolders.isEmpty {
-            let folderIndex = min(max(savedIndex, 0), previousSection.collectionFolders.count - 1)
+            let folderIndex = previousSection.collectionFolders.clampedIndex(savedIndex)
             let folder = previousSection.collectionFolders[folderIndex]
             targetCardKey = TVHomeCardIdentity.folderKey(
                 rowID: previousSection.id,
@@ -10240,7 +10240,7 @@ struct TVHomeView: View {
             )
             settleFolderFocus(folder, in: previousSection.id)
         } else if !previousSection.items.isEmpty {
-            let itemIndex = min(max(savedIndex, 0), previousSection.items.count - 1)
+            let itemIndex = previousSection.items.clampedIndex(savedIndex)
             let item = previousSection.items[itemIndex]
             let cardKey = TVHomeCardIdentity.key(
                 rowID: previousSection.id,
@@ -10612,7 +10612,7 @@ struct TVHomeView: View {
                     }
                     if focusKey == seeAllKey, !section.items.isEmpty {
                         let preferredIndex = rowScrollStore.index(for: section.id)
-                        return (sectionIndex, section.id, min(max(preferredIndex, 0), section.items.count - 1))
+                        return (sectionIndex, section.id, section.items.clampedIndex(preferredIndex))
                     }
                 } else {
                     let previewItems = section.items.prefix(TVHomeGridLayout.previewItemCount(
@@ -11490,10 +11490,10 @@ struct TVHomeView: View {
             let savedIndex = rowScrollStore.index(for: currentSectionID)
             let targetCardKey: String?
             if !loadedSection.collectionFolders.isEmpty {
-                let folderIndex = min(max(savedIndex, 0), loadedSection.collectionFolders.count - 1)
+                let folderIndex = loadedSection.collectionFolders.clampedIndex(savedIndex)
                 targetCardKey = TVHomeCardIdentity.folderKey(rowID: currentSectionID, folder: loadedSection.collectionFolders[folderIndex])
             } else if !loadedSection.items.isEmpty {
-                let itemIndex = min(max(savedIndex, 0), loadedSection.items.count - 1)
+                let itemIndex = loadedSection.items.clampedIndex(savedIndex)
                 targetCardKey = TVHomeCardIdentity.key(rowID: currentSectionID, item: loadedSection.items[itemIndex])
             } else {
                 targetCardKey = nil
@@ -14684,6 +14684,14 @@ extension Array where Element: Hashable {
     }
 }
 
+private extension Array {
+    /// `index` moved into this non-empty array's bounds: a saved row position or selection
+    /// that outlived some of the elements lands on the nearest one.
+    func clampedIndex(_ index: Int) -> Int {
+        min(max(index, 0), count - 1)
+    }
+}
+
 /// Section identifier for custom ordering on the Details screen.
 enum TVDetailsSection: String, CaseIterable, Identifiable, Codable {
     case episodes
@@ -17381,7 +17389,7 @@ private struct TVGridHeroSlideshowView: View {
 
     private var index: Int {
         guard !items.isEmpty else { return 0 }
-        return min(max(selectedIndex, 0), items.count - 1)
+        return items.clampedIndex(selectedIndex)
     }
 
     private var activeItem: NuvioMeta? {
