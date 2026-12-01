@@ -411,7 +411,7 @@ struct AddonsSettingsSection: View {
         } else {
             preferences.append(StreamAddonPreference(url: url.absoluteString, enabled: true, name: nameToStore))
         }
-        let cinemetaURL = "https://v3-cinemeta.strem.io/manifest.json"
+        let cinemetaURL = CinemetaCatalogRepository.cinemetaManifestURL
         if url.absoluteString.caseInsensitiveCompare(cinemetaURL) == .orderedSame {
             CinemetaCatalogRepository.setCinemetaDisabled(false)
             var deleted = Self.deletedLocalAddonIDs()
@@ -639,7 +639,7 @@ struct AddonsSettingsSection: View {
         let addon = addons[index]
         if addon.id == "cinemeta" {
             var preferences = CinemetaCatalogRepository.configuredStreamAddonPreferences
-            let cinemetaURL = "https://v3-cinemeta.strem.io/manifest.json"
+            let cinemetaURL = CinemetaCatalogRepository.cinemetaManifestURL
             if let idx = preferences.firstIndex(where: { $0.url.caseInsensitiveCompare(cinemetaURL) == .orderedSame }) {
                 preferences[idx].enabled = isEnabled
             } else {
@@ -673,7 +673,7 @@ struct AddonsSettingsSection: View {
         Self.setDeletedLocalAddonIDs(deleted)
         if addon.id == "cinemeta" {
             var preferences = CinemetaCatalogRepository.configuredStreamAddonPreferences
-            let cinemetaURL = "https://v3-cinemeta.strem.io/manifest.json"
+            let cinemetaURL = CinemetaCatalogRepository.cinemetaManifestURL
             preferences.removeAll(where: { $0.url.caseInsensitiveCompare(cinemetaURL) == .orderedSame })
             CinemetaCatalogRepository.setConfiguredStreamAddonPreferences(preferences)
             CinemetaCatalogRepository.setCinemetaDisabled(true)

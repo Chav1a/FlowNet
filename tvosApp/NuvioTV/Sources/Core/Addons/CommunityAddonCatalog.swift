@@ -39,7 +39,7 @@ enum CommunityAddonCatalog {
         CommunityAddon(
             name: "Cinemeta",
             description: "Default movies & series metadata catalog",
-            manifestURL: "https://v3-cinemeta.strem.io/manifest.json",
+            manifestURL: CinemetaCatalogRepository.cinemetaManifestURL,
             categories: ["Catalog", "Metadata"]
         ),
         CommunityAddon(

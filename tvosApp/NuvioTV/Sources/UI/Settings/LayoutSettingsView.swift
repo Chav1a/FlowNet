@@ -892,7 +892,7 @@ private func layoutVisibleHomeCatalogRows() -> [TVHomeCatalogOrder.SnapshotRow] 
                     addonId: nil,
                     contentType: builtIn.type,
                     catalogId: builtIn.catalogId,
-                    manifestURL: "https://v3-cinemeta.strem.io/manifest.json",
+                    manifestURL: CinemetaCatalogRepository.cinemetaManifestURL,
                     settingsKey: key
                 )
             )

@@ -87,7 +87,7 @@ enum AddonCatalogRemovalStore {
     }
 
     static func removeBuiltInCinemeta(in settings: UserDefaults) {
-        let url = "https://v3-cinemeta.strem.io/manifest.json"
+        let url = CinemetaCatalogRepository.cinemetaManifestURL
         update(previous: [StreamAddonPreference(url: url, enabled: true)],
                current: CinemetaCatalogRepository.configuredStreamAddonPreferences(in: settings),
                knownManifestIDs: [url: CinemetaCatalogRepository.cinemetaAddonId], in: settings)
@@ -124,7 +124,7 @@ enum AddonCatalogRemovalStore {
         for (raw, id) in knownManifestIDs {
             if let url = normalized(raw) { identities[url] = id }
         }
-        if let cinemeta = normalized("https://v3-cinemeta.strem.io/manifest.json"), removed.contains(cinemeta) {
+        if let cinemeta = normalized(CinemetaCatalogRepository.cinemetaManifestURL), removed.contains(cinemeta) {
             identities[cinemeta] = CinemetaCatalogRepository.cinemetaAddonId
         }
         let retainedIDs = Set(identities.filter { installed.contains($0.key) }.map(\.value))

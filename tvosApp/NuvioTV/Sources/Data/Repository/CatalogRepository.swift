@@ -3404,6 +3404,8 @@ final class CinemetaCatalogRepository: CatalogRepository {
     /// Cinemeta's manifest id as it appears in the Android app's collection
     /// sources; resolves to the built-in `baseURL` without a manifest fetch.
     static let cinemetaAddonId = "com.linvo.cinemeta"
+    /// The manifest URL Cinemeta is installed, enabled and removed by.
+    static let cinemetaManifestURL = "https://v3-cinemeta.strem.io/manifest.json"
     /// Label for the built-in rows, which are served from `baseURL` rather than
     /// from a configured manifest that could supply a name.
     static let cinemetaDisplayName = "Cinemeta"
@@ -3416,10 +3418,9 @@ final class CinemetaCatalogRepository: CatalogRepository {
         if defaults.bool(forKey: SettingsKey.cinemetaDisabled) {
             return false
         }
-        let manifestURL = "https://v3-cinemeta.strem.io/manifest.json"
         let preferences = configuredStreamAddonPreferences(in: defaults)
         if let preference = preferences.first(where: {
-            normalizedManifestURL(from: $0.url)?.absoluteString == manifestURL
+            normalizedManifestURL(from: $0.url)?.absoluteString == cinemetaManifestURL
         }) {
             return preference.enabled
         }
@@ -3441,10 +3442,9 @@ final class CinemetaCatalogRepository: CatalogRepository {
         if defaults.bool(forKey: SettingsKey.cinemetaDisabled) {
             return false
         }
-        let manifestURL = "https://v3-cinemeta.strem.io/manifest.json"
         let preferences = configuredStreamAddonPreferences(in: defaults)
         if let preference = preferences.first(where: {
-            normalizedManifestURL(from: $0.url)?.absoluteString == manifestURL
+            normalizedManifestURL(from: $0.url)?.absoluteString == cinemetaManifestURL
         }) {
             return preference.enabled
         }
