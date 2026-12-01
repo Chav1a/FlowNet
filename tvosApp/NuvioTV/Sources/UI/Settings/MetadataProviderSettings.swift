@@ -524,30 +524,26 @@ struct MdbListOptionsSheet: View {
 
         // AniList's own score (Settings → AniList → AniList Score), switched here like the others
         // but without MDBList; listed whether or not AniList is on.
-        do {
-            items.append(
-                RatingProviderRowItem(
-                    id: AniListMetaBuilder.ratingSource,
-                    title: "AniList",
-                    subtitle: L10n.string("settings_rating_provider_anilist_subtitle", fallback: "AniList average score"),
-                    isAddon: false,
-                    isEnabled: AddonRatingsService.isSourceEnabled(AniListMetaBuilder.ratingSource)
-                )
+        items.append(
+            RatingProviderRowItem(
+                id: AniListMetaBuilder.ratingSource,
+                title: "AniList",
+                subtitle: L10n.string("settings_rating_provider_anilist_subtitle", fallback: "AniList average score"),
+                isAddon: false,
+                isEnabled: AddonRatingsService.isSourceEnabled(AniListMetaBuilder.ratingSource)
             )
-        }
+        )
 
         // Kitsu's own score (Settings → Kitsu → Kitsu Score), like AniList's.
-        do {
-            items.append(
-                RatingProviderRowItem(
-                    id: AniListMetaBuilder.kitsuRatingSource,
-                    title: "Kitsu",
-                    subtitle: L10n.string("settings_rating_provider_kitsu_subtitle", fallback: "Kitsu average score"),
-                    isAddon: false,
-                    isEnabled: AddonRatingsService.isSourceEnabled(AniListMetaBuilder.kitsuRatingSource)
-                )
+        items.append(
+            RatingProviderRowItem(
+                id: AniListMetaBuilder.kitsuRatingSource,
+                title: "Kitsu",
+                subtitle: L10n.string("settings_rating_provider_kitsu_subtitle", fallback: "Kitsu average score"),
+                isAddon: false,
+                isEnabled: AddonRatingsService.isSourceEnabled(AniListMetaBuilder.kitsuRatingSource)
             )
-        }
+        )
 
         for source in addonRatingSources {
             items.append(
