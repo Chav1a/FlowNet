@@ -1,7 +1,7 @@
 import Foundation
 import Combine
 
-/// NuvioTV's entry in an atvloadly server, from `GET /api/apps`.
+/// The app's entry in an atvloadly server, from `GET /api/apps`.
 ///
 /// atvloadly (github.com/bitxeno/atvloadly) is a self-hosted signer many Apple
 /// TV users sideload with. It can track this repo's releases and install a new
@@ -99,8 +99,8 @@ struct AtvloadlyAppEntry: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
-/// The three calls NuvioTV makes to atvloadly. Its API has no login and runs
-/// on the local network; NuvioTV sends no credentials.
+/// The two calls the app makes to atvloadly. Its API has no login and runs
+/// on the local network; the app sends no credentials.
 enum AtvloadlyClient {
     enum Failure: Error, Equatable {
         case invalidAddress
@@ -123,7 +123,7 @@ enum AtvloadlyClient {
         return components.url
     }
 
-    /// NuvioTV's entries: the same bundle identifier, or failing that one the
+    /// The app's entries: the same bundle identifier, or failing that one the
     /// running identifier was derived from (a signer that appends to it).
     static func entries(in apps: [AtvloadlyAppEntry], bundleIdentifier: String) -> [AtvloadlyAppEntry] {
         let exact = apps.filter { $0.bundleIdentifier == bundleIdentifier }
@@ -155,7 +155,7 @@ enum AtvloadlyClient {
 
     /// Asks atvloadly to install the newest build from the app's source. It
     /// answers once the install is queued (after reading the source), and the
-    /// install itself closes NuvioTV. Returns the version atvloadly named.
+    /// install itself closes the app. Returns the version atvloadly named.
     @discardableResult
     static func installUpdate(appID: Int, server: URL, session: URLSession) async throws -> String? {
         var request = URLRequest(url: server.appendingPathComponent("api/apps/\(appID)/source/update"))
@@ -214,8 +214,7 @@ enum AtvloadlyClient {
     }
 }
 
-
-/// Installs NuvioTV updates through the user's atvloadly server: from Settings
+/// Installs app updates through the user's atvloadly server: from Settings
 /// → About → Check Now, from the update notice's button, or automatically
 /// after a countdown while the notice is on screen (Home, nothing playing).
 @MainActor
@@ -317,7 +316,7 @@ final class AtvloadlyService: ObservableObject {
         clearFailure()
     }
 
-    /// Picks this Apple TV when atvloadly has NuvioTV for several.
+    /// Picks this Apple TV when atvloadly has the app for several.
     func selectApp(id: Int) {
         selectedAppID = id
         defaults.set(id, forKey: Self.appIDKey)
@@ -337,7 +336,7 @@ final class AtvloadlyService: ObservableObject {
 
     // MARK: - atvloadly
 
-    /// Reads NuvioTV's entry from atvloadly (Settings, and before installing).
+    /// Reads the app's entry from atvloadly (Settings, and before installing).
     @discardableResult
     func refresh() async -> AtvloadlyAppEntry? {
         guard isEnabled else { return nil }
@@ -425,7 +424,7 @@ final class AtvloadlyService: ObservableObject {
         }
     }
 
-    /// The install closes NuvioTV. If it's still running long after, the
+    /// The install closes the app. If it's still running long after, the
     /// install didn't happen: say so and allow another try.
     private func expireInstall() {
         installExpiryTask?.cancel()
