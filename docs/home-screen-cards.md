@@ -1,6 +1,6 @@
 # Apple TV Home Screen cards
 
-Place Nuvio in the top row of the Apple TV Home Screen. In **Settings → General → Top Shelf**, **Home Screen Cards** is enabled by default and **Home Screen Row** defaults to **Continue Watching**.
+Place FlowNet in the top row of the Apple TV Home Screen. In **Settings → General → Top Shelf**, **Home Screen Cards** is enabled by default and **Home Screen Row** defaults to **Continue Watching**.
 
 The **Featured Card & Posters** layout uses native TVServices sections: the first title gets a landscape featured card, followed by portrait posters for the remaining titles in the selected row. Selecting a card uses the existing content/resume deep links. tvOS controls the final sizing, focus behavior, and refresh timing.
 

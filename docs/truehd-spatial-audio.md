@@ -20,6 +20,9 @@ perfect reproduction on every speaker layout. The option remains experimental.
 
 ## Dependencies and compatibility
 
+The versions below are those this feature was written against; the current pins are in
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
 - AetherEngine 7.36.0, preserving Nuvio's local integrations and APAC failure handling.
 - FFmpegBuild 3.7.1 with the existing AetherLib module names for MPVKit coexistence.
 - LibTrueHD 2.3.0 and LibDTSX 1.0.1, pinned exactly, with their licenses/notices in app resources.
