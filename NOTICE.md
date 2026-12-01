@@ -36,6 +36,7 @@ carry a `Fork (FlowNet TV)` or `Fork (Chav1a/NuvioTVOS)` comment.
 | 2026-11-29 | Welcome screen with Nuvio Account or Local Account; App Style replaces Nuvio Android TV Styling (Nuvio Icon Sidebar, Continue Watching Perish Animation and Nuvio Branding removed); About without Engine Core; repository renamed to Chav1a/FlowNet |
 | 2026-11-30 | Inherited code FlowNet doesn't use was removed from the source tree: the Nuvio mobile app (`composeApp/`, `iosApp/`, Gradle), the inactive Supabase Trakt function, NuvioTVOS's release notes and reports, and unused scripts and Swift files |
 | 2026-11-30 | The remaining code of the removed torrent, debrid (including the Cloud Library) and built-in AIOStreams integrations is removed (compatibility with saved settings and account data kept); unwired Reshaped IPTV sync and unused localization keys removed |
+| 2026-12-01 | Code review pass without behaviour changes: `SettingsView.swift` split by pane, with its settings models moved to `Core/`; unused types and functions removed; repeated code in the app shell, Home, Settings and the profile manager shared |
 
 ## Third-party components and trademarks
 
