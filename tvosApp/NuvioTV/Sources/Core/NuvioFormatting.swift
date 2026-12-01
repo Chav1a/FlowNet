@@ -46,9 +46,8 @@ enum NuvioDateDisplay {
     }
 
     private static var showsFullDates: Bool {
-        let key = "nuvio.tv.settings.layout.showFullDates"
         let defaults = UserDefaults.standard
-        return defaults.object(forKey: key) == nil || defaults.bool(forKey: key)
+        return defaults.object(forKey: SettingsKey.showFullDates) == nil || defaults.bool(forKey: SettingsKey.showFullDates)
     }
 
     private static let isoDay: DateFormatter = {
