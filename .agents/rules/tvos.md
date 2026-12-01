@@ -7,7 +7,7 @@
   - Avoid `.contentShape() + .focusable() + .onTapGesture()` on cards, as it bypasses the tvOS focus engine and prevents reliable `.onChange(of: isFocused)` transitions.
 
 - **Overlay Transitions & Deferred Preparation**:
-  - When opening full-screen overlays (Details, Collection Folder, Cloud Library, Browse), set `focusWork.defersOverlayPreparation = true` and track `pendingOverlayRestoreCardID` to avoid premature focus locking before transition completion.
+  - When opening full-screen overlays (Details, Collection Folder, Browse), set `focusWork.defersOverlayPreparation = true` and track `pendingOverlayRestoreCardID` to avoid premature focus locking before transition completion.
   - Implement `.onDisappear` on all modal/browse views to increment dismissal counters (`detailsDidDisappearGeneration &+= 1`), ensuring Home receives the unmount signal and unfreezes focus.
 
 - **Focus Lock Safety & Fallbacks**:

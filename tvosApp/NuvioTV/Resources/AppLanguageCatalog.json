@@ -1,7 +1,7 @@
 {
   "ar": {
     "about_licenses_attributions": "التراخيص والإسناد",
-    "about_licenses_attributions_subtitle": "مصادر البيانات والاعترافات وتراخيص Android",
+    "about_licenses_attributions_subtitle": "مصادر البيانات والاعترافات وتراخيص المصادر المفتوحة",
     "about_subtitle": "معلومات التطبيق، التحديثات، والروابط القانونية",
     "about_title": "حول",
     "account_email": "البريد الإلكتروني",
@@ -2345,7 +2345,7 @@
   },
   "bg": {
     "about_licenses_attributions": "Лицензи и атрибути",
-    "about_licenses_attributions_subtitle": "Източници на данни, благодарности и Android лицензи",
+    "about_licenses_attributions_subtitle": "Източници на данни, благодарности и лицензи с отворен код",
     "about_subtitle": "Информация за приложението, актуализации и правни връзки",
     "about_title": "Относно",
     "account_email": "Имейл",
@@ -4689,7 +4689,7 @@
   },
   "bn": {
     "about_licenses_attributions": "লাইসেন্স এবং অ্যাট্রিবিউশন",
-    "about_licenses_attributions_subtitle": "ডেটা সোর্স, স্বীকৃতি, এবং প্ল্যাটফর্ম লাইসেন্স",
+    "about_licenses_attributions_subtitle": "ডেটা সোর্স, স্বীকৃতি, এবং ওপেন-সোর্স লাইসেন্স",
     "about_subtitle": "অ্যাপের তথ্য, আপডেট এবং লিগ্যাল লিংক",
     "about_title": "সম্পর্কে",
     "account_email": "ইমেইল",
@@ -7033,7 +7033,7 @@
   },
   "bs": {
     "about_licenses_attributions": "Licence & Attribution",
-    "about_licenses_attributions_subtitle": "Izvori podataka, potvrde i Android licence",
+    "about_licenses_attributions_subtitle": "Izvori podataka, potvrde i licence otvorenog koda",
     "about_subtitle": "Informacije o aplikaciji, ažuriranja i pravni linkovi",
     "about_title": "O nama",
     "account_email": "Email",
@@ -9377,7 +9377,7 @@
   },
   "cs": {
     "about_licenses_attributions": "Licence a atribuce",
-    "about_licenses_attributions_subtitle": "Zdroje dat, poděkování a licence Android",
+    "about_licenses_attributions_subtitle": "Zdroje dat, poděkování a licence open source",
     "about_subtitle": "Informace o aplikaci, aktualizace a právní odkazy",
     "about_title": "O aplikaci",
     "account_email": "E-mail",
@@ -11721,7 +11721,7 @@
   },
   "da": {
     "about_licenses_attributions": "Licenser & attributioner",
-    "about_licenses_attributions_subtitle": "Datakilder, anerkendelser og Android-licenser",
+    "about_licenses_attributions_subtitle": "Datakilder, anerkendelser og open source-licenser",
     "about_subtitle": "App-information, opdateringer og juridiske links",
     "about_title": "Om",
     "account_email": "E-mail",
@@ -14065,7 +14065,7 @@
   },
   "de": {
     "about_licenses_attributions": "Lizenzen & Quellen",
-    "about_licenses_attributions_subtitle": "Datenquellen, Danksagungen und Android-Lizenzen",
+    "about_licenses_attributions_subtitle": "Datenquellen, Danksagungen und Open-Source-Lizenzen",
     "about_subtitle": "Informationen zur App, Updates und rechtliche Hinweise",
     "about_title": "Über",
     "account_email": "E-Mail",
@@ -16409,7 +16409,7 @@
   },
   "el": {
     "about_licenses_attributions": "Άδειες & αναγνώριση",
-    "about_licenses_attributions_subtitle": "Πηγές δεδομένων, ευχαριστίες και άδειες Android",
+    "about_licenses_attributions_subtitle": "Πηγές δεδομένων, ευχαριστίες και άδειες ανοιχτού κώδικα",
     "about_subtitle": "Πληροφορίες εφαρμογής, ενημερώσεις και νομικοί σύνδεσμοι",
     "about_title": "Σχετικά",
     "account_email": "E-mail",
@@ -18753,7 +18753,7 @@
   },
   "en": {
     "about_licenses_attributions": "Licenses & Attribution",
-    "about_licenses_attributions_subtitle": "Data sources, acknowledgements, and Android licenses",
+    "about_licenses_attributions_subtitle": "Data sources, acknowledgements, and open-source licenses",
     "about_subtitle": "App information, updates, and legal links",
     "about_title": "About",
     "account_email": "Email",
@@ -21108,7 +21108,7 @@
   },
   "es": {
     "about_licenses_attributions": "Licencias y atribución",
-    "about_licenses_attributions_subtitle": "Fuentes de datos, reconocimientos y licencias de Android",
+    "about_licenses_attributions_subtitle": "Fuentes de datos, reconocimientos y licencias de código abierto",
     "about_subtitle": "Información de la aplicación, actualizaciones y enlaces legales",
     "about_title": "Acerca de",
     "account_email": "Correo electrónico",
@@ -23452,7 +23452,7 @@
   },
   "es-419": {
     "about_licenses_attributions": "Licencias y atribuciones",
-    "about_licenses_attributions_subtitle": "Fuentes de datos, agradecimientos y licencias de Android",
+    "about_licenses_attributions_subtitle": "Fuentes de datos, agradecimientos y licencias de código abierto",
     "about_subtitle": "Información de la app, actualizaciones y enlaces legales",
     "about_title": "Acerca de",
     "account_email": "Correo electrónico",
@@ -25796,7 +25796,7 @@
   },
   "fr": {
     "about_licenses_attributions": "Licences & attributions",
-    "about_licenses_attributions_subtitle": "Sources de données, remerciements et licences Android",
+    "about_licenses_attributions_subtitle": "Sources de données, remerciements et licences open source",
     "about_subtitle": "Informations sur l’application, mises à jour et liens légaux",
     "about_title": "À propos",
     "account_email": "Courriel",
@@ -28151,7 +28151,7 @@
   },
   "he": {
     "about_licenses_attributions": "רישיונות וקרדיטים",
-    "about_licenses_attributions_subtitle": "מקורות נתונים, הכרת תודה ורישיונות אנדרואיד",
+    "about_licenses_attributions_subtitle": "מקורות נתונים, הכרת תודה ורישיונות קוד פתוח",
     "about_subtitle": "מידע על האפליקציה, עדכונים וקישורים משפטיים",
     "about_title": "אודות",
     "account_email": "דוא\"ל",
@@ -30495,7 +30495,7 @@
   },
   "hi": {
     "about_licenses_attributions": "लाइसेंस और एट्रिब्यूशन",
-    "about_licenses_attributions_subtitle": "डेटा स्रोत, स्वीकृतियाँ और Android लाइसेंस",
+    "about_licenses_attributions_subtitle": "डेटा स्रोत, स्वीकृतियाँ और ओपन-सोर्स लाइसेंस",
     "about_subtitle": "ऐप जानकारी, अपडेट और कानूनी लिंक",
     "about_title": "ऐप के बारे में",
     "account_email": "ईमेल",
@@ -32839,7 +32839,7 @@
   },
   "hr": {
     "about_licenses_attributions": "Licence i atribucije",
-    "about_licenses_attributions_subtitle": "Izvori podataka, zahvale i Android licence",
+    "about_licenses_attributions_subtitle": "Izvori podataka, zahvale i licence otvorenog koda",
     "about_subtitle": "Informacije o aplikaciji, ažuriranja i pravne poveznice",
     "about_title": "O aplikaciji",
     "account_email": "E-mail",
@@ -35183,7 +35183,7 @@
   },
   "hu": {
     "about_licenses_attributions": "Licencek és forrásmegjelölések",
-    "about_licenses_attributions_subtitle": "Adatforrások, köszönetnyilvánítások és Android licencek",
+    "about_licenses_attributions_subtitle": "Adatforrások, köszönetnyilvánítások és nyílt forráskódú licencek",
     "about_subtitle": "Információk, frissítések és jogi nyilatkozatok",
     "about_title": "Névjegy",
     "account_email": "E-mail",
@@ -37527,7 +37527,7 @@
   },
   "in": {
     "about_licenses_attributions": "Lisensi & Atribusi",
-    "about_licenses_attributions_subtitle": "Sumber data, pengakuan, dan lisensi Android",
+    "about_licenses_attributions_subtitle": "Sumber data, pengakuan, dan lisensi sumber terbuka",
     "about_subtitle": "Informasi aplikasi, pembaruan, dan tautan hukum",
     "about_title": "Tentang",
     "account_email": "Surel",
@@ -39871,7 +39871,7 @@
   },
   "it": {
     "about_licenses_attributions": "Licenze e attribuzioni",
-    "about_licenses_attributions_subtitle": "Sorgenti dati, ringraziamenti e licenze Android",
+    "about_licenses_attributions_subtitle": "Sorgenti dati, ringraziamenti e licenze open source",
     "about_subtitle": "Informazioni sull'app, aggiornamenti e link legali",
     "about_title": "Informazioni",
     "account_email": "E-mail",
@@ -42215,7 +42215,7 @@
   },
   "ja": {
     "about_licenses_attributions": "ライセンス & 帰属",
-    "about_licenses_attributions_subtitle": "データソース、謝辞、Androidライセンス",
+    "about_licenses_attributions_subtitle": "データソース、謝辞、オープンソースライセンス",
     "about_subtitle": "アプリ情報、アップデート、法的リンク",
     "about_title": "このアプリについて",
     "account_email": "電子メール",
@@ -44559,7 +44559,7 @@
   },
   "lt": {
     "about_licenses_attributions": "Licencijos ir priskyrimas",
-    "about_licenses_attributions_subtitle": "Duomenų šaltiniai, patvirtinimai ir „Android“ licencijos",
+    "about_licenses_attributions_subtitle": "Duomenų šaltiniai, patvirtinimai ir atvirojo kodo licencijos",
     "about_subtitle": "Programos informacija, atnaujinimai ir teisinės nuorodos",
     "about_title": "Apie",
     "account_email": "El. paštas",
@@ -46903,7 +46903,7 @@
   },
   "nl": {
     "about_licenses_attributions": "Licenties en toeschrijving",
-    "about_licenses_attributions_subtitle": "Gegevensbronnen, erkenningen en Android-licenties",
+    "about_licenses_attributions_subtitle": "Gegevensbronnen, erkenningen en opensourcelicenties",
     "about_subtitle": "App-informatie, updates en juridische links",
     "about_title": "Over",
     "account_email": "E-mail",
@@ -49247,7 +49247,7 @@
   },
   "no": {
     "about_licenses_attributions": "Lisenser og attribusjon",
-    "about_licenses_attributions_subtitle": "Datakilder, anerkjennelser og Android-lisenser",
+    "about_licenses_attributions_subtitle": "Datakilder, anerkjennelser og lisenser for åpen kildekode",
     "about_subtitle": "Appinformasjon, oppdateringer og juridiske lenker",
     "about_title": "Om",
     "account_email": "E-post",
@@ -51602,7 +51602,7 @@
   },
   "pl": {
     "about_licenses_attributions": "Licencje i atrybucje",
-    "about_licenses_attributions_subtitle": "Źródła danych, podziękowania i licencje Android",
+    "about_licenses_attributions_subtitle": "Źródła danych, podziękowania i licencje open source",
     "about_subtitle": "Informacje, aktualizacje i linki prawne",
     "about_title": "O aplikacji",
     "account_email": "E-mail",
@@ -53946,7 +53946,7 @@
   },
   "pt-BR": {
     "about_licenses_attributions": "Licenças e Atribuições",
-    "about_licenses_attributions_subtitle": "Fontes de dados, agradecimentos e licenças Android",
+    "about_licenses_attributions_subtitle": "Fontes de dados, agradecimentos e licenças de código aberto",
     "about_subtitle": "Informações, atualizações e termos legais",
     "about_title": "Sobre",
     "account_email": "E-mail",
@@ -56290,7 +56290,7 @@
   },
   "pt-PT": {
     "about_licenses_attributions": "Licenças e atribuição",
-    "about_licenses_attributions_subtitle": "Fontes de dados, agradecimentos e licenças Android",
+    "about_licenses_attributions_subtitle": "Fontes de dados, agradecimentos e licenças de código aberto",
     "about_subtitle": "Informação da app, atualizações e links legais",
     "about_title": "Acerca",
     "account_email": "E-mail",
@@ -58634,7 +58634,7 @@
   },
   "ro": {
     "about_licenses_attributions": "Licențe și atribuire",
-    "about_licenses_attributions_subtitle": "Surse de date, recunoașteri și licențe Android",
+    "about_licenses_attributions_subtitle": "Surse de date, recunoașteri și licențe open source",
     "about_subtitle": "Informații despre aplicație, actualizări și legături legale",
     "about_title": "Despre",
     "account_email": "E-mail",
@@ -60978,7 +60978,7 @@
   },
   "ru": {
     "about_licenses_attributions": "Лицензии и указание авторства",
-    "about_licenses_attributions_subtitle": "Источники данных, благодарности и лицензии Android",
+    "about_licenses_attributions_subtitle": "Источники данных, благодарности и лицензии открытого ПО",
     "about_subtitle": "Информация о приложении, обновления и ссылки",
     "about_title": "О приложении",
     "account_email": "электронная почта",
@@ -63322,7 +63322,7 @@
   },
   "sk": {
     "about_licenses_attributions": "Licencie a atribúcie",
-    "about_licenses_attributions_subtitle": "Zdroje dát, poďakovania a Android licencie",
+    "about_licenses_attributions_subtitle": "Zdroje dát, poďakovania a licencie open source",
     "about_subtitle": "Informácie o aplikácii, aktualizácie a právne odkazy",
     "about_title": "O aplikácii",
     "account_email": "E-mail",
@@ -65666,7 +65666,7 @@
   },
   "sl": {
     "about_licenses_attributions": "Licence in avtorstvo",
-    "about_licenses_attributions_subtitle": "Viri podatkov, zahvale in licence za Android",
+    "about_licenses_attributions_subtitle": "Viri podatkov, zahvale in odprtokodne licence",
     "about_subtitle": "Informacije o aplikaciji, posodobitve in pravne povezave",
     "about_title": "O aplikaciji",
     "account_email": "E-pošta",
@@ -68010,7 +68010,7 @@
   },
   "sq": {
     "about_licenses_attributions": "Licencat dhe atributet",
-    "about_licenses_attributions_subtitle": "Burimet e të dhënave, falënderimet dhe licencat Android",
+    "about_licenses_attributions_subtitle": "Burimet e të dhënave, falënderimet dhe licencat me burim të hapur",
     "about_subtitle": "Informacione për aplikacionin, përditësime dhe lidhje ligjore",
     "about_title": "Rreth aplikacionit",
     "account_email": "Email",
@@ -70354,7 +70354,7 @@
   },
   "sr-Latn": {
     "about_licenses_attributions": "Licence i pripisivanja",
-    "about_licenses_attributions_subtitle": "Izvori podataka, zahvalnice i Android licence",
+    "about_licenses_attributions_subtitle": "Izvori podataka, zahvalnice i licence otvorenog koda",
     "about_subtitle": "Informacije o aplikaciji, ažuriranja i pravne veze",
     "about_title": "O aplikaciji",
     "account_email": "Email",
@@ -72698,7 +72698,7 @@
   },
   "sv": {
     "about_licenses_attributions": "Licenser och erkännande",
-    "about_licenses_attributions_subtitle": "Datakällor, bekräftelser och Android-licenser",
+    "about_licenses_attributions_subtitle": "Datakällor, bekräftelser och licenser för öppen källkod",
     "about_subtitle": "Appinformation, uppdateringar, och rättsliga dokument",
     "about_title": "Om appen",
     "account_email": "E-post",
@@ -75042,7 +75042,7 @@
   },
   "ta": {
     "about_licenses_attributions": "உரிமங்கள் & நன்றிக்குறிப்புகள்",
-    "about_licenses_attributions_subtitle": "தரவு மூலங்கள், நன்றிகள் மற்றும் ஆண்ட்ராய்டு உரிமங்கள்",
+    "about_licenses_attributions_subtitle": "தரவு மூலங்கள், நன்றிகள் மற்றும் திறந்த மூல உரிமங்கள்",
     "about_subtitle": "செயலி தகவல், புதுப்பிப்புகள் மற்றும் சட்ட இணைப்புகள்",
     "about_title": "பற்றி",
     "account_email": "மின்னஞ்சல்",
@@ -77386,7 +77386,7 @@
   },
   "tr": {
     "about_licenses_attributions": "Lisanslar ve Atıflar",
-    "about_licenses_attributions_subtitle": "Veri kaynakları, teşekkürler ve Android lisansları",
+    "about_licenses_attributions_subtitle": "Veri kaynakları, teşekkürler ve açık kaynak lisansları",
     "about_subtitle": "Uygulama bilgileri, güncellemeler ve yasal bağlantılar",
     "about_title": "Hakkında",
     "account_email": "E-posta",
@@ -79730,7 +79730,7 @@
   },
   "uk": {
     "about_licenses_attributions": "Ліцензії та зазначення авторства",
-    "about_licenses_attributions_subtitle": "Джерела даних, подяки та ліцензії Android",
+    "about_licenses_attributions_subtitle": "Джерела даних, подяки та ліцензії відкритого коду",
     "about_subtitle": "Інформація про застосунок, оновлення та посилання",
     "about_title": "Про застосунок",
     "account_email": "Електронна пошта",
@@ -82074,7 +82074,7 @@
   },
   "vi": {
     "about_licenses_attributions": "Giấy phép & Ghi công",
-    "about_licenses_attributions_subtitle": "Nguồn dữ liệu, xác nhận và giấy phép Android",
+    "about_licenses_attributions_subtitle": "Nguồn dữ liệu, xác nhận và giấy phép mã nguồn mở",
     "about_subtitle": "Thông tin ứng dụng, cập nhật và điều khoản",
     "about_title": "Giới thiệu",
     "account_email": "Email",
@@ -84418,7 +84418,7 @@
   },
   "zh-CN": {
     "about_licenses_attributions": "许可与出处",
-    "about_licenses_attributions_subtitle": "数据来源、致谢与 Android 许可",
+    "about_licenses_attributions_subtitle": "数据来源、致谢与开源许可",
     "about_subtitle": "应用信息、更新和法律链接",
     "about_title": "关于",
     "account_email": "电子邮件",
@@ -86762,7 +86762,7 @@
   },
   "zh-TW": {
     "about_licenses_attributions": "授權與出處",
-    "about_licenses_attributions_subtitle": "資料來源、致謝與 Android 授權",
+    "about_licenses_attributions_subtitle": "資料來源、致謝與開源授權",
     "about_subtitle": "應用程式資訊、更新和法律連結",
     "about_title": "關於",
     "account_email": "電子郵件",

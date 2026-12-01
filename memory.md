@@ -255,6 +255,11 @@ frame if that button was focusable during the spatial hop.
 
 ## Beta release workflow
 
+> **FlowNet:** this is NuvioTVOS's historical release process, kept for reference. FlowNet doesn't
+> use it. FlowNet releases come from `.github/workflows/fork-release.yml`, after approval in the
+> `flownet-release` environment; see FORK.md, "Releases". The rules below on staging exact paths and
+> verifying the IPA still apply.
+
 Last verified end-to-end: Beta 3.1.5 on 2026-07-22.
 
 Use this checklist from start to finish for every beta. Replace `X.Y.Z` with

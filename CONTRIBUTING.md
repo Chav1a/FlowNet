@@ -54,7 +54,7 @@ For on-device signing, copy `tvosApp/Configurations/Signing.local.example.xcconf
 ## tvOS testing notes
 
 - Test on a physical Apple TV when possible; the simulator cannot play AV1.
-- Catalog, source, Cloud Library, and Top Shelf integrations benefit from real-account/device testing.
+- Catalog, source, Usenet, and Top Shelf integrations benefit from real-account/device testing.
 - The main known issue is occasional horizontal scrolling stutter while artwork loads.
 - If login returns to the Apple TV Home screen, attach a device console or crash log.
 

@@ -57,6 +57,17 @@ projects' authorship, licensing and contributions.
 
 Set it up in **Settings → Integrations → Usenet**.
 
+FlowNet doesn't include native torrent playback, Real-Debrid, TorBox or Premiumize integration, a
+debrid Cloud Library or a built-in AIOStreams. Torrent-only sources from add-ons are shown as
+unplayable, and add-ons that return direct links, including a hosted AIOStreams, still work.
+
+## Project direction
+
+FlowNet is developed independently. It runs on Apple TV (tvOS); an iPhone and iPad app is planned
+as a separate native Swift project in its own repository. There are no plans for Android, macOS or
+web apps. NuvioTVOS changes are never merged automatically; they're reviewed and adopted by hand
+when they fit.
+
 ## Download and installation
 
 1. Download the `.ipa` from the [latest release](https://github.com/Chav1a/FlowNet/releases/latest).
