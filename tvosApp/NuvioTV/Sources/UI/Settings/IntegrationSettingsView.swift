@@ -138,421 +138,424 @@ struct IntegrationSettingsView: View {
         )
     }
 
-    // Fork (FlowNet TV): `body` shows the `.overview` pane; the submenus show the others. Upstream's
-    // groups below are unchanged and keep their indentation, wrapped in `if pane == …`. See FORK.md.
-    @ViewBuilder
+    // Fork (FlowNet TV): `body` shows the overview; the submenus show the other panes. See FORK.md.
     private func integrationsPane(_ pane: IntegrationsPane) -> some View {
         LazyVStack(alignment: .leading, spacing: 22) {
-            if pane == .overview {
-            SettingsFeatureSummaryCard(
-                featureName: L10n.string("usenet_group_title", fallback: "Usenet"),
-                status: settingsCountSummary(usenetServerCount, singular: "server configured", plural: "servers configured")
-                    + (newznabIndexersOn ? " · " + L10n.string("flownet_newznab_indexers_on", fallback: "Newznab Indexers on") : ""),
-                actionSubtitle: L10n.string("usenet_group_subtitle", fallback: "Stream NZB sources on this Apple TV with your own Usenet provider"),
-                accentColor: accentColor,
-                isEntryAnchor: true
-            ) {
-                showingUsenetSettings = true
-            }
-
-            SettingsFeatureSummaryCard(
-                featureName: L10n.string("tvos_settings_add_ons", fallback: "Add-ons"),
-                status: settingsCountSummary(addonSummaryCount, singular: "add-on configured", plural: "add-ons configured"),
-                actionSubtitle: L10n.string("tvos_settings_addons_open_subtitle", fallback: "Manage Stremio-compatible catalogs, streams, and subtitles"),
-                accentColor: accentColor
-            ) {
-                showingAddonsSettings = true
-            }
-
-            SettingsFeatureSummaryCard(
-                featureName: L10n.string("tvos_settings_plugins", fallback: "Plugins"),
-                status: settingsCountSummary(pluginSummaryCount, singular: "repository added", plural: "repositories added"),
-                actionSubtitle: L10n.string(
-                    "tvos_settings_plugins_open_subtitle",
-                    fallback: "JavaScript providers that run on this Apple TV, added from a manifest link"
-                ),
-                accentColor: accentColor
-            ) {
-                showingPluginsSettings = true
-            }
-            .onAppear { pluginSummaryCount = PluginStore.shared.repositories.count }
-
-            SettingsFeatureSummaryCard(
-                featureName: L10n.string("flownet_integrations_tracking", fallback: "Tracking"),
-                status: L10n.format(
-                    "flownet_integrations_tracking_status",
-                    fallback: "Continue Watching: %@",
-                    watchProgressSource.label
-                ),
-                actionSubtitle: L10n.string(
-                    "flownet_integrations_tracking_subtitle",
-                    fallback: "Watch progress, Continue Watching, Trakt, Simkl, MDBList, WeTrakr and tracking add-ons"
-                ),
-                accentColor: accentColor
-            ) {
-                showingTrackingSettings = true
-            }
-
-            SettingsFeatureSummaryCard(
-                featureName: L10n.string("tvos_integrations_metadata", fallback: "Metadata Providers"),
-                status: metadataProvidersStatus,
-                actionSubtitle: L10n.string(
-                    "tvos_integrations_metadata_subtitle",
-                    fallback: "Optional API keys for richer metadata and rating badges"
-                ),
-                accentColor: accentColor
-            ) {
-                showingMetadataSettings = true
-            }
-
-            SettingsFeatureSummaryCard(
-                featureName: L10n.string("flownet_integrations_media_servers", fallback: "Media Servers"),
-                status: "Plex · Jellyfin · SMB",
-                actionSubtitle: L10n.string(
-                    "flownet_integrations_media_servers_subtitle",
-                    fallback: "Your own Plex, Jellyfin and SMB servers"
-                ),
-                accentColor: accentColor
-            ) {
-                showingMediaServerSettings = true
-            }
-            }
-
-            if pane == .tracking {
-            SettingsGroup(
-                title: L10n.string("tvos_settings_watch_progress_title", fallback: "Continue Watching & Scrobbling"),
-                subtitle: L10n.string(
-                    "tvos_settings_watch_progress_subtitle",
-                    fallback: "Choose which service drives Continue Watching on Home, and manage multi-service scrobbling"
-                )
-            ) {
-                SettingsChoiceRow(
-                    title: L10n.string("trakt_continue_watching_source_title", fallback: "Continue Watching Source"),
-                    subtitle: L10n.string(
-                        "tvos_settings_choose_the_source_for_resume_and_continu_53af657c",
-                        fallback: "Choose the service for Resume and Continue Watching on Home"
-                    ),
-                    selection: globalWatchProgressSelection,
-                    options: RemoteTrackingState.availableProgressSources().map(\.label),
-                    accentColor: accentColor
-                )
-
-                if watchProgressSource.usesContinueWatchingWindow {
-                    ContinueWatchingWindowChoiceRow(viewModel: traktViewModel, accentColor: accentColor)
-                }
-
-                if watchProgressSource != .nuvioSync {
-                    SettingsToggleRow(
-                        // Fork (FlowNet): the local ledger, synced only with a Nuvio Account.
-                        title: FlowNetAccountMode.isLocal
-                            ? FlowNetAccountMode.localSourceLabel
-                            : L10n.string("tvos_settings_nuvio_sync_scrobble", fallback: "Nuvio Sync"),
-                        subtitle: L10n.string(
-                            "tvos_settings_nuvio_sync_scrobble_subtitle",
-                            fallback: "Also save playback progress and watched episodes when another source is selected."
-                        ),
-                        isOn: $nuvioSyncScrobbleEnabled,
-                        accentColor: accentColor
-                    )
-                }
-
-                if watchProgressSource != .trakt,
-                   RemoteTrackingState.isProgressSourceAuthenticated(.trakt, in: profileStore) {
-                    SettingsToggleRow(
-                        title: L10n.string("tvos_settings_trakt_scrobble", fallback: "Trakt Scrobble"),
-                        subtitle: L10n.string("tvos_settings_trakt_scrobble_subtitle", fallback: "Broadcast playback progress and watched updates to Trakt"),
-                        isOn: Binding(
-                            get: { RemoteTrackingState.isScrobbleEnabled(for: .trakt) },
-                            set: { RemoteTrackingState.setScrobbleEnabled($0, for: .trakt) }
-                        ),
-                        accentColor: accentColor
-                    )
-                }
-
-                if watchProgressSource != .simkl,
-                   RemoteTrackingState.isProgressSourceAuthenticated(.simkl, in: profileStore) {
-                    SettingsToggleRow(
-                        title: L10n.string("tvos_settings_simkl_scrobble", fallback: "Simkl Scrobble"),
-                        subtitle: L10n.string("tvos_settings_simkl_scrobble_subtitle", fallback: "Broadcast playback progress and watched updates to Simkl"),
-                        isOn: Binding(
-                            get: { RemoteTrackingState.isScrobbleEnabled(for: .simkl) },
-                            set: { RemoteTrackingState.setScrobbleEnabled($0, for: .simkl) }
-                        ),
-                        accentColor: accentColor
-                    )
-                }
-
-                if watchProgressSource != .mdblist,
-                   RemoteTrackingState.isProgressSourceAuthenticated(.mdblist, in: profileStore) {
-                    SettingsToggleRow(
-                        title: L10n.string("tvos_settings_mdblist_scrobble", fallback: "MDBList Scrobble"),
-                        subtitle: L10n.string("tvos_settings_mdblist_scrobble_subtitle", fallback: "Broadcast playback progress and watched updates to MDBList"),
-                        isOn: Binding(
-                            get: { RemoteTrackingState.isScrobbleEnabled(for: .mdblist) },
-                            set: { RemoteTrackingState.setScrobbleEnabled($0, for: .mdblist) }
-                        ),
-                        accentColor: accentColor
-                    )
-                }
-
-                if watchProgressSource != .wetrakr,
-                   RemoteTrackingState.isProgressSourceAuthenticated(.wetrakr, in: profileStore) {
-                    SettingsToggleRow(
-                        title: L10n.string("tvos_settings_wetrakr_scrobble", fallback: "WeTrakr Scrobble"),
-                        subtitle: L10n.string("tvos_settings_wetrakr_scrobble_subtitle", fallback: "Broadcast playback progress and watched updates to WeTrakr"),
-                        isOn: Binding(
-                            get: { RemoteTrackingState.isScrobbleEnabled(for: .wetrakr) },
-                            set: { RemoteTrackingState.setScrobbleEnabled($0, for: .wetrakr) }
-                        ),
-                        accentColor: accentColor
-                    )
-                }
-
-                SettingsChoiceRow(
-                    title: L10n.string("trakt_library_source_dialog_title", fallback: "Library Source"),
-                    subtitle: L10n.string("tvos_settings_trakt_library_source_subtitle", fallback: "Choose which library to use for saving and viewing your collection"),
-                    selection: globalLibrarySourceSelection,
-                    options: RemoteTrackingState.availableLibrarySources().map(\.label),
-                    accentColor: accentColor
-                )
-            }
-
-            SettingsGroup(
-                title: L10n.string("settings_simkl_title", fallback: "Simkl"),
-                subtitle: L10n.string("tvos_settings_simkl_integration_subtitle", fallback: "Connect a Simkl account with a Client ID and PIN login")
-            ) {
-                SettingsTextFieldRow(
-                    title: L10n.string("tvos_settings_simkl_client_id_title", fallback: "Simkl Client ID"),
-                    subtitle: L10n.string("tvos_settings_simkl_client_id_subtitle", fallback: "Create an API app at simkl.com/settings/developer — stored only on this Apple TV"),
-                    placeholder: L10n.string("debrid_not_set", fallback: "Not set"),
-                    text: $simklClientIDDraft,
-                    onCommit: {
-                        simklClientID = simklClientIDDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        simklViewModel.credentialsDidChange()
-                    }
-                )
-
-                SettingsInfoRow(title: L10n.string("tvos_settings_simkl_redirect_uri", fallback: "Simkl Redirect URI"), value: SimklConfig.redirectURI)
-
-                SimklConnectionSettingsCard(
-                    viewModel: simklViewModel,
-                    accentColor: accentColor,
-                    credentialsReady: simklCredentialsReady,
-                    onStartLogin: connectSimkl,
-                    onOpenSettings: { showingSimklSettings = true }
-                )
-            }
-
-            SettingsGroup(
-                title: L10n.string("settings_mdblist_title", fallback: "MDBList (Watch Progress & Scrobble)"),
-                subtitle: L10n.string(
-                    "tvos_settings_mdblist_tracking_subtitle",
-                    fallback: "Sync playback, watched history, and Continue Watching with your MDBList account"
-                )
-            ) {
-                MdbListConnectionSettingsCard(
-                    viewModel: mdbListViewModel,
-                    accentColor: accentColor,
-                    onStartLogin: connectMdbList,
-                    onOpenSettings: { showingMdbListSettings = true }
-                )
-            }
-
-            SettingsGroup(
-                title: "WeTrakr",
-                subtitle: "Track movies, TV shows and anime with watch history and scrobbling"
-            ) {
-                SettingsTextFieldRow(
-                    title: WeTrakrConfig.defaultClientID.isEmpty
-                        ? "WeTrakr Client ID"
-                        : "WeTrakr Client ID (Optional)",
-                    subtitle: WeTrakrConfig.defaultClientID.isEmpty
-                        ? "Your app key from WeTrakr Settings API — stored only on this Apple TV"
-                        : "Leave blank to use Nuvio's built-in key, or enter a custom key — stored only on this Apple TV",
-                    placeholder: WeTrakrConfig.defaultClientID.isEmpty
-                        ? L10n.string("debrid_not_set", fallback: "Not set")
-                        : "Using built-in key",
-                    text: $wetrakrClientIDDraft,
-                    onCommit: {
-                        wetrakrClientID = wetrakrClientIDDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        wetrakrViewModel.credentialsDidChange()
-                    }
-                )
-
-                SettingsInfoRow(title: "WeTrakr Activation URL", value: WeTrakrConfig.activationURL)
-
-                WeTrakrConnectionSettingsCard(
-                    viewModel: wetrakrViewModel,
-                    accentColor: accentColor,
-                    credentialsReady: wetrakrCredentialsReady,
-                    onStartLogin: connectWeTrakr,
-                    onOpenSettings: { showingWeTrakrSettings = true }
-                )
-            }
-
-            SettingsGroup(
-                title: L10n.string("mdblist_trakt_title", fallback: "Trakt"),
-                subtitle: L10n.string(
-                    "tvos_integrations_trakt_subtitle",
-                    fallback: "Watchlist, progress, history, comments, and recommendations"
-                )
-            ) {
-                SettingsTextFieldRow(
-                    title: "Trakt Client ID",
-                    subtitle: "Create an API app at trakt.tv/oauth/applications",
-                    placeholder: L10n.string("debrid_not_set", fallback: "Not set"),
-                    text: $traktClientIDDraft,
-                    onCommit: {
-                        commitTraktRedirectURI()
-                        let trimmed = traktClientIDDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        traktClientID = trimmed
-                        TraktConfig.setClientID(trimmed, in: profileStore)
-                        traktViewModel.credentialsDidChange()
-                    }
-                )
-
-                SettingsTextFieldRow(
-                    title: "Trakt Client Secret (optional)",
-                    subtitle: L10n.string(
-                        "tvos_settings_trakt_secret_optional",
-                        fallback: "Leave blank for new (PKCE) Trakt apps — only legacy apps still use a secret"
-                    ),
-                    placeholder: L10n.string("debrid_not_set", fallback: "Not set"),
-                    text: $traktClientSecretDraft,
-                    isSecure: true,
-                    onCommit: {
-                        let trimmed = traktClientSecretDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        traktClientSecret = trimmed
-                        TraktConfig.setClientSecret(trimmed, in: profileStore)
-                        traktViewModel.credentialsDidChange()
-                    }
-                )
-
-                SettingsTextFieldRow(
-                    title: "Trakt Redirect URI",
-                    subtitle: "Must exactly match this app's registered Trakt redirect URI; used when refreshing tokens",
-                    placeholder: TraktConfig.defaultRedirectURI,
-                    text: $traktRedirectURIDraft,
-                    fieldWidth: 460,
-                    onCommit: commitTraktRedirectURI
-                )
-
-                TraktConnectionSettingsCard(
-                    viewModel: traktViewModel,
-                    accentColor: accentColor,
-                    credentialsReady: traktCredentialsReady,
-                    onStartLogin: connectTrakt,
-                    onOpenSettings: { showingTraktSettings = true }
-                )
-            }
-
-            SettingsGroup(
-                title: L10n.string("tvos_settings_tracking_addons", fallback: "Tracking Add-ons"),
-                subtitle: L10n.string(
-                    "tvos_settings_tracking_addons_integration_subtitle",
-                    fallback: "Stremio add-ons that follow what you watch for a tracking service"
-                )
-            ) {
-                SettingsActionRow(
-                    title: L10n.string("tvos_settings_manage_tracking_addons", fallback: "Manage Tracking Add-ons"),
-                    subtitle: L10n.string(
-                        "tvos_settings_manage_tracking_addons_subtitle",
-                        fallback: "Choose which add-ons receive your watch activity, and see why an add-on isn't listed"
-                    ),
-                    value: L10n.string("settings_open", fallback: "Open"),
-                    accentColor: accentColor
-                ) {
-                    showingTrackingAddons = true
-                }
-            }
-            }
-
-            if pane == .overview {
-            SettingsGroup(
-                title: L10n.string("nav_surprise_me", fallback: "Surprise Me"),
-                subtitle: L10n.string(
-                    "surprise_me_integration_subtitle",
-                    fallback: "Movie and series suggestions that learn from what you watch"
-                )
-            ) {
-                SettingsActionRow(
-                    title: L10n.string("nav_surprise_me", fallback: "Surprise Me"),
-                    subtitle: L10n.string(
-                        "surprise_me_integration_action_subtitle",
-                        fallback: "Learns from your history and trackers, finds titles on TMDB, and can use your own AI key"
-                    ),
-                    value: showSurpriseMeTab ? L10n.string("tvos_common_on", fallback: "On") : L10n.string("settings_open", fallback: "Open"),
-                    accentColor: accentColor
-                ) {
-                    showingSurpriseMeOptions = true
-                }
-            }
-
-            SettingsGroup(
-                title: L10n.string("settings_ai_subtitles_title", fallback: "AI Subtitles"),
-                subtitle: L10n.string("tvos_settings_ai_subtitles_integration_subtitle", fallback: "Translate active subtitle cues live with Gemini or OpenRouter")
-            ) {
-                SettingsActionRow(
-                    title: L10n.string("settings_ai_subtitles_action_title", fallback: "AI Subtitle Translation"),
-                    subtitle: L10n.string("tvos_settings_ai_subtitles_action_subtitle", fallback: "Uses your selected provider only while you watch; original subtitles stay visible until each translation is ready"),
-                    value: aiSubtitlesEnabled && aiSubtitlesHasApiKey ? L10n.string("tvos_common_on", fallback: "On") : L10n.string("settings_open", fallback: "Open"),
-                    accentColor: accentColor
-                ) {
-                    showingAISubtitleOptions = true
-                }
-            }
-            }
-
-            if pane == .metadata {
-            SettingsGroup(
-                title: L10n.string("tvos_integrations_metadata", fallback: "Metadata Providers"),
-                subtitle: L10n.string(
-                    "tvos_integrations_metadata_subtitle",
-                    fallback: "Optional API keys for richer metadata and rating badges"
-                )
-            ) {
-                SettingsActionRow(
-                    title: L10n.string("settings_tmdb_title", fallback: "TMDB"),
-                    subtitle: L10n.string("tvos_settings_tmdb_integration_subtitle", fallback: "Get an API key at themoviedb.org/settings/api"),
-                    value: tmdbEnabled && tmdbHasApiKey ? L10n.string("tvos_common_on", fallback: "On") : L10n.string("settings_open", fallback: "Open"),
-                    accentColor: accentColor
-                ) {
-                    showingTmdbOptions = true
-                }
-
-                SettingsActionRow(
-                    title: L10n.string("settings_anime_integrations", fallback: "Anime Integrations"),
-                    subtitle: L10n.string("settings_anime_integrations_subtitle", fallback: "AniList and MyAnimeList: catalogs, lists, ratings, and anime ids for add-ons"),
-                    value: aniListEnabled || malEnabledSetting ? L10n.string("tvos_common_on", fallback: "On") : L10n.string("settings_open", fallback: "Open"),
-                    accentColor: accentColor
-                ) {
-                    showingAniListOptions = true
-                }
-
-                SettingsActionRow(
-                    title: L10n.string("settings_mdblist_ratings_title", fallback: "MDBList Ratings & Badges (API Key)"),
-                    subtitle: L10n.string("tvos_settings_mdblist_integration_subtitle", fallback: "Get a free API key at mdblist.com/preferences for ratings and artwork badges"),
-                    value: mdbListEnabled && mdbListHasCredential ? L10n.string("tvos_common_on", fallback: "On") : L10n.string("settings_open", fallback: "Open"),
-                    accentColor: accentColor
-                ) {
-                    showingMdbListOptions = true
-                }
-            }
-            }
-
-            if pane == .mediaServers {
-            SMBSettingsSection(accentColor: accentColor)
-            }
-
-            if pane == .usenet {
-            UsenetSettingsSection(accentColor: accentColor)
-            }
-
-            if pane == .mediaServers {
-            JellyfinSettingsSection(accentColor: accentColor)
-            PlexSettingsSection(accentColor: accentColor)
+            switch pane {
+            case .overview: overviewPane
+            case .usenet: UsenetSettingsSection(accentColor: accentColor)
+            case .tracking: trackingPane
+            case .metadata: metadataPane
+            case .mediaServers: mediaServersPane
             }
         }
+    }
+
+    /// Usenet first, then Add-ons, Plugins, Tracking, Metadata Providers and Media Servers, each
+    /// opening its own submenu; then Surprise Me and AI Subtitles.
+    @ViewBuilder
+    private var overviewPane: some View {
+        SettingsFeatureSummaryCard(
+            featureName: L10n.string("usenet_group_title", fallback: "Usenet"),
+            status: settingsCountSummary(usenetServerCount, singular: "server configured", plural: "servers configured")
+                + (newznabIndexersOn ? " · " + L10n.string("flownet_newznab_indexers_on", fallback: "Newznab Indexers on") : ""),
+            actionSubtitle: L10n.string("usenet_group_subtitle", fallback: "Stream NZB sources on this Apple TV with your own Usenet provider"),
+            accentColor: accentColor,
+            isEntryAnchor: true
+        ) {
+            showingUsenetSettings = true
+        }
+
+        SettingsFeatureSummaryCard(
+            featureName: L10n.string("tvos_settings_add_ons", fallback: "Add-ons"),
+            status: settingsCountSummary(addonSummaryCount, singular: "add-on configured", plural: "add-ons configured"),
+            actionSubtitle: L10n.string("tvos_settings_addons_open_subtitle", fallback: "Manage Stremio-compatible catalogs, streams, and subtitles"),
+            accentColor: accentColor
+        ) {
+            showingAddonsSettings = true
+        }
+
+        SettingsFeatureSummaryCard(
+            featureName: L10n.string("tvos_settings_plugins", fallback: "Plugins"),
+            status: settingsCountSummary(pluginSummaryCount, singular: "repository added", plural: "repositories added"),
+            actionSubtitle: L10n.string(
+                "tvos_settings_plugins_open_subtitle",
+                fallback: "JavaScript providers that run on this Apple TV, added from a manifest link"
+            ),
+            accentColor: accentColor
+        ) {
+            showingPluginsSettings = true
+        }
+        .onAppear { pluginSummaryCount = PluginStore.shared.repositories.count }
+
+        SettingsFeatureSummaryCard(
+            featureName: L10n.string("flownet_integrations_tracking", fallback: "Tracking"),
+            status: L10n.format(
+                "flownet_integrations_tracking_status",
+                fallback: "Continue Watching: %@",
+                watchProgressSource.label
+            ),
+            actionSubtitle: L10n.string(
+                "flownet_integrations_tracking_subtitle",
+                fallback: "Watch progress, Continue Watching, Trakt, Simkl, MDBList, WeTrakr and tracking add-ons"
+            ),
+            accentColor: accentColor
+        ) {
+            showingTrackingSettings = true
+        }
+
+        SettingsFeatureSummaryCard(
+            featureName: L10n.string("tvos_integrations_metadata", fallback: "Metadata Providers"),
+            status: metadataProvidersStatus,
+            actionSubtitle: L10n.string(
+                "tvos_integrations_metadata_subtitle",
+                fallback: "Optional API keys for richer metadata and rating badges"
+            ),
+            accentColor: accentColor
+        ) {
+            showingMetadataSettings = true
+        }
+
+        SettingsFeatureSummaryCard(
+            featureName: L10n.string("flownet_integrations_media_servers", fallback: "Media Servers"),
+            status: "Plex · Jellyfin · SMB",
+            actionSubtitle: L10n.string(
+                "flownet_integrations_media_servers_subtitle",
+                fallback: "Your own Plex, Jellyfin and SMB servers"
+            ),
+            accentColor: accentColor
+        ) {
+            showingMediaServerSettings = true
+        }
+
+        SettingsGroup(
+            title: L10n.string("nav_surprise_me", fallback: "Surprise Me"),
+            subtitle: L10n.string(
+                "surprise_me_integration_subtitle",
+                fallback: "Movie and series suggestions that learn from what you watch"
+            )
+        ) {
+            SettingsActionRow(
+                title: L10n.string("nav_surprise_me", fallback: "Surprise Me"),
+                subtitle: L10n.string(
+                    "surprise_me_integration_action_subtitle",
+                    fallback: "Learns from your history and trackers, finds titles on TMDB, and can use your own AI key"
+                ),
+                value: showSurpriseMeTab ? L10n.string("tvos_common_on", fallback: "On") : L10n.string("settings_open", fallback: "Open"),
+                accentColor: accentColor
+            ) {
+                showingSurpriseMeOptions = true
+            }
+        }
+
+        SettingsGroup(
+            title: L10n.string("settings_ai_subtitles_title", fallback: "AI Subtitles"),
+            subtitle: L10n.string("tvos_settings_ai_subtitles_integration_subtitle", fallback: "Translate active subtitle cues live with Gemini or OpenRouter")
+        ) {
+            SettingsActionRow(
+                title: L10n.string("settings_ai_subtitles_action_title", fallback: "AI Subtitle Translation"),
+                subtitle: L10n.string("tvos_settings_ai_subtitles_action_subtitle", fallback: "Uses your selected provider only while you watch; original subtitles stay visible until each translation is ready"),
+                value: aiSubtitlesEnabled && aiSubtitlesHasApiKey ? L10n.string("tvos_common_on", fallback: "On") : L10n.string("settings_open", fallback: "Open"),
+                accentColor: accentColor
+            ) {
+                showingAISubtitleOptions = true
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var trackingPane: some View {
+        SettingsGroup(
+            title: L10n.string("tvos_settings_watch_progress_title", fallback: "Continue Watching & Scrobbling"),
+            subtitle: L10n.string(
+                "tvos_settings_watch_progress_subtitle",
+                fallback: "Choose which service drives Continue Watching on Home, and manage multi-service scrobbling"
+            )
+        ) {
+            SettingsChoiceRow(
+                title: L10n.string("trakt_continue_watching_source_title", fallback: "Continue Watching Source"),
+                subtitle: L10n.string(
+                    "tvos_settings_choose_the_source_for_resume_and_continu_53af657c",
+                    fallback: "Choose the service for Resume and Continue Watching on Home"
+                ),
+                selection: globalWatchProgressSelection,
+                options: RemoteTrackingState.availableProgressSources().map(\.label),
+                accentColor: accentColor
+            )
+
+            if watchProgressSource.usesContinueWatchingWindow {
+                ContinueWatchingWindowChoiceRow(viewModel: traktViewModel, accentColor: accentColor)
+            }
+
+            if watchProgressSource != .nuvioSync {
+                SettingsToggleRow(
+                    // Fork (FlowNet): the local ledger, synced only with a Nuvio Account.
+                    title: FlowNetAccountMode.isLocal
+                        ? FlowNetAccountMode.localSourceLabel
+                        : L10n.string("tvos_settings_nuvio_sync_scrobble", fallback: "Nuvio Sync"),
+                    subtitle: L10n.string(
+                        "tvos_settings_nuvio_sync_scrobble_subtitle",
+                        fallback: "Also save playback progress and watched episodes when another source is selected."
+                    ),
+                    isOn: $nuvioSyncScrobbleEnabled,
+                    accentColor: accentColor
+                )
+            }
+
+            if watchProgressSource != .trakt,
+               RemoteTrackingState.isProgressSourceAuthenticated(.trakt, in: profileStore) {
+                SettingsToggleRow(
+                    title: L10n.string("tvos_settings_trakt_scrobble", fallback: "Trakt Scrobble"),
+                    subtitle: L10n.string("tvos_settings_trakt_scrobble_subtitle", fallback: "Broadcast playback progress and watched updates to Trakt"),
+                    isOn: Binding(
+                        get: { RemoteTrackingState.isScrobbleEnabled(for: .trakt) },
+                        set: { RemoteTrackingState.setScrobbleEnabled($0, for: .trakt) }
+                    ),
+                    accentColor: accentColor
+                )
+            }
+
+            if watchProgressSource != .simkl,
+               RemoteTrackingState.isProgressSourceAuthenticated(.simkl, in: profileStore) {
+                SettingsToggleRow(
+                    title: L10n.string("tvos_settings_simkl_scrobble", fallback: "Simkl Scrobble"),
+                    subtitle: L10n.string("tvos_settings_simkl_scrobble_subtitle", fallback: "Broadcast playback progress and watched updates to Simkl"),
+                    isOn: Binding(
+                        get: { RemoteTrackingState.isScrobbleEnabled(for: .simkl) },
+                        set: { RemoteTrackingState.setScrobbleEnabled($0, for: .simkl) }
+                    ),
+                    accentColor: accentColor
+                )
+            }
+
+            if watchProgressSource != .mdblist,
+               RemoteTrackingState.isProgressSourceAuthenticated(.mdblist, in: profileStore) {
+                SettingsToggleRow(
+                    title: L10n.string("tvos_settings_mdblist_scrobble", fallback: "MDBList Scrobble"),
+                    subtitle: L10n.string("tvos_settings_mdblist_scrobble_subtitle", fallback: "Broadcast playback progress and watched updates to MDBList"),
+                    isOn: Binding(
+                        get: { RemoteTrackingState.isScrobbleEnabled(for: .mdblist) },
+                        set: { RemoteTrackingState.setScrobbleEnabled($0, for: .mdblist) }
+                    ),
+                    accentColor: accentColor
+                )
+            }
+
+            if watchProgressSource != .wetrakr,
+               RemoteTrackingState.isProgressSourceAuthenticated(.wetrakr, in: profileStore) {
+                SettingsToggleRow(
+                    title: L10n.string("tvos_settings_wetrakr_scrobble", fallback: "WeTrakr Scrobble"),
+                    subtitle: L10n.string("tvos_settings_wetrakr_scrobble_subtitle", fallback: "Broadcast playback progress and watched updates to WeTrakr"),
+                    isOn: Binding(
+                        get: { RemoteTrackingState.isScrobbleEnabled(for: .wetrakr) },
+                        set: { RemoteTrackingState.setScrobbleEnabled($0, for: .wetrakr) }
+                    ),
+                    accentColor: accentColor
+                )
+            }
+
+            SettingsChoiceRow(
+                title: L10n.string("trakt_library_source_dialog_title", fallback: "Library Source"),
+                subtitle: L10n.string("tvos_settings_trakt_library_source_subtitle", fallback: "Choose which library to use for saving and viewing your collection"),
+                selection: globalLibrarySourceSelection,
+                options: RemoteTrackingState.availableLibrarySources().map(\.label),
+                accentColor: accentColor
+            )
+        }
+
+        SettingsGroup(
+            title: L10n.string("settings_simkl_title", fallback: "Simkl"),
+            subtitle: L10n.string("tvos_settings_simkl_integration_subtitle", fallback: "Connect a Simkl account with a Client ID and PIN login")
+        ) {
+            SettingsTextFieldRow(
+                title: L10n.string("tvos_settings_simkl_client_id_title", fallback: "Simkl Client ID"),
+                subtitle: L10n.string("tvos_settings_simkl_client_id_subtitle", fallback: "Create an API app at simkl.com/settings/developer — stored only on this Apple TV"),
+                placeholder: L10n.string("debrid_not_set", fallback: "Not set"),
+                text: $simklClientIDDraft,
+                onCommit: {
+                    simklClientID = simklClientIDDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    simklViewModel.credentialsDidChange()
+                }
+            )
+
+            SettingsInfoRow(title: L10n.string("tvos_settings_simkl_redirect_uri", fallback: "Simkl Redirect URI"), value: SimklConfig.redirectURI)
+
+            SimklConnectionSettingsCard(
+                viewModel: simklViewModel,
+                accentColor: accentColor,
+                credentialsReady: simklCredentialsReady,
+                onStartLogin: connectSimkl,
+                onOpenSettings: { showingSimklSettings = true }
+            )
+        }
+
+        SettingsGroup(
+            title: L10n.string("settings_mdblist_title", fallback: "MDBList (Watch Progress & Scrobble)"),
+            subtitle: L10n.string(
+                "tvos_settings_mdblist_tracking_subtitle",
+                fallback: "Sync playback, watched history, and Continue Watching with your MDBList account"
+            )
+        ) {
+            MdbListConnectionSettingsCard(
+                viewModel: mdbListViewModel,
+                accentColor: accentColor,
+                onStartLogin: connectMdbList,
+                onOpenSettings: { showingMdbListSettings = true }
+            )
+        }
+
+        SettingsGroup(
+            title: "WeTrakr",
+            subtitle: "Track movies, TV shows and anime with watch history and scrobbling"
+        ) {
+            SettingsTextFieldRow(
+                title: WeTrakrConfig.defaultClientID.isEmpty
+                    ? "WeTrakr Client ID"
+                    : "WeTrakr Client ID (Optional)",
+                subtitle: WeTrakrConfig.defaultClientID.isEmpty
+                    ? "Your app key from WeTrakr Settings API — stored only on this Apple TV"
+                    : "Leave blank to use Nuvio's built-in key, or enter a custom key — stored only on this Apple TV",
+                placeholder: WeTrakrConfig.defaultClientID.isEmpty
+                    ? L10n.string("debrid_not_set", fallback: "Not set")
+                    : "Using built-in key",
+                text: $wetrakrClientIDDraft,
+                onCommit: {
+                    wetrakrClientID = wetrakrClientIDDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    wetrakrViewModel.credentialsDidChange()
+                }
+            )
+
+            SettingsInfoRow(title: "WeTrakr Activation URL", value: WeTrakrConfig.activationURL)
+
+            WeTrakrConnectionSettingsCard(
+                viewModel: wetrakrViewModel,
+                accentColor: accentColor,
+                credentialsReady: wetrakrCredentialsReady,
+                onStartLogin: connectWeTrakr,
+                onOpenSettings: { showingWeTrakrSettings = true }
+            )
+        }
+
+        SettingsGroup(
+            title: L10n.string("mdblist_trakt_title", fallback: "Trakt"),
+            subtitle: L10n.string(
+                "tvos_integrations_trakt_subtitle",
+                fallback: "Watchlist, progress, history, comments, and recommendations"
+            )
+        ) {
+            SettingsTextFieldRow(
+                title: "Trakt Client ID",
+                subtitle: "Create an API app at trakt.tv/oauth/applications",
+                placeholder: L10n.string("debrid_not_set", fallback: "Not set"),
+                text: $traktClientIDDraft,
+                onCommit: {
+                    commitTraktRedirectURI()
+                    let trimmed = traktClientIDDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    traktClientID = trimmed
+                    TraktConfig.setClientID(trimmed, in: profileStore)
+                    traktViewModel.credentialsDidChange()
+                }
+            )
+
+            SettingsTextFieldRow(
+                title: "Trakt Client Secret (optional)",
+                subtitle: L10n.string(
+                    "tvos_settings_trakt_secret_optional",
+                    fallback: "Leave blank for new (PKCE) Trakt apps — only legacy apps still use a secret"
+                ),
+                placeholder: L10n.string("debrid_not_set", fallback: "Not set"),
+                text: $traktClientSecretDraft,
+                isSecure: true,
+                onCommit: {
+                    let trimmed = traktClientSecretDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    traktClientSecret = trimmed
+                    TraktConfig.setClientSecret(trimmed, in: profileStore)
+                    traktViewModel.credentialsDidChange()
+                }
+            )
+
+            SettingsTextFieldRow(
+                title: "Trakt Redirect URI",
+                subtitle: "Must exactly match this app's registered Trakt redirect URI; used when refreshing tokens",
+                placeholder: TraktConfig.defaultRedirectURI,
+                text: $traktRedirectURIDraft,
+                fieldWidth: 460,
+                onCommit: commitTraktRedirectURI
+            )
+
+            TraktConnectionSettingsCard(
+                viewModel: traktViewModel,
+                accentColor: accentColor,
+                credentialsReady: traktCredentialsReady,
+                onStartLogin: connectTrakt,
+                onOpenSettings: { showingTraktSettings = true }
+            )
+        }
+
+        SettingsGroup(
+            title: L10n.string("tvos_settings_tracking_addons", fallback: "Tracking Add-ons"),
+            subtitle: L10n.string(
+                "tvos_settings_tracking_addons_integration_subtitle",
+                fallback: "Stremio add-ons that follow what you watch for a tracking service"
+            )
+        ) {
+            SettingsActionRow(
+                title: L10n.string("tvos_settings_manage_tracking_addons", fallback: "Manage Tracking Add-ons"),
+                subtitle: L10n.string(
+                    "tvos_settings_manage_tracking_addons_subtitle",
+                    fallback: "Choose which add-ons receive your watch activity, and see why an add-on isn't listed"
+                ),
+                value: L10n.string("settings_open", fallback: "Open"),
+                accentColor: accentColor
+            ) {
+                showingTrackingAddons = true
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var metadataPane: some View {
+        SettingsGroup(
+            title: L10n.string("tvos_integrations_metadata", fallback: "Metadata Providers"),
+            subtitle: L10n.string(
+                "tvos_integrations_metadata_subtitle",
+                fallback: "Optional API keys for richer metadata and rating badges"
+            )
+        ) {
+            SettingsActionRow(
+                title: L10n.string("settings_tmdb_title", fallback: "TMDB"),
+                subtitle: L10n.string("tvos_settings_tmdb_integration_subtitle", fallback: "Get an API key at themoviedb.org/settings/api"),
+                value: tmdbEnabled && tmdbHasApiKey ? L10n.string("tvos_common_on", fallback: "On") : L10n.string("settings_open", fallback: "Open"),
+                accentColor: accentColor
+            ) {
+                showingTmdbOptions = true
+            }
+
+            SettingsActionRow(
+                title: L10n.string("settings_anime_integrations", fallback: "Anime Integrations"),
+                subtitle: L10n.string("settings_anime_integrations_subtitle", fallback: "AniList and MyAnimeList: catalogs, lists, ratings, and anime ids for add-ons"),
+                value: aniListEnabled || malEnabledSetting ? L10n.string("tvos_common_on", fallback: "On") : L10n.string("settings_open", fallback: "Open"),
+                accentColor: accentColor
+            ) {
+                showingAniListOptions = true
+            }
+
+            SettingsActionRow(
+                title: L10n.string("settings_mdblist_ratings_title", fallback: "MDBList Ratings & Badges (API Key)"),
+                subtitle: L10n.string("tvos_settings_mdblist_integration_subtitle", fallback: "Get a free API key at mdblist.com/preferences for ratings and artwork badges"),
+                value: mdbListEnabled && mdbListHasCredential ? L10n.string("tvos_common_on", fallback: "On") : L10n.string("settings_open", fallback: "Open"),
+                accentColor: accentColor
+            ) {
+                showingMdbListOptions = true
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var mediaServersPane: some View {
+        SMBSettingsSection(accentColor: accentColor)
+        JellyfinSettingsSection(accentColor: accentColor)
+        PlexSettingsSection(accentColor: accentColor)
     }
 
     var body: some View {

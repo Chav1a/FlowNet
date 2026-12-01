@@ -88,7 +88,7 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
   Built-in Usenet never needs a stream add-on; when it is set up but can't search, the stream list
   says what it needs instead of an add-on message.
 - **Settings:** Integrations is a compact overview with Usenet first; upstream's groups keep their
-  code, wrapped in `if pane == …` in `IntegrationSettingsView`.
+  code, one `@ViewBuilder` per pane behind a `switch` in `IntegrationSettingsView`.
 - **Updates:** the in-app update check follows this repository (`Core/Updates/FlowNetRelease.swift`).
 - **Compatibility player:** the regular product of official MPVKit 1.0.0 (`288527df`), pinned in
   `MPVKit/Package.swift`. See [RELINKING.md](RELINKING.md).

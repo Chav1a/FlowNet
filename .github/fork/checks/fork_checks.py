@@ -223,8 +223,7 @@ class IntegrationsNavigation(unittest.TestCase):
             self.assertIn(f"{section}(accentColor", self.view, section)
 
     def test_usenet_comes_first_and_takes_the_entry_focus(self):
-        overview = self.view[self.view.index("private func integrationsPane"):]
-        overview = overview[overview.index("if pane == .overview {"):]
+        overview = self.view[self.view.index("private var overviewPane"):]
         first_card = overview[:overview.index("showingUsenetSettings = true")]
         self.assertIn('"usenet_group_title", fallback: "Usenet"', first_card)
         self.assertIn("isEntryAnchor: true", first_card)
@@ -251,8 +250,13 @@ class IntegrationsNavigation(unittest.TestCase):
             for flag in flags:
                 self.assertEqual(self.view.count(f".sheet(isPresented: ${flag}") + self.view.count(f".sheet(item: ${flag}"), 1, flag)
                 self.assertIn(f"${flag}", body, f"{flag} belongs to {helper}")
-        # The pane wrappers balance: every `if pane == …` group is closed.
+        # One switch over the pane: each case shows its own builder, and the pane builders balance.
         pane_function = region(self.view, "private func integrationsPane", "\n    var body: some View {")
+        for case in ("case .overview: overviewPane", "case .usenet: UsenetSettingsSection(accentColor: accentColor)",
+                     "case .tracking: trackingPane", "case .metadata: metadataPane",
+                     "case .mediaServers: mediaServersPane"):
+            self.assertEqual(pane_function.count(case), 1, case)
+        self.assertNotIn("if pane ==", pane_function)
         self.assertEqual(pane_function.count("{") - pane_function.count("}"), 0)
 
     def test_newznab_indexers_naming_is_presentation_only(self):
