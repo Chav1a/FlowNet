@@ -505,7 +505,7 @@ final class SceneCoordinator: ObservableObject {
         // AVPlayerItemVideoOutput probes while the native provider is waiting for a displayed frame.
         analysisTask = Task { @MainActor [weak self, context, requestedTime, gen, isPaused, analysisID, candidates, currentSubtitle, providerWasSupported, frameProvider, actorRecognition, resultCache, sourceTime] in
             // Whether this is still the analysis the open panel wants.
-            func isCurrent() -> Bool {
+            @MainActor func isCurrent() -> Bool {
                 self?.frameAnalysisIsCurrent(
                     id: analysisID,
                     generation: gen,
