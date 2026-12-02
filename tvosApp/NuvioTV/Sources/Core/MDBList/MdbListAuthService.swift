@@ -517,39 +517,12 @@ enum MdbListDevicePollResult: Equatable {
 
 // MARK: - Authentication service
 
-/// Serializes refresh-token rotation across the short-lived service instances
-/// created by playback and Home requests. MDBList may rotate refresh tokens;
-/// two simultaneous refreshes must never overwrite each other or clear a newer
-/// credential set.
-private actor MdbListRefreshCoordinator {
-    static let shared = MdbListRefreshCoordinator()
-
-    private struct Entry {
-        let generation: Int
-        let task: Task<Bool, Never>
-    }
-
-    private var nextGeneration = 0
-    private var entries: [String: Entry] = [:]
-
-    func refresh(key: String, operation: @escaping () async -> Bool) async -> Bool {
-        if let existing = entries[key] {
-            return await existing.task.value
-        }
-        nextGeneration &+= 1
-        let generation = nextGeneration
-        let task = Task { await operation() }
-        entries[key] = Entry(generation: generation, task: task)
-
-        let result = await task.value
-        if entries[key]?.generation == generation {
-            entries.removeValue(forKey: key)
-        }
-        return result
-    }
-}
-
 final class MdbListAuthService {
+    /// Fork (FlowNet TV): the shared single-flight refresh (it was a private copy here). MDBList may
+    /// rotate refresh tokens; two simultaneous refreshes must never overwrite each other or clear a
+    /// newer credential set.
+    private static let refreshCoordinator = TokenRefreshCoordinator()
+
     private let client: MdbListAPIClient
     private let store: UserDefaults
     private let profileScope: String
@@ -697,12 +670,12 @@ final class MdbListAuthService {
     /// Refreshes the bearer token when it is close to expiry. API-key-only
     /// profiles simply return false and continue through the API-key fallback.
     func refreshTokenIfNeeded(force: Bool = false) async -> Bool {
-        await MdbListRefreshCoordinator.shared.refresh(
+        await Self.refreshCoordinator.refresh(
             key: "\(MdbListConfig.clientID):\(profileScope)"
         ) { [weak self] in
             guard let self else { return false }
             return await self.refreshTokenIfNeededUncoordinated(force: force)
-        }
+        }.succeeded
     }
 
     private func refreshTokenIfNeededUncoordinated(force: Bool) async -> Bool {
