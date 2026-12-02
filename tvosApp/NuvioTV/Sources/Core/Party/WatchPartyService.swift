@@ -128,7 +128,8 @@ enum WatchPartyServiceError: Error, Equatable {
     case rejected(WatchPartyFailure)
 }
 
-/// App-level owner. Construction is inert; the future root/UI explicitly invokes its operations.
+/// App-level owner. Construction is inert; WatchPartyAppOwner and the Watch Party UI explicitly
+/// invoke its operations.
 @MainActor
 final class WatchPartyService: ObservableObject {
     typealias EnvironmentProvider = @MainActor () -> WatchPartyEnvironment?

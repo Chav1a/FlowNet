@@ -45,7 +45,8 @@ struct WatchPartyStream: Codable, Equatable, Sendable {
     }
 
     /// Keep metadata that NuvioStream cannot represent attached to the playable candidate.
-    /// The future engine binding must handle response headers explicitly; never send them as request headers.
+    /// Response headers stay in the metadata: WatchPartyResponseHeadersAdapter turns them into
+    /// cookies before playback. Never send them as request headers.
     func playbackCandidate() throws -> WatchPartyStreamCandidate {
         try WatchPartyStreamPolicy.validate(self)
         let stream = NuvioStream(url: url, name: name, description: description,

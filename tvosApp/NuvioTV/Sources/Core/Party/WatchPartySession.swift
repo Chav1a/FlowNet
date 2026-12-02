@@ -66,8 +66,6 @@ final class WatchPartySession {
     private(set) var sharedStream: WatchPartyStream?
     private(set) var isSharingStream = false
     private(set) var activeHostStream: WatchPartyStream?
-    /// A received candidate is inert. The future UI must explicitly select it before resolution/playback.
-    var onStream: (@MainActor (WatchPartyStream?) -> Void)?
 
     private let remote: any WatchPartySessionRemote
     private let context: WatchPartyRequestContext
@@ -367,7 +365,8 @@ final class WatchPartySession {
         clock.reset()
     }
 
-    /// Call from the future service's foreground/auth-refresh transition, preserving PiP ownership.
+    /// Called by WatchPartyService.resume (the lobby's reconnect) and after a host's media change,
+    /// preserving PiP ownership.
     func reconnect() async throws {
         try checkContext()
         guard party != nil else { throw WatchPartySessionError.notReady }
@@ -410,8 +409,8 @@ final class WatchPartySession {
         }
     }
 
-    /// Called only by an explicit user approval after reviewing the link and all included headers.
-    /// No caller in the app invokes this yet; the future UI/runtime supplies the actual source origin.
+    /// Called only by an explicit user approval after reviewing the link and all included headers
+    /// (the player's Watch Party panel), which supplies the actual source origin.
     func approveStreamSharing(_ stream: WatchPartyStream, origin: WatchPartyStreamOrigin) throws -> WatchPartyStreamConsent {
         streamConsentNonce = nil
         try requireReady(generation)
@@ -494,7 +493,7 @@ final class WatchPartySession {
                                                connectionID: connectionID, revision: sharedStreamRevision)
     }
 
-    /// The future async resolver/player binding must recheck this after each suspension.
+    /// The async resolver and the player launch recheck this after each suspension.
     func isCurrentSharedStreamSelection(_ selection: WatchPartySharedStreamSelection) -> Bool {
         !Task.isCancelled && isCurrent(context) && connection == .ready && channel?.isConnected == true
             && selection.generation == generation && selection.connectionID == connectionID
@@ -507,10 +506,11 @@ final class WatchPartySession {
         sharedStreamRevision = UUID()
         isSharingStream = false
         activeHostStream = nil
-        if sharedStream != nil { sharedStream = nil; onStream?(nil) }
+        sharedStream = nil
     }
 
-    /// The future intent dispatcher calls this only after admitting a local user/coordinator action.
+    /// Called only after admitting a local user action (WatchPartyPlaybackBinding, room creation
+    /// in WatchPartyAppOwner) or a waiting-coordinator decision.
     /// Remote playback acceptance never calls publish, preventing echo loops.
     func publish(paused: Bool, positionMs: Int64, rate: Float, waiting: Bool = false) async throws {
         try checkContext()
@@ -960,7 +960,7 @@ final class WatchPartySession {
                 if sharedStream != message.stream {
                     sharedStream = message.stream
                     sharedStreamRevision = UUID()
-                    onStream?(sharedStream); notifyChange()
+                    notifyChange()
                 }
             case "chat":
                 guard let message = try? JSONDecoder().decode(WatchPartyChatMessage.self, from: data) else { return }

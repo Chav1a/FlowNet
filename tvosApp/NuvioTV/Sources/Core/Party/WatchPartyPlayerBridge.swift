@@ -37,8 +37,8 @@ struct WatchPartyPlayerReceipt {
     let appliedRate: Float
 }
 
-/// An execution boundary, not room policy. The future binding admits local intents / publishes
-/// receipts; remote/drift/waiting effects must never be republished merely because a sample changes.
+/// An execution boundary, not room policy. WatchPartyPlaybackBinding admits local intents and
+/// publishes receipts; remote/drift/waiting effects must never be republished merely because a sample changes.
 /// No transport to a room, timer polling, progress import or preference writes live here.
 @MainActor
 final class WatchPartyPlayerBridge {
@@ -112,7 +112,7 @@ final class WatchPartyPlayerBridge {
     }
 
     /// Serial compound operation: pause → seek confirmation → rate and final play/pause.
-    /// The origin is preserved for admission/publication by the future binding, not inferred from UI state.
+    /// The origin is preserved for admission/publication by WatchPartyPlaybackBinding, not inferred from UI state.
     func apply(_ effect: WatchPartyPlayerEffect, origin: WatchPartyEffectOrigin,
                isPauseOnly: Bool = false,
                isAdmitted: @escaping @MainActor () -> Bool = { true }) async throws -> WatchPartyPlayerReceipt {

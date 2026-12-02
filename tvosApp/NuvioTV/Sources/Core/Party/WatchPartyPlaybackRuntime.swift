@@ -199,5 +199,5 @@ final class WatchPartyPlaybackRuntime<Resource: AnyObject> {
 
 /// Create the model with an explicitly supplied PlaybackSessionCoordinator so an unrelated
 /// PictureInPictureManager.activeCoordinator cannot be adopted at a fresh Party launch.
-/// The opt-in PlayerView mount can consume this owner; app root and party binding are still pending.
+/// WatchPartyAppOwner owns one; WatchPartyPlayerMount pairs it with the player view.
 typealias WatchPartyPlayerRuntime = WatchPartyPlaybackRuntime<PlayerViewModel>
