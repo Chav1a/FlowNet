@@ -785,18 +785,8 @@ struct CollectionSourceResolver {
         provider: String,
         headers: [String: String]
     ) async throws -> (value: T, http: HTTPURLResponse) {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 15
-        for (name, value) in headers {
-            request.setValue(value, forHTTPHeaderField: name)
-        }
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw CollectionSourceError.invalidResponse(provider)
-        }
-        guard 200..<300 ~= http.statusCode else {
-            throw CollectionSourceError.requestFailed(provider, http.statusCode)
-        }
+        // Fork (FlowNet TV): the request and status check are requestData's (they were a copy).
+        let (data, http) = try await requestData(url, provider: provider, headers: headers)
         do {
             return (try JSONDecoder().decode(T.self, from: data), http)
         } catch {
