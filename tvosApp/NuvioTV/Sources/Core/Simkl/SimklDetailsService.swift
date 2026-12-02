@@ -93,10 +93,6 @@ enum SimklDetailsService {
             case .anime: return "anime"
             }
         }
-
-        var nuvioType: String {
-            self == .movie ? "movie" : "series"
-        }
     }
 
     private static func resolveMatch(for meta: NuvioMeta) async -> Match? {
@@ -211,10 +207,7 @@ private struct SimklDetailDTO: Decodable {
     }
 
     func toRelated(limit: Int) -> [RelatedTitle] {
-        (usersRecommendations ?? [])
-            .compactMap { $0.toRelatedTitle() }
-            .prefix(limit)
-            .map { $0 }
+        Array((usersRecommendations ?? []).compactMap { $0.toRelatedTitle() }.prefix(limit))
     }
 }
 

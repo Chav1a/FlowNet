@@ -59,15 +59,9 @@ enum TraktDetailsService {
         let route = "\(path.endpoint)/\(path.pathId)/related?extended=full,images"
         guard let data = await traktGET(route: route) else { return [] }
 
-        if path.endpoint == "movies",
-           let movies = try? JSONDecoder().decode([TraktRelatedMovieDTO].self, from: data) {
-            return movies.compactMap { $0.toRelatedTitle() }.prefix(limit).map { $0 }
-        }
-        if path.endpoint == "shows",
-           let shows = try? JSONDecoder().decode([TraktRelatedShowDTO].self, from: data) {
-            return shows.compactMap { $0.toRelatedTitle() }.prefix(limit).map { $0 }
-        }
-        return []
+        guard let related = try? JSONDecoder().decode([TraktRelatedDTO].self, from: data) else { return [] }
+        let type = path.endpoint == "shows" ? "series" : "movie"
+        return related.compactMap { $0.toRelatedTitle(type: type) }.prefix(limit).map { $0 }
     }
 
     // MARK: - Path resolution
@@ -86,11 +80,14 @@ enum TraktDetailsService {
             return Path(endpoint: endpoint, pathId: imdb)
         }
         if let tmdbId = meta.tmdbId, tmdbId > 0 {
-            if let imdb = await searchImdbViaTrakt(tmdbId: tmdbId, type: isSeries(meta.type) ? "show" : "movie") {
+            // Fork (FlowNet TV): one search serves both lookups; the slug fallback used to
+            // repeat the same request.
+            let ids = await searchViaTrakt(tmdbId: tmdbId, type: isSeries(meta.type) ? "show" : "movie")
+            if let imdb = imdbID(in: ids) {
                 return Path(endpoint: endpoint, pathId: imdb)
             }
-            // Trakt also accepts tmdb ids via search result slug; fall back to tmdb search id.
-            if let slug = await searchSlugViaTrakt(tmdbId: tmdbId, type: isSeries(meta.type) ? "show" : "movie") {
+            // Trakt also accepts a title's slug in place of its IMDb id.
+            if let slug = ids.lazy.compactMap(\.slug).first(where: { !$0.isEmpty }) {
                 return Path(endpoint: endpoint, pathId: slug)
             }
         }
@@ -101,38 +98,22 @@ enum TraktDetailsService {
         ["series", "show", "tv", "tvshow"].contains(type.lowercased())
     }
 
-    private static func searchImdbViaTrakt(tmdbId: Int, type: String) async -> String? {
+    /// The ids of every `type` ("movie" or "show") result Trakt's TMDB id search returns.
+    private static func searchViaTrakt(tmdbId: Int, type: String) async -> [TraktIdsDTO] {
         let route = "search/tmdb/\(tmdbId)?type=\(type)"
         guard let data = await traktGET(route: route, requireAuth: false),
               let results = try? JSONDecoder().decode([TraktSearchResultDTO].self, from: data) else {
-            return nil
+            return []
         }
-        for result in results {
-            if type == "movie", let imdb = result.movie?.ids?.imdb, imdb.hasPrefix("tt") {
-                return imdb
-            }
-            if type == "show", let imdb = result.show?.ids?.imdb, imdb.hasPrefix("tt") {
-                return imdb
-            }
-        }
-        return nil
+        return results.compactMap { (type == "movie" ? $0.movie : $0.show)?.ids }
     }
 
-    private static func searchSlugViaTrakt(tmdbId: Int, type: String) async -> String? {
-        let route = "search/tmdb/\(tmdbId)?type=\(type)"
-        guard let data = await traktGET(route: route, requireAuth: false),
-              let results = try? JSONDecoder().decode([TraktSearchResultDTO].self, from: data) else {
-            return nil
-        }
-        for result in results {
-            if type == "movie", let slug = result.movie?.ids?.slug, !slug.isEmpty { return slug }
-            if type == "show", let slug = result.show?.ids?.slug, !slug.isEmpty { return slug }
-        }
-        return nil
+    private static func imdbID(in ids: [TraktIdsDTO]) -> String? {
+        ids.lazy.compactMap(\.imdb).first { $0.hasPrefix("tt") }
     }
 
     static func resolveImdbID(tmdbId: Int, isSeries: Bool) async -> String? {
-        await searchImdbViaTrakt(tmdbId: tmdbId, type: isSeries ? "show" : "movie")
+        imdbID(in: await searchViaTrakt(tmdbId: tmdbId, type: isSeries ? "show" : "movie"))
     }
 
     static func resolveImdbFromSlug(_ slug: String, isSeries: Bool) async -> String? {
@@ -248,14 +229,16 @@ private struct TraktIdsDTO: Decodable {
     let tmdb: Int?
 }
 
-private struct TraktRelatedMovieDTO: Decodable {
+/// A movie or show in a `related` list; both arrive in the same shape.
+private struct TraktRelatedDTO: Decodable {
     let title: String?
     let year: Int?
     let overview: String?
     let ids: TraktIdsDTO?
     let images: TraktImagesDTO?
 
-    func toRelatedTitle() -> RelatedTitle? {
+    /// `type` is the card's type: "movie" or "series".
+    func toRelatedTitle(type: String) -> RelatedTitle? {
         let name = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !name.isEmpty else { return nil }
         let id = ids?.imdb.flatMap { $0.hasPrefix("tt") ? $0 : nil }
@@ -264,33 +247,7 @@ private struct TraktRelatedMovieDTO: Decodable {
         guard let id else { return nil }
         return RelatedTitle(
             id: id,
-            type: "movie",
-            name: name,
-            posterURL: (images?.poster?.first ?? images?.fanart?.first)?.normalizedTraktImageURL,
-            year: year.map(String.init),
-            rating: nil,
-            overview: overview
-        )
-    }
-}
-
-private struct TraktRelatedShowDTO: Decodable {
-    let title: String?
-    let year: Int?
-    let overview: String?
-    let ids: TraktIdsDTO?
-    let images: TraktImagesDTO?
-
-    func toRelatedTitle() -> RelatedTitle? {
-        let name = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !name.isEmpty else { return nil }
-        let id = ids?.imdb.flatMap { $0.hasPrefix("tt") ? $0 : nil }
-            ?? ids?.tmdb.map { "tmdb:\($0)" }
-            ?? ids?.slug.map { "trakt:\($0)" }
-        guard let id else { return nil }
-        return RelatedTitle(
-            id: id,
-            type: "series",
+            type: type,
             name: name,
             posterURL: (images?.poster?.first ?? images?.fanart?.first)?.normalizedTraktImageURL,
             year: year.map(String.init),
