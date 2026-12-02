@@ -153,13 +153,25 @@ final class ContinueWatchingAndPlayerSyncTests: XCTestCase {
 
     // MARK: - Continue Watching Sync Tests
 
+    /// Clearing a title (it was played again) removes its whole-title and episode dismissals and
+    /// leaves every other title's, in either form.
     func testClearRemovesEveryDismissalOfATitleAndKeepsOtherTitles() {
         ContinueWatchingDismissStore.dismiss(contentId: "tt-cleared")
+        ContinueWatchingDismissStore.dismiss(makeDismissalTestItem(contentId: "tt-cleared"))
         ContinueWatchingDismissStore.dismiss(contentId: "tt-kept")
+        ContinueWatchingDismissStore.dismiss(makeDismissalTestItem(contentId: "tt-kept-episode"))
 
         ContinueWatchingDismissStore.clear(contentId: "tt-cleared")
 
-        XCTAssertEqual(ContinueWatchingDismissStore.keys(profileId: dismissalTestProfileId), ["tt-kept|-1|-1"])
+        XCTAssertEqual(
+            ContinueWatchingDismissStore.keys(profileId: dismissalTestProfileId),
+            [
+                "tt-kept|-1|-1",
+                ContinueWatchingDismissStore.key(for: makeDismissalTestItem(contentId: "tt-kept-episode")),
+            ]
+        )
+        XCTAssertFalse(ContinueWatchingDismissStore.isDismissed(makeDismissalTestItem(contentId: "tt-cleared")))
+        XCTAssertTrue(ContinueWatchingDismissStore.isDismissed(makeDismissalTestItem(contentId: "tt-kept-episode")))
     }
 
     func testClearWithoutMatchingLocalDismissalDoesNotPostChangedNotification() {

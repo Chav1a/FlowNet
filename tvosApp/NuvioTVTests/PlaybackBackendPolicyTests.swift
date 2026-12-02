@@ -461,6 +461,11 @@ final class PlaybackBackendPolicyTests: XCTestCase {
         NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
 
         XCTAssertFalse(didSuspend, "Control Center or Siri dictation making the app inactive must not suspend playback")
+
+        // Leaving the app (Home, another app, sleep) suspends it, which saves the position.
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+
+        XCTAssertTrue(didSuspend, "Entering background must suspend playback")
     }
 
     func testAetherScreensaverAndMediaResetRecoveryPolicy() {
@@ -6293,6 +6298,26 @@ final class ContinueWatchingDismissStoreTests: XCTestCase {
             ContinueWatchingDismissStore.isDismissed(episodeTwo),
             "removing one episode must not hide the show's next episode"
         )
+    }
+
+    /// Dismissals belong to their profile: another profile sees none, and switching back keeps them.
+    func testDismissalsArePerProfileAndSurviveSwitchingBack() {
+        let meta = makeSeries()
+        let item = makeItem(meta: meta, season: 1, episode: 1)
+        ContinueWatchingDismissStore.dismiss(item)
+        ContinueWatchingDismissStore.dismiss(contentId: meta.id)
+        let localKeys = ContinueWatchingDismissStore.keys()
+        XCTAssertFalse(localKeys.isEmpty)
+
+        let other = "\(profileId)-other"
+        ContinueWatchingStore.setActiveProfile(other)
+        defer { ContinueWatchingStore.eraseProfile(other) }
+        XCTAssertTrue(ContinueWatchingDismissStore.keys().isEmpty)
+        XCTAssertFalse(ContinueWatchingDismissStore.isDismissed(item))
+        ContinueWatchingStore.setActiveProfile(profileId)
+
+        XCTAssertEqual(ContinueWatchingDismissStore.keys(), localKeys)
+        XCTAssertTrue(ContinueWatchingDismissStore.isDismissed(item))
     }
 
     func testDismissedMovieStaysDismissed() {
