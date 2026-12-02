@@ -17,6 +17,8 @@ final class ICloudSettingsSyncManager: ObservableObject {
     static let iCloudSettingsDidSyncNotification = Notification.Name("nuvio.tv.icloud.settingsDidSync")
 
     private static let profileSettingsPrefix = "nuvio.icloud.profile.settings."
+    /// Fork (FlowNet TV): the one profile payload synced, the Main profile.
+    private static let mainSettingsKey = profileSettingsPrefix + Profile.mainID
     private static let globalSettingsKey = "nuvio.icloud.global.settings"
     private static let cloudTimestampKey = "nuvio.icloud.lastModified"
 
@@ -56,11 +58,10 @@ final class ICloudSettingsSyncManager: ObservableObject {
         }
     }
 
-    /// Fork (FlowNet TV): iCloud Settings Sync belongs to a Nuvio Account. Nothing is pushed to or pulled
-    /// from iCloud while Local Account is in use, or before an account is established (the welcome
-    /// screen, a Change Account), whatever the switch says.
+    /// Fork (FlowNet TV): iCloud Settings Sync belongs to the Main profile. Nothing is pushed to or
+    /// pulled from iCloud while another profile, or no profile, is active, whatever the switch says.
     var isActive: Bool {
-        isEnabled && FlowNetAccountMode.current == .nuvio
+        isEnabled && ProfileSettings.activeProfileID == Profile.mainID
     }
 
     /// Whether `start()` has registered the iCloud and UserDefaults observers.
@@ -158,10 +159,8 @@ final class ICloudSettingsSyncManager: ObservableObject {
         let store = NSUbiquitousKeyValueStore.default
         var localPayloads: [String: [String: Any]] = [:]
 
-        for profileId in collectProfileIds() {
-            let profileDefaults = ProfileSettings.store(for: profileId)
-            localPayloads["\(Self.profileSettingsPrefix)\(profileId)"] = extractSettingsPayload(from: profileDefaults)
-        }
+        // Only Main's settings: a secondary profile's never enter the payload.
+        localPayloads[Self.mainSettingsKey] = extractSettingsPayload(from: ProfileSettings.store(for: Profile.mainID))
 
         // Global settings in UserDefaults.standard
         localPayloads[Self.globalSettingsKey] = extractSettingsPayload(from: .standard)
@@ -261,16 +260,11 @@ final class ICloudSettingsSyncManager: ObservableObject {
         var changedAny = false
         let allCloudKeys = store.dictionaryRepresentation.keys
 
-        // Apply profile-scoped settings
-        for key in allCloudKeys where key.hasPrefix(Self.profileSettingsPrefix) {
-            if let changedKeys, !changedKeys.contains(key) {
-                continue
-            }
-            let profileId = String(key.dropFirst(Self.profileSettingsPrefix.count))
-            guard !profileId.isEmpty, let dict = store.dictionary(forKey: key) else { continue }
-
-            let profileDefaults = ProfileSettings.store(for: profileId)
-            if applySettingsPayload(dict, to: profileDefaults) { changedAny = true }
+        // Apply Main's settings; every other profile's stay on this Apple TV.
+        if allCloudKeys.contains(Self.mainSettingsKey),
+           changedKeys == nil || (changedKeys?.contains(Self.mainSettingsKey) ?? false),
+           let dict = store.dictionary(forKey: Self.mainSettingsKey) {
+            if applySettingsPayload(dict, to: ProfileSettings.store(for: Profile.mainID)) { changedAny = true }
             appliedAny = true
         }
 
@@ -297,14 +291,6 @@ final class ICloudSettingsSyncManager: ObservableObject {
     }
 
     // MARK: - Helpers
-
-    private func collectProfileIds() -> Set<String> {
-        var ids: Set<String> = ["guest", "default", "1", "2", "3", "4", "5", "6"]
-        if let active = ProfileSettings.activeProfileID {
-            ids.insert(active)
-        }
-        return ids
-    }
 
     func extractSettingsPayload(from defaults: UserDefaults) -> [String: Any] {
         var payload: [String: Any] = [:]

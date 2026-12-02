@@ -28,67 +28,6 @@ final class ReuseLastLinkTests: XCTestCase {
 
     // MARK: - Sync Key Mappings (Parity with Android TV and Mobile)
 
-    func testSyncKeyMappingsCoverage() {
-        let localKeys = PlayerSettingsSyncMapper.localToRemoteKeyMappings.map(\.local)
-        XCTAssertTrue(localKeys.contains(SettingsKey.reuseLastLink))
-        XCTAssertTrue(localKeys.contains(SettingsKey.reuseLastLinkCacheHours))
-
-        let remoteKeys = PlayerSettingsSyncMapper.remoteToLocalKeyMappings.map(\.remote)
-        XCTAssertTrue(remoteKeys.contains("stream_reuse_last_link_enabled"))
-        XCTAssertTrue(remoteKeys.contains("stream_reuse_last_link_cache_hours"))
-    }
-
-    func testSyncPayloadExportAndImport() {
-        testStore.set(true, forKey: SettingsKey.reuseLastLink)
-        testStore.set(48, forKey: SettingsKey.reuseLastLinkCacheHours)
-
-        let exported = PlayerSettingsSyncMapper.exportPayload(
-            localProfileId: testProfileID,
-            existing: nil,
-            encodeValue: { value in
-                if let boolVal = value as? Bool {
-                    return ["type": "boolean", "value": boolVal]
-                }
-                if let intVal = value as? Int {
-                    return ["type": "int", "value": intVal]
-                }
-                return nil
-            }
-        )
-
-        let enabledEntry = exported["stream_reuse_last_link_enabled"] as? [String: Any]
-        XCTAssertEqual(enabledEntry?["value"] as? Bool, true)
-
-        let hoursEntry = exported["stream_reuse_last_link_cache_hours"] as? [String: Any]
-        XCTAssertEqual(hoursEntry?["value"] as? Int, 48)
-
-        // Test Import
-        let importProfileID = "test-profile-import-\(UUID().uuidString)"
-        let importStore = ProfileSettings.store(for: importProfileID)
-
-        let remotePayload: [String: Any] = [
-            "stream_reuse_last_link_enabled": [
-                "type": "boolean",
-                "value": true
-            ],
-            "stream_reuse_last_link_cache_hours": [
-                "type": "int",
-                "value": 72
-            ]
-        ]
-
-        PlayerSettingsSyncMapper.importPayload(
-            remotePayload,
-            localProfileId: importProfileID,
-            decodeValue: { dict in dict["value"] }
-        )
-
-        XCTAssertEqual(importStore.bool(forKey: SettingsKey.reuseLastLink), true)
-        XCTAssertEqual(importStore.integer(forKey: SettingsKey.reuseLastLinkCacheHours), 72)
-
-        importStore.removePersistentDomain(forName: "nuvio.profile.\(importProfileID)")
-    }
-
     // MARK: - LastPlaybackStreamStore Dynamic TTL
 
     func testEffectiveTTLWhenReuseDisabledUsesDefaultTwoHours() {

@@ -114,25 +114,6 @@ final class AddonCatalogRemovalTests: XCTestCase {
         XCTAssertEqual(TVHomeCatalogOrder.snapshotRows(in: settings).map(\.id), [b.id])
     }
 
-    func testStaleRemoteCatalogLayoutIsFilteredAndReinstallClearsRemoval() throws {
-        let (id, settings) = profile()
-        install(settings)
-        TVHomeCatalogOrder.writeSnapshotRows([row("a", url: aURL)], in: settings)
-        removeA(settings)
-        let payload = HomeCatalogSyncPayload(dictionary: ["items": [
-            ["addon_id": "a", "type": "movie", "catalog_id": "top", "enabled": false, "order": 0],
-            ["is_collection": true, "collection_id": "keep", "enabled": true, "order": 1]
-        ]])
-        _ = NuvioSyncManager.applyHomeCatalogSettings(payload, localProfileId: id)
-        XCTAssertEqual(try keys(SettingsKey.homeCatalogSyncedOrder, in: settings), ["collection_keep"])
-        install(settings)
-        XCTAssertTrue(AddonCatalogRemovalStore.context(in: settings).addonIDs.isEmpty)
-        let fresh = row("a", url: aURL)
-        TVHomeCatalogOrder.writeSnapshotRows([fresh], in: settings)
-        XCTAssertEqual(TVHomeCatalogOrder.snapshotRows(in: settings).map(\.id), [fresh.id])
-        XCTAssertEqual(try keys(SettingsKey.homeCatalogDisabled, in: settings), [])
-    }
-
     func testRemovalInOneProfileDoesNotChangeAnotherProfile() throws {
         let (_, other) = profile()
         install(other)
@@ -225,38 +206,6 @@ final class AddonCatalogRemovalTests: XCTestCase {
         XCTAssertTrue(AddonCatalogRemovalStore.context(in: settings).addonIDs.isEmpty)
     }
 
-    func testGenericProfileSettingsSyncNeverExportsOrOverwritesInstalledAddons() {
-        let (id, settings) = profile()
-        install(settings)
-        settings.set("Modern", forKey: SettingsKey.homeLayout)
-
-        let client = NuvioAPIClient()
-        let exported = client.exportSettings(localProfileId: id)
-        XCTAssertNil(exported[SettingsKey.streamAddonManifestStates])
-        XCTAssertNil(exported[SettingsKey.streamAddonManifestURL])
-        XCTAssertNil(exported[SettingsKey.streamAddonManifestURLs])
-        XCTAssertNotNil(exported[SettingsKey.homeLayout])
-
-        let snapshot = ProfileSettingsSnapshot.capture(for: id)
-        XCTAssertNil(snapshot[SettingsKey.streamAddonManifestStates])
-        XCTAssertNil(snapshot[SettingsKey.streamAddonManifestURL])
-        XCTAssertNil(snapshot[SettingsKey.streamAddonManifestURLs])
-
-        // A stale/empty tvos_settings blob from another device must not wipe installed add-ons.
-        client.importSettings([
-            SettingsKey.streamAddonManifestStates: ["type": "string", "value": "[]"],
-            SettingsKey.streamAddonManifestURL: ["type": "string", "value": ""],
-            SettingsKey.streamAddonManifestURLs: ["type": "string", "value": ""],
-            SettingsKey.homeLayout: ["type": "string", "value": "Grid"]
-        ], localProfileId: id)
-
-        XCTAssertEqual(
-            CinemetaCatalogRepository.configuredStreamAddonPreferences(in: settings).map(\.url),
-            [aURL, bURL]
-        )
-        XCTAssertEqual(settings.string(forKey: SettingsKey.homeLayout), "Grid")
-    }
-
     @MainActor
     func testICloudSettingsSyncNeverExportsOrOverwritesInstalledAddons() {
         let (_, settings) = profile()
@@ -285,30 +234,4 @@ final class AddonCatalogRemovalTests: XCTestCase {
         XCTAssertEqual(settings.string(forKey: SettingsKey.homeLayout), "Classic")
     }
 
-    func testMalformedRemoteAddonsDoNotWipeInstalledAddons() {
-        let (id, settings) = profile()
-        install(settings)
-
-        let client = NuvioAPIClient()
-        XCTAssertThrowsError(try client.applyAddons([
-            RemoteAddon(url: "", enabled: true, sortOrder: 0),
-            RemoteAddon(url: "   ", enabled: true, sortOrder: 1)
-        ], localProfileId: id))
-
-        XCTAssertEqual(
-            CinemetaCatalogRepository.configuredStreamAddonPreferences(in: settings).map(\.url),
-            [aURL, bURL]
-        )
-    }
-
-    @MainActor
-    func testAddonPushIsBlockedUntilAddonPullCompletesForProfile() {
-        let syncManager = NuvioSyncManager()
-        let key = "user-1:1"
-        XCTAssertFalse(syncManager.canPushAddonPreferences(forSyncKey: key))
-
-        syncManager.completedAddonPullKeys.insert(key)
-        XCTAssertTrue(syncManager.canPushAddonPreferences(forSyncKey: key))
-        XCTAssertFalse(syncManager.canPushAddonPreferences(forSyncKey: "user-1:2"))
-    }
 }

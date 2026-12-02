@@ -185,7 +185,7 @@ struct ProviderLoginGlassButton: View {
                 .foregroundColor(isFocused || isPrimary ? .black : .white)
                 .padding(.horizontal, 34)
                 .frame(height: 58)
-                .loginGlassCapsule(
+                .glassCapsuleChrome(
                     highlighted: isFocused,
                     prominent: isPrimary
                 )

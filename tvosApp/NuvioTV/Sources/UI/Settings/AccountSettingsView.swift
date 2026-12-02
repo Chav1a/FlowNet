@@ -1,58 +1,32 @@
 import SwiftUI
 
+/// Settings → Profile: the active profile's name, avatar colour, PIN and deletion, the profile
+/// selection preferences, and (Main only) iCloud Settings Sync.
 struct AccountSettingsView: View {
     let accentColor: Color
     let activeProfile: Profile?
-    let accountEmail: String?
-    let isAuthenticated: Bool
-    let sessionNeedsReauthentication: Bool
     let onChangeProfileName: ((String, String) -> Void)?
     let onChangeProfileAvatar: ((String, String) -> Void)?
-    let onChangeProfileBackground: ((String, String?, String?) -> Void)?
     let onChangeProfilePin: ((String, String?, String?) async -> Bool)?
     let onVerifyProfilePin: ((String, String) async -> Bool)?
-    let onSignIn: (() -> Void)?
-    let onSignOut: (() -> Void)?
     let onSwitchProfile: (() -> Void)?
     let onPresentPin: (ProfilePinSheetMode) -> Void
-    /// Fork (FlowNet TV): deletes the active profile of a Local Account (a Nuvio Account manages its
-    /// profiles on the account).
+    /// Fork (FlowNet TV): deletes the active profile; never offered for Main.
     var onDeleteProfile: ((String) -> Void)? = nil
-    /// Fork (FlowNet TV): Change Account in a Nuvio Account, without signing out.
-    var onChangeAccount: (() -> Void)? = nil
 
-    @AppStorage(SettingsKey.profileName) private var profileName = "Nuvio User"
+    @AppStorage(SettingsKey.profileName) private var profileName = "Profile"
     @AppStorage(SettingsKey.profileAutoSelectLast, store: .standard) private var autoSelectLastProfile = true
     @AppStorage(SettingsKey.profileRequireSelectionAfterBackground, store: .standard)
     private var requireProfileSelectionAfterBackground = false
-    @AppStorage(SettingsKey.accountSyncWatchState) private var syncWatchState = true
     @AppStorage(SettingsKey.iCloudSyncEnabled, store: .standard) private var iCloudSyncEnabled = false
     @ObservedObject private var iCloudSyncManager = ICloudSettingsSyncManager.shared
     @State private var editableProfileName = ""
     @State private var showingAvatarPicker = false
-    @State private var showingBackgroundPicker = false
-    @State private var confirmingSignOut = false
     @State private var confirmingProfileDeletion = false
 
-    /// Fork (FlowNet TV): Local Account, chosen on the welcome screen.
-    private var isLocalAccount: Bool { !isAuthenticated && FlowNetAccountMode.isLocal }
-
-    /// A Local Account profile other than the primary one can be deleted here.
+    /// Any profile but Main can be deleted here.
     private var canDeleteProfile: Bool {
-        isLocalAccount && onDeleteProfile != nil && activeProfile.map { !$0.isAdmin } == true
-    }
-
-    private var accountStatusText: String {
-        guard isAuthenticated else {
-            return L10n.string("tvos_account_not_signed_in", fallback: "Not Signed In")
-        }
-        if sessionNeedsReauthentication {
-            return L10n.string(
-                "tvos_account_session_expired",
-                fallback: "Signed In — session expired, sign in again to resume syncing"
-            )
-        }
-        return L10n.string("tvos_account_signed_in", fallback: "Signed In")
+        onDeleteProfile != nil && activeProfile.map { !$0.isMain } == true
     }
 
     var body: some View {
@@ -60,13 +34,14 @@ struct AccountSettingsView: View {
             SettingsGroup(
                 title: L10n.string("settings_profiles", fallback: "Profiles"),
                 subtitle: L10n.string(
-                    "profile_subtitle",
-                    fallback: "Manage user profiles for this account"
+                    "flownet_profile_subtitle",
+                    fallback: "Profiles on this Apple TV, each with its own settings, library and history"
                 )
             ) {
                 HStack(spacing: 22) {
                     ProfileAvatarView(
-                        avatarId: activeProfile?.avatarId ?? ProfileAvatarCatalog.defaultId,
+                        name: displayProfileName,
+                        avatarId: activeProfile?.avatarId ?? ProfileAvatarPalette.defaultID,
                         size: 84
                     )
 
@@ -98,8 +73,8 @@ struct AccountSettingsView: View {
                 SettingsActionRow(
                     title: L10n.string("profile_change", fallback: "Switch Profile"),
                     subtitle: L10n.string(
-                        "profile_change_subtitle",
-                        fallback: "Switch to another profile on this account"
+                        "flownet_profile_change_subtitle",
+                        fallback: "Switch to another profile on this Apple TV"
                     ),
                     value: L10n.string("profile_switch_label", fallback: "Switch"),
                     accentColor: accentColor
@@ -128,10 +103,10 @@ struct AccountSettingsView: View {
                 .disabled(activeProfile == nil || onChangeProfileName == nil)
 
                 SettingsActionRow(
-                    title: L10n.string("profile_choose_avatar", fallback: "Choose Avatar"),
+                    title: L10n.string("profile_avatar_color_title", fallback: "Colour"),
                     subtitle: L10n.string(
-                        "tvos_profile_avatar_subtitle",
-                        fallback: "Choose the avatar shown across FlowNet"
+                        "flownet_profile_avatar_color_subtitle",
+                        fallback: "The colour of this profile's avatar"
                     ),
                     value: L10n.string("profile_edit_label", fallback: "Edit"),
                     accentColor: accentColor
@@ -140,20 +115,6 @@ struct AccountSettingsView: View {
                 }
                 .opacity(activeProfile != nil && onChangeProfileAvatar != nil ? 1 : 0.46)
                 .disabled(activeProfile == nil || onChangeProfileAvatar == nil)
-
-                SettingsActionRow(
-                    title: L10n.string("profile_background_title", fallback: "Profile Background"),
-                    subtitle: L10n.string(
-                        "profile_background_subtitle",
-                        fallback: "Personalize profile selection with supporter animated backgrounds or custom URLs"
-                    ),
-                    value: currentBackgroundLabel,
-                    accentColor: accentColor
-                ) {
-                    showingBackgroundPicker = true
-                }
-                .opacity(activeProfile != nil && onChangeProfileBackground != nil ? 1 : 0.46)
-                .disabled(activeProfile == nil || onChangeProfileBackground == nil)
 
                 SettingsToggleRow(
                     title: L10n.string("profile_pin_title", fallback: "Profile PIN lock"),
@@ -209,151 +170,49 @@ struct AccountSettingsView: View {
                 }
             }
 
-            SettingsGroup(
-                title: L10n.string("settings_account", fallback: "Account"),
-                subtitle: L10n.string(
-                    "settings_account_section_subtitle",
-                    fallback: "Account and sync status"
-                )
-            ) {
-                // Fork (FlowNet TV): Nuvio Account or Local Account, as chosen on the welcome screen.
-                if isAuthenticated || isLocalAccount {
-                    SettingsInfoRow(
-                        title: L10n.string("settings_account", fallback: "Account"),
-                        value: (isAuthenticated ? FlowNetAccountMode.nuvio : .local).title
-                    )
-                }
-
-                // A session the server will no longer renew still reads as
-                // authenticated locally, so "Signed In" would be the one thing
-                // on screen contradicting an account that syncs nothing.
-                if !isLocalAccount {
-                    SettingsInfoRow(
-                        title: L10n.string("tvos_account_status", fallback: "Status"),
-                        value: accountStatusText
-                    )
-                }
-
-                if let accountEmail, !accountEmail.isEmpty {
-                    SettingsInfoRow(
-                        title: L10n.string("tvos_account_email", fallback: "Email"),
-                        value: accountEmail
-                    )
-                }
-
-                // Fork (FlowNet TV): Local Account syncs nothing; its data stays on this Apple TV.
-                if !isLocalAccount {
-                SettingsToggleRow(
-                    title: L10n.string(
-                        "tvos_account_sync_watched",
-                        fallback: "Sync Watched State"
-                    ),
+            // Fork (FlowNet TV): iCloud Settings Sync belongs to the Main profile.
+            if activeProfile?.isMain == true {
+                SettingsGroup(
+                    title: L10n.string("flownet_icloud_title", fallback: "iCloud"),
                     subtitle: L10n.string(
-                        "tvos_account_sync_watched_subtitle",
-                        fallback: "Keep watched history, resume points, and library state eligible for sync"
-                    ),
-                    isOn: $syncWatchState,
-                    accentColor: accentColor
-                )
-
-                SettingsToggleRow(
-                    title: L10n.string(
-                        "tvos_account_icloud_sync",
-                        fallback: "iCloud Settings Sync"
-                    ),
-                    subtitle: L10n.string(
-                        "tvos_account_icloud_sync_subtitle",
-                        fallback: "Sync themes, layout, player preferences, and integration keys across Apple TVs on this iCloud account"
-                    ),
-                    isOn: $iCloudSyncEnabled,
-                    accentColor: accentColor
-                )
-
-                if iCloudSyncEnabled {
-                    SettingsActionRow(
-                        title: L10n.string("tvos_settings_icloud_sync_now", fallback: "Sync Now"),
-                        subtitle: L10n.string(
-                            "tvos_settings_icloud_sync_now_subtitle",
-                            fallback: "Push and pull the latest settings to and from iCloud"
-                        ),
-                        value: L10n.string("action_sync", fallback: "Sync"),
-                        accentColor: accentColor,
-                        action: {
-                            ICloudSettingsSyncManager.shared.syncNow()
-                        }
+                        "flownet_icloud_subtitle",
+                        fallback: "The Main profile's settings, with the Apple Account on this Apple TV"
                     )
-
-                    if let lastSync = iCloudSyncManager.lastSyncDate {
-                        SettingsInfoRow(
-                            title: L10n.string("tvos_settings_icloud_last_sync", fallback: "Last iCloud Sync"),
-                            value: DateFormatter.localizedString(from: lastSync, dateStyle: .short, timeStyle: .medium)
-                        )
-                    }
-                }
-                }
-
-                if isAuthenticated {
-                    if sessionNeedsReauthentication {
-                        SettingsActionRow(
-                            title: L10n.string("reauth_action_title", fallback: "Reconnect Account"),
-                            subtitle: L10n.string(
-                                "reauth_action_subtitle",
-                                fallback: "Your session expired. Scan QR or sign in to resume sync"
-                            ),
-                            value: L10n.string("tvos_account_sign_in", fallback: "Sign In"),
-                            accentColor: Color(red: 1.0, green: 0.72, blue: 0.2)
-                        ) {
-                            onSignIn?()
-                        }
-                        .opacity(onSignIn != nil ? 1 : 0.46)
-                        .disabled(onSignIn == nil)
-                    }
-
-                    // Fork (FlowNet TV): switch to Local Account and back without signing out; the Nuvio
-                    // Account, session included, is kept on this Apple TV meanwhile.
-                    if let onChangeAccount {
-                        SettingsActionRow(
-                            title: L10n.string("flownet_account_change", fallback: "Change Account"),
-                            subtitle: L10n.string(
-                                "flownet_account_change_nuvio_subtitle",
-                                fallback: "Switch to Local Account and back without signing out of this Nuvio Account"
-                            ),
-                            value: L10n.string("flownet_account_change_action", fallback: "Change"),
-                            accentColor: accentColor
-                        ) {
-                            onChangeAccount()
-                        }
-                    }
-
-                    SettingsActionRow(
-                        title: L10n.string("tvos_account_sign_out", fallback: "Sign Out"),
-                        subtitle: L10n.string(
-                            "tvos_account_sign_out_subtitle",
-                            fallback: "Remove this Nuvio account from this Apple TV"
+                ) {
+                    SettingsToggleRow(
+                        title: L10n.string(
+                            "tvos_account_icloud_sync",
+                            fallback: "iCloud Settings Sync"
                         ),
-                        value: L10n.string("action_disconnect", fallback: "Disconnect"),
-                        accentColor: Color(red: 1.0, green: 0.43, blue: 0.43)
-                    ) {
-                        confirmingSignOut = true
-                    }
-                    .opacity(onSignOut != nil ? 1 : 0.46)
-                    .disabled(onSignOut == nil)
-                } else {
-                    // Fork (FlowNet TV): back to the welcome screen, to choose a Nuvio Account or
-                    // keep the Local Account.
-                    SettingsActionRow(
-                        title: L10n.string("flownet_account_change", fallback: "Change Account"),
                         subtitle: L10n.string(
-                            "flownet_account_change_subtitle",
-                            fallback: "Choose a Nuvio Account to sync across your devices, or keep using Local Account"
+                            "flownet_icloud_sync_subtitle",
+                            fallback: "Sync the Main profile's settings across Apple TVs on this iCloud account"
                         ),
-                        value: L10n.string("flownet_account_change_action", fallback: "Change"),
+                        isOn: $iCloudSyncEnabled,
                         accentColor: accentColor
-                    ) {
-                        onSignIn?()
+                    )
+
+                    if iCloudSyncEnabled {
+                        SettingsActionRow(
+                            title: L10n.string("tvos_settings_icloud_sync_now", fallback: "Sync Now"),
+                            subtitle: L10n.string(
+                                "tvos_settings_icloud_sync_now_subtitle",
+                                fallback: "Push and pull the latest settings to and from iCloud"
+                            ),
+                            value: L10n.string("action_sync", fallback: "Sync"),
+                            accentColor: accentColor,
+                            action: {
+                                ICloudSettingsSyncManager.shared.syncNow()
+                            }
+                        )
+
+                        if let lastSync = iCloudSyncManager.lastSyncDate {
+                            SettingsInfoRow(
+                                title: L10n.string("tvos_settings_icloud_last_sync", fallback: "Last iCloud Sync"),
+                                value: DateFormatter.localizedString(from: lastSync, dateStyle: .short, timeStyle: .medium)
+                            )
+                        }
                     }
-                    .opacity(onSignIn != nil ? 1 : 0.46)
-                    .disabled(onSignIn == nil)
                 }
             }
         }
@@ -374,45 +233,15 @@ struct AccountSettingsView: View {
             ))
         }
         .onChange(of: activeProfile) { _, _ in refreshEditableName() }
-        // Signing out removes the account and its local data from this Apple
-        // TV, so it is confirmed first, as on Android.
-        .alert(
-            L10n.string("account_sign_out_confirm_title", fallback: "Sign out?"),
-            isPresented: $confirmingSignOut
-        ) {
-            Button(L10n.string("action_cancel", fallback: "Cancel"), role: .cancel) {}
-            Button(L10n.string("tvos_account_sign_out", fallback: "Sign Out"), role: .destructive) {
-                onSignOut?()
-            }
-        } message: {
-            Text(L10n.string(
-                "account_sign_out_confirm_subtitle",
-                fallback: "You will need to sign in again to sync library, watch progress, addons, and plugins on this device."
-            ))
-        }
         .sheet(isPresented: $showingAvatarPicker) {
             if let profile = activeProfile {
                 ProfileAvatarPickerSheet(
                     isPresented: $showingAvatarPicker,
                     title: displayProfileName,
-                    selectedAvatarId: profile.avatarId.isEmpty
-                        ? ProfileAvatarCatalog.defaultId
-                        : profile.avatarId
+                    profileName: displayProfileName,
+                    selectedAvatarId: profile.avatarId
                 ) { avatarId in
                     onChangeProfileAvatar?(profile.id, avatarId)
-                }
-            }
-        }
-        .sheet(isPresented: $showingBackgroundPicker) {
-            if let profile = activeProfile {
-                ProfileBackgroundPickerSheet(
-                    isPresented: $showingBackgroundPicker,
-                    title: displayProfileName,
-                    standardColor: profileColor(for: profile),
-                    initialBackgroundId: profile.profileBackgroundId,
-                    initialBackgroundUrl: profile.profileBackgroundUrl
-                ) { backgroundId, backgroundUrl in
-                    onChangeProfileBackground?(profile.id, backgroundId, backgroundUrl)
                 }
             }
         }
@@ -421,31 +250,8 @@ struct AccountSettingsView: View {
         }
     }
 
-    private var currentBackgroundLabel: String {
-        guard let profile = activeProfile else {
-            return L10n.string("profile_background_normal", fallback: "Standard")
-        }
-        let custom = profile.profileBackgroundUrl?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !custom.isEmpty {
-            return L10n.string("profile_background_custom", fallback: "Custom")
-        }
-        if let bgId = profile.profileBackgroundId?.trimmingCharacters(in: .whitespacesAndNewlines), !bgId.isEmpty {
-            return ProfileBackgroundCatalogStore.shared.item(for: bgId)?.displayName ?? bgId
-        }
-        return L10n.string("profile_background_normal", fallback: "Standard")
-    }
-
-    private func profileColor(for profile: Profile) -> Color {
-        if let item = AvatarCatalogStore.shared.item(for: profile.avatarId),
-           let bgHex = item.bgColor, !bgHex.isEmpty {
-            return Color(hex: bgHex)
-        }
-        return Color(hex: "#1E88E5")
-    }
-
     private var displayProfileName: String {
-        if !isAuthenticated, activeProfile == nil { return L10n.string("tvos_settings_nuvio_guest", fallback: "Nuvio Guest") }
-        return ProfileDisplayName.resolve(profile: activeProfile, settingsName: profileName)
+        ProfileDisplayName.resolve(profile: activeProfile, settingsName: profileName)
     }
 
     private var isPinProtected: Bool {
@@ -557,7 +363,7 @@ struct ProfilePinManagementView: View {
             }
             .frame(width: 520)
             .padding(48)
-            .loginGlassPanel()
+            .glassPanelChrome()
             .overlay {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .stroke(Color.white.opacity(0.12), lineWidth: 1)
@@ -673,7 +479,7 @@ struct PinDeleteButton: View {
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundColor(isFocused ? .black : .white)
                 .frame(width: 80, height: 80)
-                .loginGlassCapsule(highlighted: isFocused)
+                .glassCapsuleChrome(highlighted: isFocused)
         }
         .buttonStyle(PosterCardButtonStyle())
         .focused($isFocused)
@@ -695,7 +501,7 @@ struct PinSheetActionButton: View {
                 .foregroundColor(isFocused ? .black : .white)
                 .padding(.horizontal, 30)
                 .frame(height: 56)
-                .loginGlassCapsule(highlighted: isFocused)
+                .glassCapsuleChrome(highlighted: isFocused)
         }
         .buttonStyle(PosterCardButtonStyle())
         .focused($isFocused)

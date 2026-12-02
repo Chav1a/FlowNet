@@ -2,10 +2,10 @@ import CoreGraphics
 import Foundation
 
 /// Seek-preview storyboards from Seekr (https://seekr.tv), with the profile's API key
-/// (Settings → Playback → Seekr API Key, kept in the Nuvio account with the other
-/// settings). One lookup per title and file length gives a signed WebVTT whose cues
-/// point at 320×180 tiles in JPEG sprite sheets, which `WebVTTStoryboardProvider`
-/// reads. A title Seekr doesn't have leaves the previews to the player.
+/// (Settings → Playback → Seekr API Key, kept in the profile's settings on this Apple
+/// TV). One lookup per title and file length gives a signed WebVTT whose cues point at
+/// 320×180 tiles in JPEG sprite sheets, which `WebVTTStoryboardProvider` reads.
+/// A title Seekr doesn't have leaves the previews to the player.
 ///
 /// Public beta limits per key: 2 requests a second, 5,000 lookups, 20 movies and
 /// 70 episodes a day. A lookup is reused while its URLs are valid, a title without

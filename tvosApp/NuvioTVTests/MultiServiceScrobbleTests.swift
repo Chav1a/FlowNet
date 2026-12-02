@@ -155,19 +155,6 @@ final class MultiServiceScrobbleTests: XCTestCase {
         XCTAssertFalse(RemoteTrackingState.shouldSaveNuvioSyncPlayback(usesRemoteProgress: true, in: otherStore))
     }
 
-    func testNuvioSyncMirrorOwnershipDoesNotEnableAccountSyncMaster() {
-        let store = ProfileSettings.current
-        authenticateTrakt(in: store)
-        store.set(TraktWatchProgressSource.trakt.rawValue, forKey: SettingsKey.traktWatchProgressSource)
-        XCTAssertFalse(NuvioSyncManager.ownsWatchState(for: testProfileID))
-
-        store.set(true, forKey: SettingsKey.nuvioSyncScrobbleEnabled)
-        XCTAssertTrue(NuvioSyncManager.ownsWatchState(for: testProfileID))
-        store.set(false, forKey: SettingsKey.accountSyncWatchState)
-        XCTAssertFalse(NuvioSyncManager.watchStateSyncEnabled(for: testProfileID))
-        XCTAssertEqual(store.object(forKey: SettingsKey.accountSyncWatchState) as? Bool, false)
-    }
-
     func testRemotePlaybackSavesMeasuredNuvioProgressOnlyWhenMirrorIsEnabled() throws {
         let store = ProfileSettings.current
         authenticateTrakt(in: store)

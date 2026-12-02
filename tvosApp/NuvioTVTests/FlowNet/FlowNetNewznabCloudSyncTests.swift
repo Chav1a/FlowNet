@@ -21,7 +21,6 @@ final class FlowNetNewznabCloudSyncTests: XCTestCase {
 
     private var suiteNames: [String] = []
     private var savedStorage: BuiltInUsenetStore.Storage!
-    private var savedMode: String?
     private var cloud: FakeCloud!
 
     override func setUp() {
@@ -33,17 +32,11 @@ final class FlowNetNewznabCloudSyncTests: XCTestCase {
             write: { data, scope in box.lock.lock(); box.items[scope] = data; box.lock.unlock(); return true },
             delete: { scope in box.lock.lock(); box.items[scope] = nil; box.lock.unlock() })
         cloud = FakeCloud()
-        savedMode = UserDefaults.standard.string(forKey: FlowNetAccountMode.key)
     }
 
     override func tearDown() {
         BuiltInUsenetStore.storage = savedStorage
         suiteNames.forEach(UserDefaults.standard.removePersistentDomain)
-        if let savedMode {
-            UserDefaults.standard.set(savedMode, forKey: FlowNetAccountMode.key)
-        } else {
-            UserDefaults.standard.removeObject(forKey: FlowNetAccountMode.key)
-        }
         super.tearDown()
     }
 
@@ -123,7 +116,8 @@ final class FlowNetNewznabCloudSyncTests: XCTestCase {
         XCTAssertFalse(a1.cloudAccount.contains("account-a"))
     }
 
-    func testLocalAccountAndAnUnestablishedAccountNeverSync() {
+    /// Fork (FlowNet TV): iCloud Settings Sync belongs to the Main profile; another profile never syncs.
+    func testASecondaryProfileNeverSyncs() {
         let saved = (NewznabCloudSync.identityProvider, NewznabCloudSync.isAllowed, NewznabCloudSync.cloud)
         defer { (NewznabCloudSync.identityProvider, NewznabCloudSync.isAllowed, NewznabCloudSync.cloud) = saved }
         let identity = makeIdentity(account: "account-a", profile: 5)
@@ -137,9 +131,12 @@ final class FlowNetNewznabCloudSyncTests: XCTestCase {
         ProfileSettings.store(for: identity.profileScope).set(100, forKey: NewznabCloudSync.localModifiedKey)
         suiteNames.append("nuvio.tv.profile.settings.\(identity.profileScope)")
 
-        FlowNetAccountMode.current = .local
-        XCTAssertEqual(NewznabCloudSync.syncActiveProfile(), .unchanged)
-        FlowNetAccountMode.current = nil                 // the welcome screen, or Change Account
+        let savedProfileID = ProfileSettings.activeProfileID
+        defer {
+            if let savedProfileID { ProfileSettings.setActiveProfile(savedProfileID) } else { ProfileSettings.clearActiveProfile() }
+        }
+        ProfileSettings.setActiveProfile(identity.profileScope, isPrimary: false)
+        XCTAssertFalse(ICloudSettingsSyncManager.shared.isActive)
         XCTAssertEqual(NewznabCloudSync.syncActiveProfile(), .unchanged)
         XCTAssertTrue(cloud.items.isEmpty)
     }

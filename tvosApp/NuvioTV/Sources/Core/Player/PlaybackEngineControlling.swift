@@ -502,8 +502,6 @@ public enum TVMemoryDiagnostic {
         public let personProfileCacheCount: Int
         public let personProfileCacheBytesMB: Double
 
-        public let profileAvatarCacheCount: Int
-        public let profileAvatarCacheBytesMB: Double
 
         public let animatedGIFCacheCount: Int
         public let animatedGIFCacheBytesMB: Double
@@ -524,7 +522,6 @@ public enum TVMemoryDiagnostic {
             + posterCacheBytesMB
             + backdropCacheBytesMB
             + personProfileCacheBytesMB
-            + profileAvatarCacheBytesMB
             + animatedGIFCacheBytesMB
             + (stremioManifestCacheBytesKB / 1024.0)
         }
@@ -573,7 +570,6 @@ public enum TVMemoryDiagnostic {
         let posterMetrics = PosterArtworkCache.telemetryMetrics()
         let backdropMetrics = BackdropImageCache.telemetryMetrics()
         let personMetrics = PersonProfileImageCache.telemetryMetrics()
-        let avatarMetrics = ProfileAvatarCache.telemetryMetrics()
         let gifMetrics = AnimatedGIFCache.telemetryMetrics()
 
         // 5. Metadata Caches
@@ -605,8 +601,6 @@ public enum TVMemoryDiagnostic {
             backdropCacheLimitMB: Double(backdropMetrics.maxCost) / (1024.0 * 1024.0),
             personProfileCacheCount: personMetrics.count,
             personProfileCacheBytesMB: Double(personMetrics.totalBytes) / (1024.0 * 1024.0),
-            profileAvatarCacheCount: avatarMetrics.count,
-            profileAvatarCacheBytesMB: Double(avatarMetrics.totalBytes) / (1024.0 * 1024.0),
             animatedGIFCacheCount: gifMetrics.count,
             animatedGIFCacheBytesMB: Double(gifMetrics.totalBytes) / (1024.0 * 1024.0),
             catalogWatchedCacheCount: watchedCount,
@@ -669,11 +663,9 @@ public enum TVMemoryDiagnostic {
         )
         lines.append(
             String(
-                format: "  ├─ Cast & Avatar Caches: %d person (%.1f MB) | %d avatars (%.1f MB) | %d GIFs (%.1f MB)",
+                format: "  ├─ Cast & GIF Caches: %d person (%.1f MB) | %d GIFs (%.1f MB)",
                 snapshot.personProfileCacheCount,
                 snapshot.personProfileCacheBytesMB,
-                snapshot.profileAvatarCacheCount,
-                snapshot.profileAvatarCacheBytesMB,
                 snapshot.animatedGIFCacheCount,
                 snapshot.animatedGIFCacheBytesMB
             )
@@ -812,7 +804,6 @@ struct MPVMemoryProcessMetrics: Sendable {
             "posters": snapshot.posterCacheBytesMB,
             "backdrops": snapshot.backdropCacheBytesMB,
             "personProfiles": snapshot.personProfileCacheBytesMB,
-            "profileAvatars": snapshot.profileAvatarCacheBytesMB,
             "animatedGIFs": snapshot.animatedGIFCacheBytesMB,
             "stremioManifests": snapshot.stremioManifestCacheBytesKB / 1024.0
         ]

@@ -91,7 +91,7 @@ class SearchViewModel: ObservableObject {
         for name in [
             TVHomeCatalogOrder.changedNotification,
             TVHomeCatalogOrder.snapshotChangedNotification,
-            NuvioSyncManager.addonOrderChangedNotification
+            CinemetaCatalogRepository.addonsChangedNotification
         ] {
             NotificationCenter.default.publisher(for: name)
                 .receive(on: DispatchQueue.main)

@@ -96,26 +96,6 @@ final class TrailerSettingsTests: XCTestCase {
         XCTAssertEqual(testDefaults.object(forKey: SettingsKey.trailerSound) as? Bool, false)
     }
 
-    func testSeededProfileKeepsDefaultTrailerSoundOffWhenCardSoundIsOn() {
-        let sourceName = "TrailerSoundSeedSource-\(UUID().uuidString)"
-        let destinationID = "trailer-sound-seed-\(UUID().uuidString)"
-        let source = UserDefaults(suiteName: sourceName)!
-        let destinationName = "nuvio.tv.profile.settings.\(destinationID)"
-        source.set(true, forKey: SettingsKey.trailerPreviewSound)
-        source.set(true, forKey: "nuvio.tv.profile.settings.trailerSound.v1")
-        defer {
-            source.removePersistentDomain(forName: sourceName)
-            UserDefaults.standard.removePersistentDomain(forName: destinationName)
-        }
-
-        ProfileSettings.seedNewProfile(destinationID, copyingFrom: source)
-        let destination = ProfileSettings.store(for: destinationID)
-        ProfileSettings.migrateTrailerSoundIfNeeded(in: destination)
-
-        XCTAssertTrue(destination.bool(forKey: SettingsKey.trailerPreviewSound))
-        XCTAssertEqual(destination.object(forKey: SettingsKey.trailerSound) as? Bool, false)
-    }
-
     func testZeroSecondTrailerDelay() {
         testDefaults.set(0, forKey: SettingsKey.trailerDelay)
         let delay = testDefaults.object(forKey: SettingsKey.trailerDelay) as? Int ?? 7

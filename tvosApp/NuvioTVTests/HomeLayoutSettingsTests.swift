@@ -161,7 +161,7 @@ final class HomeLayoutSettingsTests: XCTestCase {
                 ]]
             ]]
         ]]
-        CollectionsStore.applyRemote(try JSONSerialization.data(withJSONObject: payload))
+        CollectionsStore.saveLocalEdit(payload)
     }
 
     private func snapshotRow(
@@ -1153,62 +1153,6 @@ final class HomeLayoutSettingsTests: XCTestCase {
         XCTAssertNotNil(store.data(forKey: SettingsKey.homeCatalogDisabledAddonNames))
     }
 
-    func testMergeHomeCatalogItemsPreservesRemoteCatalogs() {
-        let remoteItems: [[String: Any]] = [
-            [
-                "addon_id": "xperience",
-                "type": "movie",
-                "catalog_id": "featured",
-                "enabled": true,
-                "order": 0,
-                "custom_title": "XPerience Featured",
-                "is_collection": false,
-                "collection_id": ""
-            ],
-            [
-                "addon_id": "com.linvo.cinemeta",
-                "type": "movie",
-                "catalog_id": "top",
-                "enabled": true,
-                "order": 1,
-                "custom_title": "Cinemeta Top Movies",
-                "is_collection": false,
-                "collection_id": ""
-            ]
-        ]
-
-        // Local tvOS snapshot only has the Cinemeta catalog (e.g. XPerience was still loading or not yet mounted)
-        let localItems: [[String: Any]] = [
-            [
-                "addon_id": "com.linvo.cinemeta",
-                "type": "movie",
-                "catalog_id": "top",
-                "enabled": false,
-                "order": 0,
-                "custom_title": "",
-                "is_collection": false,
-                "collection_id": ""
-            ]
-        ]
-
-        let merged = NuvioSyncManager.mergeHomeCatalogItems(local: localItems, remote: remoteItems)
-
-        // Must NOT drop the XPerience item!
-        XCTAssertEqual(merged.count, 2)
-
-        // Local update must apply to Cinemeta (enabled = false, preserved custom_title)
-        let cinemetaMerged = merged.first(where: { ($0["addon_id"] as? String) == "com.linvo.cinemeta" })
-        XCTAssertNotNil(cinemetaMerged)
-        XCTAssertEqual(cinemetaMerged?["enabled"] as? Bool, false)
-        XCTAssertEqual(cinemetaMerged?["custom_title"] as? String, "Cinemeta Top Movies")
-
-        // Remote XPerience item must be preserved
-        let xperienceMerged = merged.first(where: { ($0["addon_id"] as? String) == "xperience" })
-        XCTAssertNotNil(xperienceMerged)
-        XCTAssertEqual(xperienceMerged?["enabled"] as? Bool, true)
-        XCTAssertEqual(xperienceMerged?["custom_title"] as? String, "XPerience Featured")
-    }
-
     func testRowEnabledChecksCinemetaDisabled() {
         let savedPrefs = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestStates)
         let savedURLs = ProfileSettings.current.string(forKey: SettingsKey.streamAddonManifestURLs)
@@ -1450,65 +1394,6 @@ final class HomeLayoutSettingsTests: XCTestCase {
         TVHomeCatalogOrder.clearOrder()
     }
 
-    func testHomeCatalogSyncItemDecodesCustomTitle() {
-        let dict: [String: Any] = [
-            "addon_id": "com.aio.metadata",
-            "type": "series",
-            "catalog_id": "top_20",
-            "custom_title": "Top 20 TV Shows of the Week",
-            "enabled": true,
-            "order": 1
-        ]
-        guard let item = HomeCatalogSyncItem(dictionary: dict) else {
-            XCTFail("Failed to initialize HomeCatalogSyncItem")
-            return
-        }
-        XCTAssertEqual(item.addonId, "com.aio.metadata")
-        XCTAssertEqual(item.type, "series")
-        XCTAssertEqual(item.catalogId, "top_20")
-        XCTAssertEqual(item.customTitle, "Top 20 TV Shows of the Week")
-        XCTAssertTrue(item.enabled)
-    }
-
-    func testTVHomeCatalogOrderCustomTitlesPersistenceAndSync() {
-        let profileId = "test_custom_titles_profile"
-        // Clean up any leftover data from previous runs
-        let store = ProfileSettings.store(for: profileId)
-        HomeCatalogPayloadStore.removeAll(in: store, profileID: profileId)
-        store.removeObject(forKey: SettingsKey.homeCatalogShowType)
-
-        let itemDict: [String: Any] = [
-            "addon_id": "com.aio.metadata",
-            "type": "series",
-            "catalog_id": "top_20",
-            "custom_title": "Top 20 TV Shows of the Week",
-            "enabled": true,
-            "order": 0
-        ]
-        let payload = HomeCatalogSyncPayload(dictionary: [
-            "items": [itemDict],
-            "show_catalog_type": false
-        ])
-
-        let didChange = NuvioSyncManager.applyHomeCatalogSettings(payload, localProfileId: profileId)
-        XCTAssertTrue(didChange)
-
-        guard let data = HomeCatalogPayloadStore.data(
-            forKey: SettingsKey.homeCatalogCustomTitles,
-            in: store,
-            profileID: profileId
-        ),
-              let titles = try? JSONDecoder().decode([String: String].self, from: data) else {
-            XCTFail("Custom titles not saved to store")
-            return
-        }
-        XCTAssertEqual(titles["com.aio.metadata_series_top_20"], "Top 20 TV Shows of the Week")
-
-        // Clean up
-        HomeCatalogPayloadStore.removeAll(in: store, profileID: profileId)
-        store.removeObject(forKey: SettingsKey.homeCatalogShowType)
-    }
-
     func testHomeCatalogPayloadStoreMigratesLegacyDataAndIsolatesProfiles() throws {
         let firstProfileID = "test-home-payload-first-\(UUID().uuidString)"
         let secondProfileID = "test-home-payload-second-\(UUID().uuidString)"
@@ -1622,51 +1507,6 @@ final class HomeLayoutSettingsTests: XCTestCase {
                 profileID: firstProfileID
             ),
             downgradedOrder
-        )
-    }
-
-    func testApplyHomeCatalogSettingsStoresOversizedPayloadOutsideUserDefaults() throws {
-        let profileID = "test-home-payload-large-\(UUID().uuidString)"
-        let store = ProfileSettings.store(for: profileID)
-        defer {
-            HomeCatalogPayloadStore.removeAll(in: store, profileID: profileID)
-            store.removeObject(forKey: SettingsKey.homeCatalogShowType)
-            store.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(profileID)")
-        }
-
-        let items: [[String: Any]] = (0..<8_000).map { index in
-            [
-                "addon_id": "test.addon.\(index)",
-                "type": "movie",
-                "catalog_id": "catalog_\(index)",
-                "custom_title": "Catalog \(index) " + String(repeating: "T", count: 180),
-                "enabled": true,
-                "order": index
-            ]
-        }
-        let payload = HomeCatalogSyncPayload(dictionary: [
-            "items": items,
-            "show_catalog_type": false
-        ])
-
-        XCTAssertTrue(NuvioSyncManager.applyHomeCatalogSettings(payload, localProfileId: profileID))
-        XCTAssertFalse(NuvioSyncManager.applyHomeCatalogSettings(payload, localProfileId: profileID))
-        XCTAssertNil(store.data(forKey: SettingsKey.homeCatalogSyncedOrder))
-        XCTAssertNil(store.data(forKey: SettingsKey.homeCatalogDisabled))
-        XCTAssertNil(store.data(forKey: SettingsKey.homeCollectionDisabled))
-        XCTAssertNil(store.data(forKey: SettingsKey.homeCatalogCustomTitles))
-
-        let customTitlesData = try XCTUnwrap(HomeCatalogPayloadStore.data(
-            forKey: SettingsKey.homeCatalogCustomTitles,
-            in: store,
-            profileID: profileID
-        ))
-        XCTAssertGreaterThan(customTitlesData.count, 1024 * 1024)
-        let customTitles = try JSONDecoder().decode([String: String].self, from: customTitlesData)
-        XCTAssertEqual(customTitles.count, items.count)
-        XCTAssertEqual(
-            customTitles["test.addon.7999_movie_catalog_7999"],
-            "Catalog 7999 " + String(repeating: "T", count: 180)
         )
     }
 
@@ -2255,7 +2095,7 @@ final class HomeLayoutSettingsTests: XCTestCase {
         TVHomeCatalogOrder.clearOrder()
         XCTAssertEqual(repository.homeCatalogInputSignature, sourceSignature)
 
-        CollectionsStore.applyRemote(Data("[]".utf8))
+        CollectionsStore.saveLocalEdit([])
         XCTAssertNotEqual(repository.homeCatalogInputSignature, sourceSignature)
     }
 

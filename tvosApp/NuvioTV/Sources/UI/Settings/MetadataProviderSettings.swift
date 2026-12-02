@@ -46,13 +46,12 @@ struct TmdbOptionsSheet: View {
                     ) {
                         SettingsNativeTextFieldRow(
                             title: L10n.string("settings_tmdb_api_key", fallback: "TMDB API Key"),
-                            subtitle: L10n.string("settings_tmdb_api_key_subtitle", fallback: "Paste the key from TMDB, or set it in Nuvio on another device: it syncs with your account"),
+                            subtitle: L10n.string("flownet_settings_tmdb_api_key_subtitle", fallback: "Paste the key from TMDB. Stored in this profile on this Apple TV."),
                             placeholder: L10n.string("debrid_not_set", fallback: "Not set"),
                             text: $tmdbApiKey,
                             isSecure: true,
                             onCommit: {
                                 normalizeTmdbApiKey()
-                                NuvioSyncManager.current?.pushProviderCredential(.tmdb)
                             }
                         )
 
@@ -402,13 +401,12 @@ struct MdbListOptionsSheet: View {
                     ) {
                         SettingsNativeTextFieldRow(
                             title: L10n.string("settings_mdblist_api_key", fallback: "MDBList API Key"),
-                            subtitle: L10n.string("settings_mdblist_api_key_subtitle", fallback: "Optional with a connected account. Set here or in Nuvio on another device: it syncs with your account"),
+                            subtitle: L10n.string("flownet_settings_mdblist_api_key_subtitle", fallback: "Optional with a connected account. Stored in this profile on this Apple TV."),
                             placeholder: L10n.string("debrid_not_set", fallback: "Not set"),
                             text: $mdbListApiKey,
                             isSecure: true,
                             onCommit: {
                                 normalizeMdbListApiKey()
-                                NuvioSyncManager.current?.pushProviderCredential(.mdblist)
                             }
                         )
 

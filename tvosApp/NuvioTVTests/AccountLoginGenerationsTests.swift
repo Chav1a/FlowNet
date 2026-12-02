@@ -173,25 +173,6 @@ final class AccountLoginGenerationsTests: XCTestCase {
         XCTAssertEqual(MALKeychain.login(for: otherProfile)?.userName, "other", file: file, line: line)
     }
 
-    func testAProfileRemovedBySyncStopsItsPendingLoginsAndDropsItsLogins() throws {
-        let (manager, cleanUp) = try profileManager()
-        defer { cleanUp() }
-        logInOtherProfile()
-        AniListAccount.save(aniList("old"), ifCurrent: AniListAccount.beginLogin(for: profile), for: profile)
-        let aniListPending = AniListAccount.beginLogin(for: profile)
-        let malPending = MALKeychain.beginLogin(for: profile)
-
-        // Deleted on another device: the next sync replaces the profile list without it.
-        try manager.replaceProfiles([Profile(id: otherProfile, name: "B")])
-
-        XCTAssertNil(AniListAccount.storage.login(for: profile), "a reused profile id must not inherit it")
-        XCTAssertFalse(AniListAccount.save(aniList("late"), ifCurrent: aniListPending, for: profile))
-        XCTAssertFalse(MALKeychain.save(mal("late"), ifCurrent: malPending, for: profile))
-        XCTAssertNil(AniListAccount.storage.login(for: profile))
-        XCTAssertNil(MALKeychain.login(for: profile))
-        assertOtherProfileStillLoggedIn()
-    }
-
     func testDeletingAProfileStopsItsPendingLoginsAndDropsItsLogins() throws {
         let (manager, cleanUp) = try profileManager()
         defer { cleanUp() }

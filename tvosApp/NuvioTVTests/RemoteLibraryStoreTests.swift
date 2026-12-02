@@ -209,7 +209,8 @@ final class RemoteLibraryStoreTests: XCTestCase {
 
         let localItem = makeItem(id: "tt-local-fallback", name: "Local title", type: "movie")
         let remoteItem = makeItem(id: "tt-remote-fallback", name: "Remote title", type: "movie")
-        LibraryStore.replaceAll([localItem])
+        LibraryStore.eraseProfile(LibraryStore.activeProfileId ?? "")
+        LibraryStore.add(localItem.meta)
         RemoteLibraryStore.save(
             items: [remoteItem],
             source: .trakt,
@@ -232,7 +233,8 @@ final class RemoteLibraryStoreTests: XCTestCase {
         LibraryStore.setActiveProfile(testProfileA)
         TraktSettingsStore.librarySourceMode = .local
         let firstProfileItem = makeItem(id: "tt-first-profile", name: "First", type: "movie")
-        LibraryStore.replaceAll([firstProfileItem])
+        LibraryStore.eraseProfile(LibraryStore.activeProfileId ?? "")
+        LibraryStore.add(firstProfileItem.meta)
 
         let viewModel = LibraryViewModel()
         await viewModel.loadLibraryAndWait()
@@ -242,7 +244,8 @@ final class RemoteLibraryStoreTests: XCTestCase {
         LibraryStore.setActiveProfile(testProfileB)
         TraktSettingsStore.librarySourceMode = .local
         let secondProfileItem = makeItem(id: "tt-second-profile", name: "Second", type: "movie")
-        LibraryStore.replaceAll([secondProfileItem])
+        LibraryStore.eraseProfile(LibraryStore.activeProfileId ?? "")
+        LibraryStore.add(secondProfileItem.meta)
 
         let secondProfileLoaded = expectation(description: "new profile snapshot replaces prior cards")
         var didLoadSecondProfile = false

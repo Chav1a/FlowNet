@@ -631,11 +631,8 @@ struct LayoutDiscoverySettingsView: View {
             TopShelfSettingsGroup(accentColor: accentColor)
         }
         .onAppear(perform: refreshSummaryCounts)
-        .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.addonOrderChangedNotification).receive(on: RunLoop.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: CinemetaCatalogRepository.addonsChangedNotification).receive(on: RunLoop.main)) { _ in
             refreshHomeCatalogSummaryCount()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.homeContentSyncedNotification).receive(on: RunLoop.main)) { _ in
-            refreshSummaryCounts()
         }
         .onReceive(NotificationCenter.default.publisher(for: TVHomeCatalogOrder.changedNotification).receive(on: RunLoop.main)) { _ in
             refreshHomeCatalogSummaryCount()
@@ -766,10 +763,7 @@ private struct HeroCatalogSelectionRow: View {
         .onReceive(NotificationCenter.default.publisher(for: TVHomeCatalogOrder.changedNotification).receive(on: RunLoop.main)) { _ in
             loadCatalogs()
         }
-        .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.addonOrderChangedNotification).receive(on: RunLoop.main)) { _ in
-            loadCatalogs()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.homeContentSyncedNotification).receive(on: RunLoop.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: CinemetaCatalogRepository.addonsChangedNotification).receive(on: RunLoop.main)) { _ in
             loadCatalogs()
         }
         .onReceive(NotificationCenter.default.publisher(for: TVHomeCatalogOrder.snapshotChangedNotification).receive(on: RunLoop.main)) { _ in
@@ -1133,10 +1127,7 @@ private struct HomeCatalogOrderSection: View {
             }
             deletionFocusRequest = nil
         }
-        .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.addonOrderChangedNotification).receive(on: RunLoop.main)) { _ in
-            reload()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.homeContentSyncedNotification).receive(on: RunLoop.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: CinemetaCatalogRepository.addonsChangedNotification).receive(on: RunLoop.main)) { _ in
             reload()
         }
         .onReceive(NotificationCenter.default.publisher(for: TVHomeCatalogOrder.changedNotification).receive(on: RunLoop.main)) { _ in
@@ -1161,7 +1152,7 @@ private struct HomeCatalogOrderSection: View {
         TVHomeCatalogOrder.setRowEnabled(row, isEnabled: isEnabled)
         // Home keys its load on this revision, so the row leaves (or comes back
         // to) the mounted Home instead of waiting for the next launch.
-        NuvioSyncManager.current?.noteHomeCatalogSettingsChangedLocally()
+        HomeContentRevision.shared.noteCatalogSettingsChanged()
     }
 
     private func deleteRow(_ row: TVHomeCatalogOrder.SnapshotRow) {
@@ -1176,7 +1167,7 @@ private struct HomeCatalogOrderSection: View {
         rows.removeAll { $0.id == row.id }
         enabledByRowId.removeValue(forKey: row.id)
         TVHomeCatalogOrder.deleteRow(row)
-        NuvioSyncManager.current?.noteHomeCatalogSettingsChangedLocally()
+        HomeContentRevision.shared.noteCatalogSettingsChanged()
         deletionFocusRequest = request
     }
 
@@ -1186,7 +1177,7 @@ private struct HomeCatalogOrderSection: View {
         rows.swapAt(index, target)
         TVHomeCatalogOrder.save(rows.map(\.id))
         TVHomeCatalogOrder.writeSnapshotRows(rows)
-        NuvioSyncManager.current?.noteHomeCatalogSettingsChangedLocally()
+        HomeContentRevision.shared.noteCatalogSettingsChanged()
     }
 }
 

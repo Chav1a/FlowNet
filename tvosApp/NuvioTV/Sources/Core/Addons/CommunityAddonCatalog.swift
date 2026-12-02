@@ -19,9 +19,9 @@ enum CommunityAddonCatalog {
         }
         CinemetaCatalogRepository.setConfiguredStreamAddonPreferences(preferences)
         NotificationCenter.default.post(
-            name: NuvioSyncManager.addonOrderChangedNotification,
+            name: CinemetaCatalogRepository.addonsChangedNotification,
             object: preferences,
-            userInfo: [NuvioSyncManager.addonEditedProfileIdUserInfoKey: editedProfileId]
+            userInfo: [CinemetaCatalogRepository.editedProfileIDKey: editedProfileId]
         )
         return true
     }

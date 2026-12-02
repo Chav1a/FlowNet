@@ -96,30 +96,6 @@ struct AdvancedSettingsView: View {
                     accentColor: accentColor
                 )
 
-                // The pull either ran or it did not. Without this, a session the
-                // server rejects looks identical to an account with no history:
-                // both render an empty Continue Watching row.
-                SettingsInfoRow(
-                    title: L10n.string("tvos_settings_account_sync", fallback: "Account Sync"),
-                    value: NuvioSyncManager.accountSyncDiagnostic,
-                    isDiagnostic: true
-                )
-
-                SettingsInfoRow(
-                    title: L10n.string("tvos_settings_addon_sync", fallback: "Add-on Sync"),
-                    value: NuvioSyncManager.addonSyncDiagnostic,
-                    isDiagnostic: true
-                )
-
-                // Reports how many synced rows arrived versus how many could be
-                // rendered. A large "awaiting metadata" count means add-ons could
-                // not resolve those titles — the history itself is still stored.
-                SettingsInfoRow(
-                    title: L10n.string("tvos_settings_watch_progress_sync", fallback: "Watch Progress Sync"),
-                    value: NuvioSyncManager.progressSyncDiagnostic,
-                    isDiagnostic: true
-                )
-
                 // Why the row holds what it holds: how many entries survived
                 // each stage between the ledger and the screen.
                 SettingsInfoRow(

@@ -1363,9 +1363,7 @@ struct SimklConnectedSettingsSheet: View {
             isPresented: $showingHistoryTransferSources,
             titleVisibility: .visible
         ) {
-            Button(FlowNetAccountMode.isLocal
-                   ? L10n.string("flownet_simkl_transfer_from_local", fallback: "From Local")
-                   : L10n.string("simkl_transfer_from_nuvio_sync", fallback: "From Nuvio Sync")) {
+            Button(L10n.string("flownet_simkl_transfer_from_local", fallback: "From Local")) {
                 viewModel.transferWatchHistory(from: .nuvioSync)
             }
             if viewModel.isTraktTransferAvailable {
@@ -1382,9 +1380,7 @@ struct SimklConnectedSettingsSheet: View {
             isPresented: $showingLibraryTransferSources,
             titleVisibility: .visible
         ) {
-            Button(FlowNetAccountMode.isLocal
-                   ? L10n.string("flownet_simkl_transfer_from_local", fallback: "From Local")
-                   : L10n.string("simkl_transfer_from_nuvio_library", fallback: "From Nuvio Library")) {
+            Button(L10n.string("flownet_simkl_transfer_from_local", fallback: "From Local")) {
                 viewModel.transferLibrary(from: .nuvioLibrary)
             }
             if viewModel.isTraktTransferAvailable {
@@ -1401,9 +1397,7 @@ struct SimklConnectedSettingsSheet: View {
             isPresented: $showingProgressTransferSources,
             titleVisibility: .visible
         ) {
-            Button(FlowNetAccountMode.isLocal
-                   ? L10n.string("flownet_simkl_transfer_from_local", fallback: "From Local")
-                   : L10n.string("simkl_transfer_from_nuvio_sync", fallback: "From Nuvio Sync")) {
+            Button(L10n.string("flownet_simkl_transfer_from_local", fallback: "From Local")) {
                 viewModel.transferProgress(from: .nuvioSync)
             }
             if viewModel.isTraktTransferAvailable {

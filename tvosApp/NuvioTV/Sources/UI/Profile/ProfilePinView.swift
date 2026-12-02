@@ -70,7 +70,7 @@ public struct ProfilePinView: View {
             }
             .frame(width: 520)
             .padding(48)
-            .loginGlassPanel()
+            .glassPanelChrome()
             .overlay {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .stroke(Color.white.opacity(0.12), lineWidth: 1)

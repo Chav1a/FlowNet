@@ -26,17 +26,6 @@ final class ExternalRatingsTests: XCTestCase {
         XCTAssertEqual(MdbListDetailsService.apiProvider(for: MdbListDetailsService.providerIMDb), "imdb")
     }
 
-    func testMdbListSyncMapperHandlesMyAnimeListAndTvdb() {
-        let remoteToLocal = Dictionary(uniqueKeysWithValues: MdbListSyncMapper.remoteToLocalKeyMappings)
-        XCTAssertEqual(remoteToLocal["mdblist_use_myanimelist"], SettingsKey.mdbListUseMyAnimeList)
-        XCTAssertEqual(remoteToLocal["mdblist_use_mal"], SettingsKey.mdbListUseMyAnimeList)
-        XCTAssertEqual(remoteToLocal["mdblist_use_tvdb"], SettingsKey.mdbListUseTvdb)
-
-        let localToRemote = Dictionary(uniqueKeysWithValues: MdbListSyncMapper.localToRemoteKeyMappings)
-        XCTAssertEqual(localToRemote[SettingsKey.mdbListUseMyAnimeList], "mdblist_use_myanimelist")
-        XCTAssertEqual(localToRemote[SettingsKey.mdbListUseTvdb], "mdblist_use_tvdb")
-    }
-
     // MARK: - Addon Rating Manifest & Resource Tests
 
     func testAddonRatingsManifestParsesRatingSources() throws {

@@ -32,11 +32,11 @@ final class FlowNetPhonePageSecurityTests: XCTestCase {
     }
 
     func testAProfileOrAccountChangeMovesTheContext() {
-        let before = FlowNetAccountContext.generation
-        let observed = expectation(forNotification: FlowNetAccountContext.changedNotification, object: nil)
-        FlowNetAccountContext.advance()
+        let before = ProfileContextGeneration.generation
+        let observed = expectation(forNotification: ProfileContextGeneration.changedNotification, object: nil)
+        ProfileContextGeneration.advance()
         wait(for: [observed], timeout: 1)
-        XCTAssertNotEqual(FlowNetAccountContext.generation, before)
+        XCTAssertNotEqual(ProfileContextGeneration.generation, before)
     }
 
     func testTheKeyIsComparedInConstantTimeAndExactly() {
@@ -82,7 +82,7 @@ final class FlowNetPhonePageSecurityTests: XCTestCase {
         let screen = StateLog()
         page.start(profileScope: Self.scope(), changed: { screen.record($0) })
         let stopped = screen.expect(.stopped, in: self)
-        FlowNetAccountContext.advance()
+        ProfileContextGeneration.advance()
         wait(for: [stopped], timeout: 2)
         XCTAssertEqual(screen.count(of: .stopped), 1)
     }

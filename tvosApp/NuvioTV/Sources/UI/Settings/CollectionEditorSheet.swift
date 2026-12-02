@@ -511,7 +511,7 @@ struct SettingsSearchStyleField: View {
 }
 
 /// Settings-style chip (same glass language as category pills / FilterChip).
-/// Uses a flat fill + focus outline instead of nested `loginGlassCapsule`
+/// Uses a flat fill + focus outline instead of nested `glassCapsuleChrome`
 /// so chips do not read as a second glass box inside the editor panel.
 struct CollectionChipButton: View {
     let title: String

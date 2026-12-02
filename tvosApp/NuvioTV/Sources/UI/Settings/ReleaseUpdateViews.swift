@@ -190,7 +190,7 @@ struct AppNoticeBanner: View {
         }
         .padding(24)
         .frame(width: installAction == nil ? 860 : 1040, alignment: .leading)
-        .loginGlassPanel()
+        .glassPanelChrome()
         .accessibilityElement(children: .contain)
         .focusSection()
         .defaultFocus($focusedAction, primaryFocus, priority: .userInitiated)

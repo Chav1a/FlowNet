@@ -109,18 +109,15 @@ final class CalendarLibrarySourceTests: XCTestCase {
 @MainActor
 final class CalendarManualFollowStoreTests: XCTestCase {
     func testProfileDeletionPurgesPayloadWithoutStoreObserver() throws {
-        let profileID = "calendar-deletion-\(UUID().uuidString)"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let manager = try ProfileManager(baseDir: directory.path)
+        let profileID = try manager.createProfile(input: CreateProfileInput(name: "Calendar Test")).id
         defer {
             try? FileManager.default.removeItem(at: directory)
             LargePayloadStore.remove(key: "calendarManualFollows.\(profileID)", directory: "calendarManualFollows")
         }
 
-        let manager = try ProfileManager(baseDir: directory.path)
-        try manager.replaceProfiles([
-            Profile(id: profileID, name: "Calendar Test", isPinProtected: false, isAdmin: false, avatarId: "")
-        ])
         let key = "calendarManualFollows.\(profileID)"
         XCTAssertTrue(LargePayloadStore.write(Data(#"{"version":1,"items":{}}"#.utf8), key: key, directory: "calendarManualFollows"))
 

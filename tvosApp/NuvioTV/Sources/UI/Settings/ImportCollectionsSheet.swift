@@ -137,7 +137,7 @@ struct ImportCollectionsSheet: View {
             }
             .padding(40)
             .frame(maxWidth: 900, maxHeight: 780)
-            .loginGlassPanel()
+            .glassPanelChrome()
         }
         .onAppear { loadLocalExport() }
     }

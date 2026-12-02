@@ -89,10 +89,4 @@ final class BuiltInUsenetProfileCleanupTests: XCTestCase {
         try ProfileManager(baseDir: directory.path).deleteProfile(id: removed)
         assertRemovedProfileIsEmptyAndKeptOneIntact()
     }
-
-    func testAProfileRemovedBySyncTakesItsIndexersAlong() throws {
-        // Deleted on another device: the next sync replaces the list without it.
-        try ProfileManager(baseDir: directory.path).replaceProfiles([Profile(id: kept, name: "B")])
-        assertRemovedProfileIsEmptyAndKeptOneIntact()
-    }
 }

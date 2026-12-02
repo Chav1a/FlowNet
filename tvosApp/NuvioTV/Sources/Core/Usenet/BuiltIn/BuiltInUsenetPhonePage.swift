@@ -26,16 +26,15 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
     /// Requests with a wrong key; past [maxBadRequests] the page stops (no guessing the key).
     private var badRequests = 0
     private static let maxBadRequests = 20
-    /// Fork (FlowNet TV): the account context the page was started in (`FlowNetAccountContext`). Once
-    /// the profile or the account changes, the page stops: the same profile id may now belong to
-    /// another profile or account.
+    /// Fork (FlowNet TV): the profile context the page was started in (`ProfileContextGeneration`).
+    /// Once the active profile changes, the page stops serving.
     private var contextGeneration: UInt64 = 0
     private var observers: [NSObjectProtocol] = []
 
     init() {
         let center = NotificationCenter.default
         // Leaving the app, or another account or profile, ends the session at once.
-        for name in [UIApplication.didEnterBackgroundNotification, FlowNetAccountContext.changedNotification] {
+        for name in [UIApplication.didEnterBackgroundNotification, ProfileContextGeneration.changedNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
                 self?.stop()
             })
@@ -75,7 +74,7 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
             guard let key = Self.makeKey() else { return changed(.failed) }
             self.key = key
             self.backend = .live(profileScope: profileScope)
-            self.contextGeneration = FlowNetAccountContext.generation
+            self.contextGeneration = ProfileContextGeneration.generation
             changed(.starting)
             guard let host = LocalNetworkAddress.ipv4() else { return changed(.failed) }
             let parameters = NWParameters.tcp
@@ -200,7 +199,7 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
     private func authorized(_ given: String?) -> BuiltInUsenetPhoneBackend? {
         queue.sync {
             guard !key.isEmpty, let backend else { return nil }
-            guard contextGeneration == FlowNetAccountContext.generation else {
+            guard contextGeneration == ProfileContextGeneration.generation else {
                 stopAndNotifyOnQueue()
                 return nil
             }

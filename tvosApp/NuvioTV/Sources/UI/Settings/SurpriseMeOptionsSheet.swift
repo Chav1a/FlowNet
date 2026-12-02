@@ -261,8 +261,8 @@ struct SurpriseMeOptionsSheet: View {
             Button(L10n.string("action_cancel", fallback: "Cancel"), role: .cancel) {}
         } message: {
             Text(L10n.string(
-                "surprise_me_consent_message",
-                fallback: "Surprise Me learns your tastes from this profile's watch history, library and Continue Watching, including what your connected trackers (Trakt, Simkl, MDBList, WeTrakr) report, and suggests movies and series you haven't seen. Your tastes are worked out on your devices from data that already syncs with your Nuvio account, so you keep them on every device. Nothing is shared with anyone else unless you add an AI key below. A Surprise Me tab will be added to the menu."
+                "flownet_surprise_me_consent_message",
+                fallback: "Surprise Me learns your tastes from this profile's watch history, library and Continue Watching, including what your connected trackers (Trakt, Simkl, MDBList, WeTrakr) report, and suggests movies and series you haven't seen. Your tastes are worked out on this Apple TV from this profile's own data. Nothing is shared with anyone else unless you add an AI key below. A Surprise Me tab will be added to the menu."
             ))
         }
         .alert(

@@ -107,11 +107,6 @@ final class AppLanguageTests: XCTestCase {
             L10n.string("settings_show_calendar_tab_subtitle", fallback: ""),
             "Épisodes à venir et sorties de votre catalogue"
         )
-        XCTAssertEqual(L10n.string("nav_watch_party", fallback: "Watch Party"), "Watch Party")
-        XCTAssertEqual(
-            L10n.string("settings_show_watch_party_tab_subtitle", fallback: ""),
-            "Afficher Watch Party dans la sidebar"
-        )
 
         // Reset to system
         L10n.reload(languageTag: nil)
@@ -162,29 +157,6 @@ final class AppLanguageTests: XCTestCase {
         XCTAssertEqual(L10n.optionLabel("Sharp (0pt)"), "Sharp (0pt)")
         XCTAssertEqual(L10n.optionLabel("Grid View"), "Grid View")
         XCTAssertEqual(L10n.optionLabel("Featured Card & Posters"), "Featured Card & Posters")
-
-        // Reset to system
-        L10n.reload(languageTag: nil)
-    }
-
-    func testWatchPartyTranslations() {
-        L10n.reload(languageTag: "no")
-        XCTAssertEqual(L10n.string("party_join_room_title", fallback: "Join a room"), "Bli med i et rom")
-        XCTAssertEqual(L10n.string("party_leave_room_title", fallback: "Leave room"), "Forlat rom")
-        XCTAssertEqual(L10n.string("party_badge_host", fallback: "Host"), "Vert")
-        XCTAssertEqual(L10n.string("party_badge_you", fallback: "You"), "Deg")
-        XCTAssertEqual(L10n.string("party_the_host", fallback: "The host"), "Verten")
-        XCTAssertEqual(L10n.string("party_conn_connected", fallback: "Connected"), "Tilkoblet")
-        XCTAssertEqual(L10n.format("party_members_count", fallback: "%d of %d members", 2, 8), "2 av 8 medlemmer")
-
-        L10n.reload(languageTag: "fr")
-        XCTAssertEqual(L10n.string("party_join_room_title", fallback: "Join a room"), "Rejoindre un salon")
-        XCTAssertEqual(L10n.string("party_leave_room_title", fallback: "Leave room"), "Quitter le salon")
-        XCTAssertEqual(L10n.string("party_badge_host", fallback: "Host"), "Hôte")
-        XCTAssertEqual(L10n.string("party_badge_you", fallback: "You"), "Vous")
-        XCTAssertEqual(L10n.string("party_the_host", fallback: "The host"), "L'hôte")
-        XCTAssertEqual(L10n.string("party_conn_connected", fallback: "Connected"), "Connecté")
-        XCTAssertEqual(L10n.format("party_members_count", fallback: "%d of %d members", 2, 8), "2 sur 8 membres")
 
         // Reset to system
         L10n.reload(languageTag: nil)

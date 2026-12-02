@@ -560,6 +560,11 @@ struct StreamAddonPreference: Codable, Equatable {
 
 /// Live Cinemeta-backed catalog and metadata repository for the tvOS app.
 final class CinemetaCatalogRepository: CatalogRepository {
+    /// Fork (FlowNet TV): posted after the add-ons of a profile were installed, removed, reordered or
+    /// turned on or off on this Apple TV; `userInfo[editedProfileIDKey]` names that profile.
+    static let addonsChangedNotification = Notification.Name("nuvio.tv.addons.orderChanged")
+    static let editedProfileIDKey = "profileId"
+
     private struct AddonHomeProviderPlan: @unchecked Sendable {
         let index: Int
         let manifestURL: URL

@@ -100,16 +100,6 @@ final class IPTVProfileCleanupTests: XCTestCase {
         XCTAssertNotNil(IPTVRecentChannelStore(defaults: ProfileSettings.store(for: kept)).load(), file: file, line: line)
     }
 
-    func testAProfileRemovedBySyncTakesItsIPTVSourcesAlong() throws {
-        let (_, keptSource) = try seed()
-        let manager = try ProfileManager(baseDir: directory.path)
-
-        // Deleted on another device: the next sync replaces the list without it.
-        try manager.replaceProfiles([Profile(id: kept, name: "B")])
-
-        try assertRemovedProfileIsEmptyAndKeptOneIntact(keptSource)
-    }
-
     func testDeletingAProfileTakesItsIPTVSourcesAlong() throws {
         let (_, keptSource) = try seed()
         let manager = try ProfileManager(baseDir: directory.path)

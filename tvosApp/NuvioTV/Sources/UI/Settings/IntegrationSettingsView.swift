@@ -289,10 +289,8 @@ struct IntegrationSettingsView: View {
 
             if watchProgressSource != .nuvioSync {
                 SettingsToggleRow(
-                    // Fork (FlowNet TV): the local ledger, synced only with a Nuvio Account.
-                    title: FlowNetAccountMode.isLocal
-                        ? FlowNetAccountMode.localSourceLabel
-                        : L10n.string("tvos_settings_nuvio_sync_scrobble", fallback: "Nuvio Sync"),
+                    // Fork (FlowNet TV): the local ledger.
+                    title: "Local",
                     subtitle: L10n.string(
                         "tvos_settings_nuvio_sync_scrobble_subtitle",
                         fallback: "Also save playback progress and watched episodes when another source is selected."
@@ -736,10 +734,7 @@ struct IntegrationSettingsView: View {
                 wetrakrViewModel.credentialsDidChange()
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.addonOrderChangedNotification).receive(on: RunLoop.main)) { _ in
-            refreshAddonSummaryCount()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.homeContentSyncedNotification).receive(on: RunLoop.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: CinemetaCatalogRepository.addonsChangedNotification).receive(on: RunLoop.main)) { _ in
             refreshAddonSummaryCount()
         }
     }

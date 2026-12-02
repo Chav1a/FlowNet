@@ -96,7 +96,7 @@ struct PlaybackSettingsView: View {
         case unchecked, checking, valid, invalid, unreachable
     }
 
-    /// The key's check after "Saved in your Nuvio account.", colored: green accepted, red not.
+    /// The key's check, shown under the field, colored: green accepted, red not.
     private var seekrKeyStatus: (text: String, color: Color)? {
         switch seekrKeyCheck {
         case .unchecked:
@@ -1529,8 +1529,6 @@ private struct InSightSectionsSettingsSection: View {
             return L10n.string("tvos_settings_insight_info_subtitle", fallback: "Playback engine and stream details")
         case .upNext:
             return L10n.string("tvos_settings_insight_up_next_subtitle", fallback: "Details for the next episode")
-        case .watchParty:
-            return L10n.string("tvos_settings_insight_watch_party_subtitle", fallback: "Watch Party session controls")
         }
     }
 

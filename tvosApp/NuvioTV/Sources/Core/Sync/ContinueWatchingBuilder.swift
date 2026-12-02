@@ -78,7 +78,6 @@ enum ContinueWatchingBuilder {
     ) -> [PlanEntry] {
         var candidateById: [String: WatchProgressRecord] = [:]
         for candidate in candidates {
-            guard !WatchProgressLedger.isKnownRegressionFixture(contentId: candidate.contentId) else { continue }
             if let current = candidateById[candidate.contentId],
                current.lastWatchedAt >= candidate.lastWatchedAt {
                 continue
@@ -88,7 +87,6 @@ enum ContinueWatchingBuilder {
 
         var seedById: [String: WatchProgressRecord] = [:]
         for seed in seeds {
-            guard !WatchProgressLedger.isKnownRegressionFixture(contentId: seed.contentId) else { continue }
             if let current = seedById[seed.contentId],
                current.lastWatchedAt >= seed.lastWatchedAt {
                 continue
@@ -938,31 +936,7 @@ enum ContinueWatchingBuilder {
     /// Watching can return when a later episode (especially a new-season
     /// premiere) appears in the refreshed guide.
     static func watchedHistorySeeds() -> [WatchProgressRecord] {
-        func diagnosticString(_ value: String) -> String {
-            (value.removingPercentEncoding ?? value).contains("://") ? "<redacted URL>" : value
-        }
-        let visibleItems = WatchedStore.visibleItems()
-        for item in visibleItems where item.meta.id == "tt8888889" || item.meta.imdbId == "tt8888889" {
-            // Inspect the actual saved candidate instead of inferring its fields
-            // from the regression test. No URL, credentials, or other titles are logged.
-            let fields: [String: Any] = [
-                "profileId": WatchedStore.activeProfileId as Any? ?? NSNull(),
-                "id": diagnosticString(item.meta.id),
-                "imdbId": item.meta.imdbId.map(diagnosticString) as Any? ?? NSNull(),
-                "name": diagnosticString(item.meta.name),
-                "tmdbId": item.meta.tmdbId as Any? ?? NSNull(),
-                "type": diagnosticString(item.meta.type),
-                "year": item.meta.year as Any? ?? NSNull(),
-                "season": item.season as Any? ?? NSNull(),
-                "episode": item.episode as Any? ?? NSNull(),
-                "matchesKnownFixture": isKnownWatchedHistoryFixture(item)
-            ]
-            if let data = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]),
-               let diagnostic = String(data: data, encoding: .utf8) {
-                cwLog("[ContinueWatchingBuilder] watched fixture inspection: \(diagnostic)")
-            }
-        }
-        let watched = visibleItems.filter { !isKnownWatchedHistoryFixture($0) }
+        let watched = WatchedStore.visibleItems()
         var selectedByContentId: [String: WatchProgressRecord] = [:]
         var hasEpisodeSeed: Set<String> = []
 
@@ -1035,28 +1009,6 @@ enum ContinueWatchingBuilder {
         }
 
         return selectedByContentId.values.sorted { $0.lastWatchedAt > $1.lastWatchedAt }
-    }
-
-    /// This old synthetic watched row is stored by a legacy regression fixture.
-    /// Its complete metadata signature is intentionally required so a shared
-    /// IMDb id alone can never hide legitimate watched history, but allows nil
-    /// for optional metadata fields omitted in serialized stored rows.
-    private static func isKnownWatchedHistoryFixture(_ item: WatchedStoreItem) -> Bool {
-        let meta = item.meta
-        guard meta.id == "tt8888889",
-              meta.name == "Rewatch Series",
-              meta.type == "series",
-              item.season == 1,
-              item.episode == 1 else {
-            return false
-        }
-        if let tmdbId = meta.tmdbId, tmdbId != 301 {
-            return false
-        }
-        if let year = meta.year, year != 2024 {
-            return false
-        }
-        return true
     }
 
     /// Merge playback-completion and watched-history seeds without producing a

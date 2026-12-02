@@ -3852,8 +3852,6 @@ enum ContinueWatchingStore {
         // Carry a pre-ledger install's history across, so upgrading users keep
         // their row and it becomes syncable.
         WatchProgressLedger.backfillIfEmpty(from: items())
-        // Recover movie rows a rejected payload left marked as synced.
-        WatchProgressLedger.repushMoviesOnceIfNeeded()
         // Rebuild Top Shelf on every profile load. Its App Group snapshot may
         // have been cleared by an update or signing change even when the local
         // Continue Watching file is still intact.
@@ -5088,15 +5086,11 @@ enum ContinueWatchingDismissStore {
     static let changedNotification = Notification.Name("nuvio.tv.continueWatching.dismissed")
 
     private static let baseKey = "nuvio.tv.continueWatching.dismissedKeys"
-    private static let pendingDismissedKeysBaseKey = "nuvio.tv.continueWatching.pendingDismissedKeys"
-    private static let resumedContentIDsBaseKey = "nuvio.tv.continueWatching.resumedContentIDs"
     private static let separator = "|"
     private static let legacySeparator = "\u{1f}"
 
     private static let cacheLock = NSRecursiveLock()
     private static var cache: [String: Set<String>] = [:]
-    private static var pendingDismissedKeysCache: [String: Set<String>] = [:]
-    private static var resumedContentIDsCache: [String: Set<String>] = [:]
     private static var _activeProfileId: String?
 
     static var activeProfileId: String? {
@@ -5118,20 +5112,6 @@ enum ContinueWatchingDismissStore {
         return "\(baseKey).\(id)"
     }
 
-    private static func resumedContentIDsStorageKey(for profileId: String?) -> String {
-        guard let id = profileId?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
-            return resumedContentIDsBaseKey
-        }
-        return "\(resumedContentIDsBaseKey).\(id)"
-    }
-
-    private static func pendingDismissedKeysStorageKey(for profileId: String?) -> String {
-        guard let id = profileId?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
-            return pendingDismissedKeysBaseKey
-        }
-        return "\(pendingDismissedKeysBaseKey).\(id)"
-    }
-
     private static func dismissalKeysLocked(for key: String) -> Set<String> {
         if let cached = cache[key] { return cached }
         let loaded = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
@@ -5139,43 +5119,8 @@ enum ContinueWatchingDismissStore {
         return loaded
     }
 
-    private static func resumedContentIDsLocked(for key: String) -> Set<String> {
-        if let cached = resumedContentIDsCache[key] { return cached }
-        let loaded = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        let normalized = Set(loaded)
-        resumedContentIDsCache[key] = normalized
-        return normalized
-    }
-
-    private static func pendingDismissedKeysLocked(for key: String) -> Set<String> {
-        if let cached = pendingDismissedKeysCache[key] { return cached }
-        let loaded = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
-        pendingDismissedKeysCache[key] = loaded
-        return loaded
-    }
-
     private static func setDismissalKeysLocked(_ keys: Set<String>, for key: String) {
         cache[key] = keys
-        if keys.isEmpty {
-            UserDefaults.standard.removeObject(forKey: key)
-        } else {
-            UserDefaults.standard.set(Array(keys), forKey: key)
-        }
-    }
-
-    private static func setResumedContentIDsLocked(_ ids: Set<String>, for key: String) {
-        resumedContentIDsCache[key] = ids
-        if ids.isEmpty {
-            UserDefaults.standard.removeObject(forKey: key)
-        } else {
-            UserDefaults.standard.set(Array(ids), forKey: key)
-        }
-    }
-
-    private static func setPendingDismissedKeysLocked(_ keys: Set<String>, for key: String) {
-        pendingDismissedKeysCache[key] = keys
         if keys.isEmpty {
             UserDefaults.standard.removeObject(forKey: key)
         } else {
@@ -5193,26 +5138,13 @@ enum ContinueWatchingDismissStore {
         return key.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func isContentWideDismissal(_ key: String, for contentId: String) -> Bool {
-        let normalizedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        return normalizedKey == contentId
-            || normalizedKey == "\(contentId)\(separator)-1\(separator)-1"
-            || normalizedKey == "\(contentId)\(legacySeparator)-1\(legacySeparator)-1"
-    }
-
     /// Scoped counterpart to ``eraseAllProfiles()`` — see
     /// ``WatchedStore/eraseProfile(_:)``.
     static func eraseProfile(_ profileId: String) {
         let key = storageKey(for: profileId)
-        let pendingKey = pendingDismissedKeysStorageKey(for: profileId)
-        let resumedKey = resumedContentIDsStorageKey(for: profileId)
         cacheLock.lock()
         cache.removeValue(forKey: key)
-        pendingDismissedKeysCache.removeValue(forKey: pendingKey)
-        resumedContentIDsCache.removeValue(forKey: resumedKey)
         UserDefaults.standard.removeObject(forKey: key)
-        UserDefaults.standard.removeObject(forKey: pendingKey)
-        UserDefaults.standard.removeObject(forKey: resumedKey)
         let shouldNotify = _activeProfileId == profileId
         cacheLock.unlock()
         if shouldNotify { postChangedNotification() }
@@ -5249,19 +5181,6 @@ enum ContinueWatchingDismissStore {
         return loaded
     }
 
-    /// Keys safe to send to another device. A stale settings pull can race a
-    /// locally resumed title, so exports apply the persisted resume markers too.
-    static func keysForExport(profileId: String?) -> Set<String> {
-        cacheLock.lock()
-        let targetKey = storageKey(for: profileId)
-        let markerKey = resumedContentIDsStorageKey(for: profileId)
-        let keys = dismissalKeysLocked(for: targetKey)
-        let resumedIDs = resumedContentIDsLocked(for: markerKey)
-        let filtered = Set(keys.filter { !resumedIDs.contains(contentID(fromDismissalKey: $0)) })
-        cacheLock.unlock()
-        return filtered
-    }
-
     static func isDismissed(_ item: ContinueWatchingItem) -> Bool {
         let current = keys()
         guard !current.isEmpty else { return false }
@@ -5284,26 +5203,13 @@ enum ContinueWatchingDismissStore {
         let numbers = item.episodeNumbers
         let specificKey = key(contentId: id, season: numbers?.season, episode: numbers?.episode)
         cacheLock.lock()
-        let profileId = _activeProfileId
-        let targetKey = storageKey(for: profileId)
-        let pendingKey = pendingDismissedKeysStorageKey(for: profileId)
-        let markerKey = resumedContentIDsStorageKey(for: profileId)
-        var resumedIDs = resumedContentIDsLocked(for: markerKey)
-        if resumedIDs.remove(id) != nil {
-            setResumedContentIDsLocked(resumedIDs, for: markerKey)
-        }
+        let targetKey = storageKey(for: _activeProfileId)
         var current = dismissalKeysLocked(for: targetKey)
         current.insert(specificKey)
         if numbers == nil {
             current.insert("\(id)\(separator)-1\(separator)-1")
         }
-        var pendingKeys = pendingDismissedKeysLocked(for: pendingKey)
-        pendingKeys.insert(specificKey)
-        if numbers == nil {
-            pendingKeys.insert("\(id)\(separator)-1\(separator)-1")
-        }
         setDismissalKeysLocked(current, for: targetKey)
-        setPendingDismissedKeysLocked(pendingKeys, for: pendingKey)
         cacheLock.unlock()
         print("[ContinueWatchingDismissStore] dismiss: item \(item.meta.id), inserted \(specificKey), total keys=\(current.count)")
         postChangedNotification()
@@ -5314,20 +5220,10 @@ enum ContinueWatchingDismissStore {
         guard !id.isEmpty else { return }
         let wildcard = "\(id)\(separator)-1\(separator)-1"
         cacheLock.lock()
-        let profileId = _activeProfileId
-        let targetKey = storageKey(for: profileId)
-        let pendingKey = pendingDismissedKeysStorageKey(for: profileId)
-        let markerKey = resumedContentIDsStorageKey(for: profileId)
-        var resumedIDs = resumedContentIDsLocked(for: markerKey)
-        if resumedIDs.remove(id) != nil {
-            setResumedContentIDsLocked(resumedIDs, for: markerKey)
-        }
+        let targetKey = storageKey(for: _activeProfileId)
         var current = dismissalKeysLocked(for: targetKey)
         current.insert(wildcard)
-        var pendingKeys = pendingDismissedKeysLocked(for: pendingKey)
-        pendingKeys.insert(wildcard)
         setDismissalKeysLocked(current, for: targetKey)
-        setPendingDismissedKeysLocked(pendingKeys, for: pendingKey)
         cacheLock.unlock()
         print("[ContinueWatchingDismissStore] dismiss: contentId \(contentId), inserted \(wildcard), total keys=\(current.count)")
         postChangedNotification()
@@ -5338,120 +5234,16 @@ enum ContinueWatchingDismissStore {
         let id = contentId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !id.isEmpty else { return }
         cacheLock.lock()
-        let profileId = _activeProfileId
-        let targetKey = storageKey(for: profileId)
-        let pendingKey = pendingDismissedKeysStorageKey(for: profileId)
-        let markerKey = resumedContentIDsStorageKey(for: profileId)
+        let targetKey = storageKey(for: _activeProfileId)
         let current = dismissalKeysLocked(for: targetKey)
         let remaining = Set(current.filter { contentID(fromDismissalKey: $0) != id })
-        let currentPending = pendingDismissedKeysLocked(for: pendingKey)
-        let remainingPending = Set(currentPending.filter { contentID(fromDismissalKey: $0) != id })
-        var resumedIDs = resumedContentIDsLocked(for: markerKey)
-        let markerInserted = resumedIDs.insert(id).inserted
         if remaining != current {
             setDismissalKeysLocked(remaining, for: targetKey)
         }
-        if remainingPending != currentPending {
-            setPendingDismissedKeysLocked(remainingPending, for: pendingKey)
-        }
-        if markerInserted {
-            setResumedContentIDsLocked(resumedIDs, for: markerKey)
-        }
         cacheLock.unlock()
-        let dismissalsChanged = remaining != current || remainingPending != currentPending
-        guard dismissalsChanged else { return }
+        guard remaining != current else { return }
         print("[ContinueWatchingDismissStore] clear: cleared dismissals for \(contentId) (from \(current.count) -> \(remaining.count) keys)")
         postChangedNotification()
-    }
-
-    static func replaceKeys(_ keys: Set<String>, profileId: String?) {
-        cacheLock.lock()
-        let targetKey = storageKey(for: profileId)
-        let pendingKey = pendingDismissedKeysStorageKey(for: profileId)
-        let markerKey = resumedContentIDsStorageKey(for: profileId)
-        let resumedIDs = resumedContentIDsLocked(for: markerKey)
-        let filtered = Set(keys.filter { !resumedIDs.contains(contentID(fromDismissalKey: $0)) })
-        setDismissalKeysLocked(filtered, for: targetKey)
-        setPendingDismissedKeysLocked([], for: pendingKey)
-        let shouldNotify = profileId == _activeProfileId
-        cacheLock.unlock()
-        print("[ContinueWatchingDismissStore] replaceKeys: replacing keys with \(filtered.count) items for profile=\(profileId ?? "nil")")
-        if shouldNotify { postChangedNotification() }
-    }
-
-    static func reconcileRemoteKeys(_ remoteKeys: Set<String>, profileId: String?) {
-        cacheLock.lock()
-        let targetKey = storageKey(for: profileId)
-        let pendingKey = pendingDismissedKeysStorageKey(for: profileId)
-        let markerKey = resumedContentIDsStorageKey(for: profileId)
-        let currentKeys = dismissalKeysLocked(for: targetKey)
-        let currentPending = pendingDismissedKeysLocked(for: pendingKey)
-        let currentResumedIDs = resumedContentIDsLocked(for: markerKey)
-
-        let remoteContentIDs = Set(remoteKeys.map(contentID(fromDismissalKey:)))
-        let remoteContentWideIDs = Set(remoteKeys.compactMap { key -> String? in
-            let id = contentID(fromDismissalKey: key)
-            return isContentWideDismissal(key, for: id) ? id : nil
-        })
-        let remainingResumedIDs = Set(currentResumedIDs.filter { remoteContentIDs.contains($0) })
-        var reconciledKeys = Set(remoteKeys.filter {
-            !remainingResumedIDs.contains(contentID(fromDismissalKey: $0))
-        })
-        var remainingPending = currentPending
-        for key in currentPending {
-            let contentId = contentID(fromDismissalKey: key)
-            if remoteKeys.contains(key)
-                || remoteContentWideIDs.contains(contentId)
-                || remainingResumedIDs.contains(contentId) {
-                remainingPending.remove(key)
-            } else {
-                reconciledKeys.insert(key)
-            }
-        }
-
-        if reconciledKeys != currentKeys {
-            setDismissalKeysLocked(reconciledKeys, for: targetKey)
-        }
-        if remainingPending != currentPending {
-            setPendingDismissedKeysLocked(remainingPending, for: pendingKey)
-        }
-        if remainingResumedIDs != currentResumedIDs {
-            setResumedContentIDsLocked(remainingResumedIDs, for: markerKey)
-        }
-        let shouldNotify = reconciledKeys != currentKeys && profileId == _activeProfileId
-        cacheLock.unlock()
-        if shouldNotify { postChangedNotification() }
-    }
-
-    static func acknowledgePushedKeys(_ sentKeys: Set<String>, profileId: String?) {
-        cacheLock.lock()
-        let pendingKey = pendingDismissedKeysStorageKey(for: profileId)
-        let markerKey = resumedContentIDsStorageKey(for: profileId)
-        let currentPending = pendingDismissedKeysLocked(for: pendingKey)
-        let currentResumedIDs = resumedContentIDsLocked(for: markerKey)
-
-        let sentContentIDs = Set(sentKeys.map(contentID(fromDismissalKey:)))
-        let sentContentWideIDs = Set(sentKeys.compactMap { key -> String? in
-            let id = contentID(fromDismissalKey: key)
-            return isContentWideDismissal(key, for: id) ? id : nil
-        })
-        let remainingPending = Set(currentPending.filter { key in
-            let id = contentID(fromDismissalKey: key)
-            return !sentKeys.contains(key) && !sentContentWideIDs.contains(id)
-        })
-        let remainingResumedIDs = Set(currentResumedIDs.filter { sentContentIDs.contains($0) })
-        guard remainingPending != currentPending || remainingResumedIDs != currentResumedIDs else {
-            cacheLock.unlock()
-            return
-        }
-
-        if remainingPending != currentPending {
-            setPendingDismissedKeysLocked(remainingPending, for: pendingKey)
-        }
-        if remainingResumedIDs != currentResumedIDs {
-            setResumedContentIDsLocked(remainingResumedIDs, for: markerKey)
-        }
-        cacheLock.unlock()
     }
 
     private static func postChangedNotification() {
@@ -5464,19 +5256,13 @@ enum ContinueWatchingDismissStore {
         }
     }
 
-    /// Deletes every profile's removals (and the legacy shared set) on sign-out.
+    /// Deletes every profile's removals (and the legacy shared set).
     static func eraseAllProfiles() {
         cacheLock.lock()
         cache.removeAll()
-        pendingDismissedKeysCache.removeAll()
-        resumedContentIDsCache.removeAll()
         let defaults = UserDefaults.standard
         defaults.dictionaryRepresentation().keys
-            .filter {
-                $0.hasPrefix(baseKey)
-                    || $0.hasPrefix(pendingDismissedKeysBaseKey)
-                    || $0.hasPrefix(resumedContentIDsBaseKey)
-            }
+            .filter { $0.hasPrefix(baseKey) }
             .forEach { defaults.removeObject(forKey: $0) }
         cacheLock.unlock()
         postChangedNotification()
@@ -5513,31 +5299,15 @@ enum LibraryStore {
     private static let storageDirectoryName = "LibraryStore"
     private(set) static var activeProfileId: String?
 
-    private struct Mutation: Codable, Equatable, Sendable {
-        let token: UUID
-        let item: LibraryStoreItem?
-        var acknowledgedGeneration: Int64?
-    }
-
-    private struct Envelope: Codable, Equatable, Sendable {
+    /// The stored form: the profile's titles, newest first. Fork (FlowNet TV): the account-sync
+    /// bookkeeping stored beside them (pending mutations, acknowledgements) is gone with Nuvio sync;
+    /// files that still carry it decode, and the extra fields are dropped on the next write.
+    private struct Stored: Codable {
         var items: [LibraryStoreItem]
-        var acknowledgmentGeneration: Int64
-        var mutations: [String: Mutation]
-    }
-
-    struct PullContext: Sendable {
-        let profileId: String
-        let acknowledgmentGeneration: Int64
-    }
-
-    struct PushSnapshot: Sendable {
-        let profileId: String
-        let items: [LibraryStoreItem]
-        let pendingMutationTokens: [String: UUID]
     }
 
     private static let cacheLock = NSRecursiveLock()
-    private static var cachedEnvelope: Envelope?
+    private static var cachedItems: [LibraryStoreItem]?
     private static var cachedKey: String?
     private static var cachedItemKeys: Set<String>?
 
@@ -5546,7 +5316,7 @@ enum LibraryStore {
         let changed = (activeProfileId != profileId)
         activeProfileId = profileId
         if changed {
-            cachedEnvelope = nil
+            cachedItems = nil
             cachedKey = nil
             cachedItemKeys = nil
         }
@@ -5567,16 +5337,10 @@ enum LibraryStore {
         }
     }
 
-    private static let topShelfSnapshotLock = NSLock()
-
     /// Mirrors the most recently added library titles into the App Group for
     /// the Top Shelf Library row. No-op when the shared container isn't available.
     static func writeTopShelfFeed() {
         TopShelfLibraryFeed.write()
-    }
-
-    private static var storageKey: String {
-        storageKey(for: activeProfileId)
     }
 
     private static func storageKey(for profileId: String?) -> String {
@@ -5607,13 +5371,13 @@ enum LibraryStore {
     static func items() -> [LibraryStoreItem] {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        return readEnvelopeLocked(forProfileId: activeProfileId).items
+        return readItemsLocked(forProfileId: activeProfileId)
     }
 
     static func items(forProfileId profileId: String?) -> [LibraryStoreItem] {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        return readEnvelopeLocked(forProfileId: profileId).items
+        return readItemsLocked(forProfileId: profileId)
     }
 
     static func contains(metaId: String, type: String) -> Bool {
@@ -5624,9 +5388,7 @@ enum LibraryStore {
         if cachedKey == activeKey, let cachedItemKeys {
             return cachedItemKeys.contains(key)
         }
-        return readEnvelopeLocked(forProfileId: activeProfileId).items.contains {
-            itemKey($0) == key
-        }
+        return readItemsLocked(forProfileId: activeProfileId).contains { itemKey($0) == key }
     }
 
     @discardableResult
@@ -5634,19 +5396,13 @@ enum LibraryStore {
         let key = itemKey(meta)
         cacheLock.lock()
         let profileId = activeProfileId
-        var envelope = readEnvelopeLocked(forProfileId: profileId)
-        let previousEnvelope = envelope
-        let wasPresent = envelope.items.contains { itemKey($0) == key }
-        if wasPresent {
-            envelope.items.removeAll { itemKey($0) == key }
-            envelope.mutations[key] = Mutation(token: UUID(), item: nil, acknowledgedGeneration: nil)
-        } else {
-            let item = LibraryStoreItem(meta: meta, addedAt: Date())
-            envelope.items = upserting(item, into: envelope.items)
-            envelope.mutations[key] = Mutation(token: UUID(), item: item, acknowledgedGeneration: nil)
-        }
-        let didPersist = persistEnvelopeLocked(envelope, forProfileId: profileId)
-        let shouldNotify = didPersist && previousEnvelope != envelope && profileId == activeProfileId
+        let previous = readItemsLocked(forProfileId: profileId)
+        let wasPresent = previous.contains { itemKey($0) == key }
+        let updated = wasPresent
+            ? previous.filter { itemKey($0) != key }
+            : upserting(LibraryStoreItem(meta: meta, addedAt: Date()), into: previous)
+        let didPersist = persistItemsLocked(updated, forProfileId: profileId)
+        let shouldNotify = didPersist && previous != updated && profileId == activeProfileId
         cacheLock.unlock()
         if shouldNotify { postChangedNotification() }
         return didPersist ? !wasPresent : wasPresent
@@ -5654,15 +5410,12 @@ enum LibraryStore {
 
     static func add(_ meta: NuvioMeta) {
         let item = LibraryStoreItem(meta: meta, addedAt: Date())
-        let key = itemKey(item)
         cacheLock.lock()
         let profileId = activeProfileId
-        var envelope = readEnvelopeLocked(forProfileId: profileId)
-        let previousEnvelope = envelope
-        envelope.items = upserting(item, into: envelope.items)
-        envelope.mutations[key] = Mutation(token: UUID(), item: item, acknowledgedGeneration: nil)
-        let didPersist = persistEnvelopeLocked(envelope, forProfileId: profileId)
-        let shouldNotify = didPersist && previousEnvelope != envelope && profileId == activeProfileId
+        let previous = readItemsLocked(forProfileId: profileId)
+        let updated = upserting(item, into: previous)
+        let didPersist = persistItemsLocked(updated, forProfileId: profileId)
+        let shouldNotify = didPersist && previous != updated && profileId == activeProfileId
         cacheLock.unlock()
         if shouldNotify { postChangedNotification() }
     }
@@ -5671,170 +5424,50 @@ enum LibraryStore {
         let key = itemKey(type: type, id: metaId)
         cacheLock.lock()
         let profileId = activeProfileId
-        var envelope = readEnvelopeLocked(forProfileId: profileId)
-        let previousEnvelope = envelope
-        envelope.items.removeAll { itemKey($0) == key }
-        envelope.mutations[key] = Mutation(token: UUID(), item: nil, acknowledgedGeneration: nil)
-        let didPersist = persistEnvelopeLocked(envelope, forProfileId: profileId)
-        let shouldNotify = didPersist && previousEnvelope != envelope && profileId == activeProfileId
+        let previous = readItemsLocked(forProfileId: profileId)
+        let updated = previous.filter { itemKey($0) != key }
+        let didPersist = persistItemsLocked(updated, forProfileId: profileId)
+        let shouldNotify = didPersist && previous != updated && profileId == activeProfileId
         cacheLock.unlock()
         if shouldNotify { postChangedNotification() }
     }
 
-    static func replaceAll(_ newItems: [LibraryStoreItem]) {
-        cacheLock.lock()
-        let profileId = activeProfileId
-        var envelope = readEnvelopeLocked(forProfileId: profileId)
-        let previousEnvelope = envelope
-        envelope.items = sortedUnique(newItems)
-        envelope.mutations = [:]
-        let didPersist = persistEnvelopeLocked(envelope, forProfileId: profileId)
-        let shouldNotify = didPersist && previousEnvelope != envelope && profileId == activeProfileId
-        cacheLock.unlock()
-        if shouldNotify { postChangedNotification() }
-    }
-
-    static func capturePullContext(profileId: String) -> PullContext {
-        cacheLock.lock()
-        let envelope = readEnvelopeLocked(forProfileId: profileId)
-        cacheLock.unlock()
-        return PullContext(
-            profileId: profileId,
-            acknowledgmentGeneration: envelope.acknowledgmentGeneration
-        )
-    }
-
-    @discardableResult
-    static func reconcileRemote(_ remoteItems: [LibraryStoreItem], context: PullContext) -> Bool {
-        cacheLock.lock()
-        let current = readEnvelopeLocked(forProfileId: context.profileId)
-        var visibleByKey = Dictionary(
-            uniqueKeysWithValues: sortedUnique(remoteItems).map { (itemKey($0), $0) }
-        )
-        var survivingMutations: [String: Mutation] = [:]
-
-        for (key, mutation) in current.mutations {
-            if let acknowledgedGeneration = mutation.acknowledgedGeneration,
-               acknowledgedGeneration <= context.acknowledgmentGeneration {
-                continue
-            }
-            survivingMutations[key] = mutation
-            if let item = mutation.item {
-                visibleByKey[key] = item
-            } else {
-                visibleByKey.removeValue(forKey: key)
-            }
-        }
-
-        let reconciledItems = sortedUnique(Array(visibleByKey.values))
-        let reconciled = Envelope(
-            items: reconciledItems,
-            acknowledgmentGeneration: current.acknowledgmentGeneration,
-            mutations: survivingMutations
-        )
-        guard reconciled != current else {
-            cacheLock.unlock()
-            return true
-        }
-
-        let visibleChanged = reconciled.items != current.items
-        let didPersist = persistEnvelopeLocked(reconciled, forProfileId: context.profileId)
-        let shouldNotify = didPersist && visibleChanged && context.profileId == activeProfileId
-        cacheLock.unlock()
-        if shouldNotify { postChangedNotification() }
-        return didPersist
-    }
-
-    static func capturePushSnapshot(profileId: String) -> PushSnapshot {
-        cacheLock.lock()
-        let envelope = readEnvelopeLocked(forProfileId: profileId)
-        let pendingMutationTokens = envelope.mutations.reduce(into: [String: UUID]()) { result, entry in
-            if entry.value.acknowledgedGeneration == nil {
-                result[entry.key] = entry.value.token
-            }
-        }
-        cacheLock.unlock()
-        return PushSnapshot(
-            profileId: profileId,
-            items: envelope.items,
-            pendingMutationTokens: pendingMutationTokens
-        )
-    }
-
-    @discardableResult
-    static func acknowledgePush(_ snapshot: PushSnapshot) -> Bool {
-        guard !snapshot.pendingMutationTokens.isEmpty else { return false }
-        cacheLock.lock()
-        var envelope = readEnvelopeLocked(forProfileId: snapshot.profileId)
-        let matchingKeys = snapshot.pendingMutationTokens.compactMap { entry -> String? in
-            guard let mutation = envelope.mutations[entry.key],
-                  mutation.token == entry.value,
-                  mutation.acknowledgedGeneration == nil else { return nil }
-            return entry.key
-        }
-        guard !matchingKeys.isEmpty else {
-            cacheLock.unlock()
-            return false
-        }
-
-        envelope.acknowledgmentGeneration &+= 1
-        let generation = envelope.acknowledgmentGeneration
-        for key in matchingKeys {
-            envelope.mutations[key]?.acknowledgedGeneration = generation
-        }
-        let didPersist = persistEnvelopeLocked(envelope, forProfileId: snapshot.profileId)
-        cacheLock.unlock()
-        return didPersist
-    }
-
-    private static func readEnvelopeLocked(forProfileId profileId: String?) -> Envelope {
+    private static func readItemsLocked(forProfileId profileId: String?) -> [LibraryStoreItem] {
         let key = storageKey(for: profileId)
-        if profileId == activeProfileId, cachedKey == key, let cachedEnvelope {
-            return cachedEnvelope
+        if profileId == activeProfileId, cachedKey == key, let cachedItems {
+            return cachedItems
         }
 
-        let envelope: Envelope
+        let items: [LibraryStoreItem]
         if let data = readData(forKey: key) {
-            if let decoded = try? JSONDecoder().decode(Envelope.self, from: data) {
-                envelope = Envelope(
-                    items: sortedUnique(decoded.items),
-                    acknowledgmentGeneration: decoded.acknowledgmentGeneration,
-                    mutations: decoded.mutations
-                )
+            if let decoded = try? JSONDecoder().decode(Stored.self, from: data) {
+                items = sortedUnique(decoded.items)
             } else if let legacyItems = try? JSONDecoder().decode([LibraryStoreItem].self, from: data) {
-                envelope = Envelope(
-                    items: sortedUnique(legacyItems),
-                    acknowledgmentGeneration: 0,
-                    mutations: [:]
-                )
+                items = sortedUnique(legacyItems)
             } else {
                 LargePayloadStore.remove(key: key, directory: storageDirectoryName)
-                envelope = Envelope(items: [], acknowledgmentGeneration: 0, mutations: [:])
+                items = []
             }
         } else {
-            envelope = Envelope(items: [], acknowledgmentGeneration: 0, mutations: [:])
+            items = []
         }
-        cacheEnvelopeLocked(envelope, forProfileId: profileId)
-        return envelope
+        cacheItemsLocked(items, forProfileId: profileId)
+        return items
     }
 
-    private static func persistEnvelopeLocked(_ envelope: Envelope, forProfileId profileId: String?) -> Bool {
-        let normalized = Envelope(
-            items: sortedUnique(envelope.items),
-            acknowledgmentGeneration: envelope.acknowledgmentGeneration,
-            mutations: envelope.mutations
-        )
-        guard let data = try? JSONEncoder().encode(normalized),
+    private static func persistItemsLocked(_ items: [LibraryStoreItem], forProfileId profileId: String?) -> Bool {
+        let normalized = sortedUnique(items)
+        guard let data = try? JSONEncoder().encode(Stored(items: normalized)),
               writeData(data, forKey: storageKey(for: profileId)) else { return false }
-        cacheEnvelopeLocked(normalized, forProfileId: profileId)
+        cacheItemsLocked(normalized, forProfileId: profileId)
         return true
     }
 
-    private static func cacheEnvelopeLocked(_ envelope: Envelope, forProfileId profileId: String?) {
+    private static func cacheItemsLocked(_ items: [LibraryStoreItem], forProfileId profileId: String?) {
         guard profileId == activeProfileId else { return }
-        cachedEnvelope = envelope
+        cachedItems = items
         cachedKey = storageKey(for: profileId)
-        cachedItemKeys = Set(envelope.items.map(itemKey))
+        cachedItemKeys = Set(items.map(itemKey))
     }
 
     private static func itemKey(_ item: LibraryStoreItem) -> String {
@@ -5872,7 +5505,7 @@ enum LibraryStore {
     static func eraseProfile(_ profileId: String) {
         cacheLock.lock()
         if activeProfileId == profileId {
-            cachedEnvelope = nil
+            cachedItems = nil
             cachedKey = nil
             cachedItemKeys = nil
         }
@@ -5884,10 +5517,10 @@ enum LibraryStore {
         if shouldNotify { postChangedNotification() }
     }
 
-    /// Deletes every profile's library (and the legacy shared one) on sign-out.
+    /// Deletes every profile's library (and the legacy shared one).
     static func eraseAllProfiles() {
         cacheLock.lock()
-        cachedEnvelope = nil
+        cachedItems = nil
         cachedKey = nil
         cachedItemKeys = nil
         let defaults = UserDefaults.standard
@@ -5900,7 +5533,7 @@ enum LibraryStore {
     }
 }
 
-// MARK: - Account collections (synced read-only from the phone/Android apps)
+// MARK: - Collections (in the Nuvio collection JSON format, for import and export)
 
 /// Mirrors the Android app's serialized collection JSON
 /// (`CollectionsDataStore.SerializableCollection`). Only the fields tvOS
@@ -6712,13 +6345,11 @@ enum CollectionsStore {
     static let changedNotification = Notification.Name("nuvio.tv.collections.changed")
 
     private static let baseKey = "nuvio.tv.collections.json"
-    private static let lastPulledIdsKey = "nuvio.tv.collections.lastPulledIds"
     private static let storageDirectoryName = "CollectionsStore"
 
     private static let cacheLock = NSRecursiveLock()
     private static var cachedRaw: [String: [[String: Any]]] = [:]
     private static var cachedCollections: [String: [NuvioCollection]] = [:]
-    private static var cachedLastPulledIds: [String: Set<String>] = [:]
     private static var _activeProfileId: String?
 
     static var activeProfileId: String? {
@@ -6757,14 +6388,6 @@ enum CollectionsStore {
         return "\(baseKey).\(id)"
     }
 
-    private static var lastPulledIdsStorageKey: String {
-        lastPulledIdsStorageKey(for: activeProfileId)
-    }
-
-    private static func lastPulledIdsStorageKey(for profileId: String?) -> String {
-        guard let id = profileId, !id.isEmpty else { return lastPulledIdsKey }
-        return "\(lastPulledIdsKey).\(id)"
-    }
 
     private static func readData(forKey key: String) -> Data? {
         if let data = LargePayloadStore.read(key: key, directory: storageDirectoryName) {
@@ -6784,42 +6407,6 @@ enum CollectionsStore {
             UserDefaults.standard.removeObject(forKey: key)
         }
         return written
-    }
-
-    /// Collection ids present in the last successful account pull. Used when
-    /// pushing a local edit so remote-only collections (created on Android
-    /// after this device last synced) are not wiped, while intentional deletes
-    /// of previously-pulled ids still go through.
-    static func lastPulledCollectionIds() -> Set<String> {
-        cacheLock.lock()
-        let key = lastPulledIdsStorageKey
-        if let cached = cachedLastPulledIds[key] {
-            cacheLock.unlock()
-            return cached
-        }
-        cacheLock.unlock()
-
-        guard let data = readData(forKey: key),
-              let ids = try? JSONDecoder().decode([String].self, from: data) else {
-            cacheLock.lock()
-            cachedLastPulledIds[key] = []
-            cacheLock.unlock()
-            return []
-        }
-        let set = Set(ids)
-        cacheLock.lock()
-        cachedLastPulledIds[key] = set
-        cacheLock.unlock()
-        return set
-    }
-
-    private static func rememberPulledIds(_ ids: [String]) {
-        let key = lastPulledIdsStorageKey
-        cacheLock.lock()
-        cachedLastPulledIds[key] = Set(ids)
-        cacheLock.unlock()
-        guard let data = try? JSONEncoder().encode(ids) else { return }
-        _ = writeData(data, forKey: key)
     }
 
     /// Decode one collection at a time so a single bad row cannot drop the rest.
@@ -6847,49 +6434,6 @@ enum CollectionsStore {
         cachedCollections[key] = result
         return result
     }
-
-    /// Replaces the cache with the account's blob. Raw data is stored as-is so
-    /// fields tvOS doesn't model yet survive round-trips of the app version.
-    /// Accepts the blob when at least one collection decodes (or the array is
-    /// empty); a single corrupt row no longer blocks the whole apply.
-    static func applyRemote(_ json: Data) {
-        guard let rows = parseCollectionsArray(from: json) else {
-            print("CollectionsStore.applyRemote: payload is not a JSON array (\(json.count) bytes)")
-            return
-        }
-
-        let decoded = rows.compactMap { row -> NuvioCollection? in
-            guard let data = try? JSONSerialization.data(withJSONObject: row) else { return nil }
-            return try? JSONDecoder().decode(NuvioCollection.self, from: data)
-        }
-        if !rows.isEmpty && decoded.isEmpty {
-            return
-        }
-
-        cacheLock.lock()
-        let key = storageKey
-        if collections() == decoded {
-            cacheLock.unlock()
-            rememberPulledIds(decoded.map(\.id))
-            return
-        }
-
-        // Prefer re-encoded raw rows so a double-encoded string input is stored cleanly.
-        let storeData = (try? JSONSerialization.data(withJSONObject: rows)) ?? json
-        _ = writeData(storeData, forKey: key)
-        cachedRaw[key] = rows
-        cachedCollections[key] = decoded
-        cacheLock.unlock()
-        rememberPulledIds(decoded.map(\.id))
-        postChangedNotification()
-    }
-
-    /// Posted after a local edit (create/pin/delete/add-source) so the sync
-    /// manager pushes the new blob to the account; object is the raw
-    /// `[[String: Any]]` collections array. User info carries the profile that
-    /// owned the edit so delayed delivery cannot adopt a newly active profile.
-    static let locallyEditedNotification = Notification.Name("nuvio.tv.collections.locallyEdited")
-    static let editedProfileIdUserInfoKey = "profileId"
 
     /// The stored blob as untyped JSON dictionaries. Local edits mutate these
     /// dicts instead of the typed models so fields only the Android app knows
@@ -7413,8 +6957,7 @@ enum CollectionsStore {
         return nil
     }
 
-    /// Persists a local edit and asks the sync manager to push it.
-    /// Accepts partial decode (same as applyRemote) so one odd row does not
+    /// Persists a local edit. Accepts a partial decode so one odd row does not
     /// block saving the rest of the list.
     static func saveLocalEdit(_ raw: [[String: Any]]) {
         guard let data = try? JSONSerialization.data(withJSONObject: raw) else { return }
@@ -7431,81 +6974,31 @@ enum CollectionsStore {
         _ = writeData(data, forKey: key)
         cachedRaw[key] = raw
         cachedCollections[key] = decoded
-        let editedProfileId = activeProfileId ?? ""
         cacheLock.unlock()
         postChangedNotification()
-        if Thread.isMainThread {
-            NotificationCenter.default.post(
-                name: locallyEditedNotification, object: raw,
-                userInfo: [editedProfileIdUserInfoKey: editedProfileId]
-            )
-        } else {
-            DispatchQueue.main.async {
-                NotificationCenter.default.post(
-                    name: locallyEditedNotification, object: raw,
-                    userInfo: [editedProfileIdUserInfoKey: editedProfileId]
-                )
-            }
-        }
-    }
-
-    /// Merge a local edit into the latest remote blob.
-    /// - Local rows win on the same id (edits / creates on this device).
-    /// - Remote-only rows are kept unless their id was known from the last pull
-    ///   and is missing locally (intentional delete on this device).
-    static func mergeLocalEdit(
-        local: [[String: Any]],
-        remote: [[String: Any]],
-        previouslyPulledIds: Set<String>
-    ) -> [[String: Any]] {
-        let localIds = Set(local.compactMap { $0["id"] as? String })
-        let intentionalDeletes = previouslyPulledIds.subtracting(localIds)
-
-        var byId: [String: [String: Any]] = [:]
-        var order: [String] = []
-
-        for row in remote {
-            guard let id = row["id"] as? String, !id.isEmpty else { continue }
-            if intentionalDeletes.contains(id) { continue }
-            byId[id] = row
-            order.append(id)
-        }
-        for row in local {
-            guard let id = row["id"] as? String, !id.isEmpty else { continue }
-            if byId[id] == nil { order.append(id) }
-            byId[id] = row
-        }
-
-        let merged = order.compactMap { byId[$0] }
-        return merged
     }
 
     /// Deletes one profile's collections, leaving every other profile alone.
     static func eraseProfile(_ profileId: String) {
         let key = storageKey(for: profileId)
-        let lastPulledKey = lastPulledIdsStorageKey(for: profileId)
         cacheLock.lock()
         cachedRaw.removeValue(forKey: key)
         cachedCollections.removeValue(forKey: key)
-        cachedLastPulledIds.removeValue(forKey: lastPulledKey)
         cacheLock.unlock()
         UserDefaults.standard.removeObject(forKey: key)
-        UserDefaults.standard.removeObject(forKey: lastPulledKey)
         LargePayloadStore.remove(key: key, directory: storageDirectoryName)
-        LargePayloadStore.remove(key: lastPulledKey, directory: storageDirectoryName)
         postChangedNotification()
     }
 
-    /// Deletes every profile's collections on sign-out.
+    /// Deletes every profile's collections.
     static func eraseAllProfiles() {
         cacheLock.lock()
         cachedRaw.removeAll()
         cachedCollections.removeAll()
-        cachedLastPulledIds.removeAll()
         cacheLock.unlock()
         let defaults = UserDefaults.standard
         defaults.dictionaryRepresentation().keys
-            .filter { $0.hasPrefix(baseKey) || $0.hasPrefix(lastPulledIdsKey) }
+            .filter { $0.hasPrefix(baseKey) }
             .forEach { defaults.removeObject(forKey: $0) }
         LargePayloadStore.removeDirectory(storageDirectoryName)
         postChangedNotification()
@@ -10159,8 +9652,6 @@ enum WatchedStore {
             case .wetrakr:
                 succeeded = await WeTrakrProgressService.syncWatchedHistory(store: store)
             case .local:
-                guard let syncManager = NuvioSyncManager.current else { return false }
-                syncManager.refreshAccountIfIdle()
                 succeeded = true
             }
             return succeeded && isCurrentLibraryMutationContext(context)
@@ -10169,32 +9660,6 @@ enum WatchedStore {
         let result = await task.value
         libraryHistorySyncTasks.removeValue(forKey: key)
         return result
-    }
-
-    /// Binds Nuvio Sync library writes to the account/profile pair currently
-    /// used by NuvioSyncService. Events created while signed out remain local
-    /// and are never rebound to a later account.
-    static func setNuvioSyncAccountBinding(_ accountID: String?, profileId: String?) {
-        guard let profileId, !profileId.isEmpty else { return }
-        cacheLock.lock()
-        let store = ProfileSettings.store(for: profileId)
-        let key = "nuvio.tv.watched.nuvioSyncAccountBinding"
-        let previous = store.string(forKey: key)
-        let trimmed = accountID?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalized = (trimmed?.isEmpty == false) ? trimmed : nil
-        if let normalized {
-            store.set(normalized, forKey: key)
-        } else {
-            store.removeObject(forKey: key)
-        }
-        let changed = previous != normalized
-        if changed, profileId == activeProfileId { cachedLibrarySnapshots = [:] }
-        cacheLock.unlock()
-        if changed {
-            DispatchQueue.main.async {
-                NotificationCenter.default.post(name: changedNotification, object: nil)
-            }
-        }
     }
 
     static func nuvioSyncAccountBinding(profileId: String? = activeProfileId) -> String? {
@@ -11502,9 +10967,6 @@ enum WatchedStore {
 
         if !keysToRemove.isEmpty {
             WatchProgressLedger.remove(keys: keysToRemove, profileId: profileId)
-            Task { @MainActor in
-                await NuvioSyncManager.current?.deleteRemoteWatchProgress(keys: keysToRemove, profileId: profileId)
-            }
         }
 
         if profileId == activeProfileId {
@@ -11662,9 +11124,7 @@ enum WatchedStore {
                 )
             }
         case .nuvioSync:
-            Task { @MainActor in
-                NuvioSyncManager.current?.schedulePush(scope: .watched, delay: 0)
-            }
+            break // The local ledger needs no flush.
         }
     }
 
@@ -13508,7 +12968,6 @@ enum WatchedStore {
     /// used, so nobody loses their preferences when profiles arrive.
 enum ProfileSettings {
     private static let suitePrefix = "nuvio.tv.profile.settings"
-    private static let seededFlag = "nuvio.tv.profile.settings.seeded"
     /// The profile id written into each profile's own settings store, so a captured store
     /// can say whose it is (see ``isActiveStore(_:)``). Unchanged since Nuvio.
     static let profileScopeKey = "nuvio.tv.profile.settings.profileID"
@@ -13528,37 +12987,6 @@ enum ProfileSettings {
         let post = { NotificationCenter.default.post(name: activeProfileChangedNotification, object: nil) }
         if Thread.isMainThread { post() } else { DispatchQueue.main.async(execute: post) }
     }
-
-    /// Values identifying connected external tracking/metadata accounts on the device.
-    /// They are deliberately not copied when a new profile is created: a profile
-    /// must connect its own accounts explicitly.
-    private static let profileLocalIntegrationKeys: Set<String> = [
-        // Trakt
-        SettingsKey.traktConnected,
-        SettingsKey.traktClientID,
-        SettingsKey.traktClientSecret,
-        SettingsKey.traktRedirectURI,
-        // Simkl
-        SettingsKey.simklClientID,
-        SettingsKey.simklAccessToken,
-        SettingsKey.simklRefreshToken,
-        SettingsKey.simklPlanToWatchHomeCatalogs,
-        // WeTrakr
-        SettingsKey.wetrakrAccessToken,
-        SettingsKey.wetrakrRefreshToken,
-        // MDBList
-        SettingsKey.mdbListApiKey,
-        SettingsKey.mdbListEnabled,
-        // Provider credentials stay local to the profile that entered them.
-        SettingsKey.tmdbApiKey,
-        SettingsKey.debridApiKey,
-        SettingsKey.torboxAccessToken,
-        SettingsKey.premiumizeAccessToken,
-        SettingsKey.realDebridAccessToken,
-        SettingsKey.seekrApiKey
-    ]
-
-    private static var profileLocalTraktKeys: Set<String> { profileLocalIntegrationKeys }
 
     static func notifySettingsChanged() {
         if Thread.isMainThread {
@@ -13633,7 +13061,6 @@ enum ProfileSettings {
         let standardMigrationSucceeded = HomeCatalogPayloadStore.migrateLegacyPreferences(in: .standard)
         let canMutatePreferences = profileMigrationSucceeded && standardMigrationSucceeded
         let primary = isPrimary ?? (id == "1")
-        let needsSeed = !suite.bool(forKey: seededFlag)
         if canMutatePreferences {
             LargePayloadStore.purgeLegacyOversizedPreferences(in: suite)
             LargePayloadStore.purgeLegacyOversizedPreferences(in: .standard)
@@ -13641,7 +13068,6 @@ enum ProfileSettings {
             if suite.string(forKey: profileScopeKey) != id {
                 suite.set(id, forKey: profileScopeKey)
             }
-            seedFromGlobalIfNeeded(suite, isPrimary: primary)
         }
 
         // Profile selection remains active when disk migration fails. In that
@@ -13665,9 +13091,6 @@ enum ProfileSettings {
         _ = WeTrakrAuthStore.state(in: suite, profileScope: id, tokenStorage: WeTrakrKeychainTokenStorage())
         migrateTrailerSoundIfNeeded(in: suite)
         AISubtitleKeyStore.migrateLegacyKey(from: suite, profileScope: id)
-        if needsSeed {
-            AISubtitleKeyStore.migrateLegacyKey(from: .standard, profileScope: id)
-        }
         // Must run after `current` is pointed at the profile, and after the
         // watch-state stores have been scoped, because it inspects this
         // profile's Trakt/Simkl credentials.
@@ -13869,64 +13292,6 @@ enum ProfileSettings {
         // Recent searches were kept in `.standard` for every profile before they moved into
         // each profile's suite (removed above with the suites).
         UserDefaults.standard.removeObject(forKey: SearchHistoryStore.storageKey)
-    }
-
-    /// Clone the current profile's settings into a freshly created profile, then
-    /// mark it seeded so the global migration never overwrites the copy.
-    static func seedNewProfile(_ profileId: String, copyingFrom source: UserDefaults? = nil) {
-        let destination = store(for: profileId)
-        let sourceStore = source ?? current
-        copySettings(from: sourceStore, to: destination, includeProfileLocalIntegrationSettings: false)
-        if destination.object(forKey: SettingsKey.trailerSound) == nil,
-           sourceStore.bool(forKey: previousTrailerSoundMigrationKey)
-                || sourceStore.bool(forKey: trailerSoundMigrationKey) {
-            // Older migration code could mark a profile initialized before its
-            // card preference changed, leaving Trailer Sound absent. Preserve
-            // the new setting's off default when cloning that profile.
-            destination.set(false, forKey: SettingsKey.trailerSound)
-            destination.set(true, forKey: trailerSoundLegacyFallbackKey)
-        } else if sourceStore.bool(forKey: trailerSoundLegacyFallbackKey) {
-            destination.set(true, forKey: trailerSoundLegacyFallbackKey)
-        }
-        clearTraktProfileState(in: destination)
-        clearSimklProfileState(in: destination, profileScope: profileId)
-        clearWeTrakrProfileState(in: destination, profileScope: profileId)
-        clearMdbListProfileState(in: destination, profileScope: profileId)
-        _ = ProviderCredentialStore.removeAll(in: destination, profileScope: profileId)
-        // Secrets never cross profile boundaries. Keep AI translation disabled
-        // until this profile explicitly supplies its own Keychain credential.
-        destination.set(false, forKey: SettingsKey.aiSubtitlesEnabled)
-        destination.removeObject(forKey: SettingsKey.aiSubtitlesGeminiAPIKey)
-        destination.set(true, forKey: seededFlag)
-        destination.set(false, forKey: primaryProfileKey)
-        destination.set(true, forKey: traktIsolationMigrationKey)
-        destination.set(true, forKey: simklIsolationMigrationKey)
-        destination.set(true, forKey: mdbListIsolationMigrationKey)
-    }
-
-    private static func seedFromGlobalIfNeeded(_ suite: UserDefaults, isPrimary: Bool) {
-        guard !suite.bool(forKey: seededFlag) else { return }
-        copySettings(
-            from: .standard,
-            to: suite,
-            includeProfileLocalIntegrationSettings: isPrimary
-        )
-        suite.set(true, forKey: seededFlag)
-    }
-
-    private static func copySettings(
-        from source: UserDefaults,
-        to destination: UserDefaults,
-        includeProfileLocalIntegrationSettings: Bool = false
-    ) {
-        guard source != destination else { return }
-        for key in SettingsKey.all
-            where key != SettingsKey.aiSubtitlesGeminiAPIKey
-                && (includeProfileLocalIntegrationSettings || !profileLocalIntegrationKeys.contains(key)) {
-            if let value = source.object(forKey: key) {
-                destination.set(value, forKey: key)
-            }
-        }
     }
 
     /// One-time cleanup for profiles created before Trakt credentials and the

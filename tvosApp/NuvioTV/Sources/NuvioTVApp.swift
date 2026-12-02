@@ -19,16 +19,10 @@ import AetherEngine
 @main
 struct NuvioTVApp: App {
     init() {
-        // Fork (FlowNet TV): finish or undo an account switch a crash or forced quit interrupted, before
-        // anything reads a profile.
-        if NSClassFromString("XCTestCase") == nil {
-            // A reinstall's leftover Keychain items first, then each account slot.
-            LocalAccountArchive.quarantineLeftoversAfterReinstall(
-                defaults: .standard,
-                keychain: SystemLocalAccountKeychain(keptServices: [SystemLocalAccountKeychain.sessionService])
-            )
-            LocalAccountArchive.nuvio.recoverIfNeeded()
-            LocalAccountArchive.shared.recoverIfNeeded()
+        // Fork (FlowNet TV): the one-time clean slate of the independent FlowNet, before anything reads
+        // a profile (never inside the unit tests, which run in this app).
+        if NSClassFromString("XCTestCase") == nil, let environment = FlowNetFreshStart.appEnvironment() {
+            FlowNetFreshStart.runIfNeeded(environment)
         }
         TVHomeDebugTrace.enabled = ProcessInfo.processInfo.arguments.contains("-TVHomeDebugTrace")
         let totalRam = ProcessInfo.processInfo.physicalMemory
@@ -318,7 +312,8 @@ enum TVHomeDebugTrace {
 }
 
 enum TVScreen: Equatable, CustomStringConvertible {
-    case login
+    /// Before the first screen is resolved at launch (one frame at most).
+    case launching
     case profileSelection
     case main
     case details(id: String, type: String)
@@ -332,7 +327,7 @@ enum TVScreen: Equatable, CustomStringConvertible {
 
     var description: String {
         switch self {
-        case .login: return "login"
+        case .launching: return "launching"
         case .profileSelection: return "profileSelection"
         case .main: return "main"
         case let .details(id, type): return "details(\(id), \(type))"
@@ -361,13 +356,11 @@ private enum DetailsReturnDestination {
 }
 
 enum TVTab: Hashable, Identifiable, CaseIterable {
-    case profile, home, party, search, library, calendar, settings, liveTV, surprise
+    case profile, home, search, library, calendar, settings, liveTV, surprise
     case collection(CollectionHomeID)
 
     static var allCases: [Self] {
-        var tabs: [Self] = [.home]
-        if isWatchPartyEnabled { tabs.append(.party) }
-        tabs += [.search, .library]
+        var tabs: [Self] = [.home, .search, .library]
         if ProfileSettings.current.bool(forKey: SettingsKey.nativeIPTVEnabled) { tabs.append(.liveTV) }
         if isCalendarEnabled { tabs.append(.calendar) }
         if ProfileSettings.current.bool(forKey: SettingsKey.showSurpriseMeTab) { tabs.append(.surprise) }
@@ -380,11 +373,6 @@ enum TVTab: Hashable, Identifiable, CaseIterable {
         ProfileSettings.current.object(forKey: SettingsKey.showCalendarTab) as? Bool ?? true
     }
 
-    /// Settings → Appearance → Sidebar → Watch Party (on unless turned off).
-    static var isWatchPartyEnabled: Bool {
-        WatchPartyConfiguration.isEnabled
-            && (ProfileSettings.current.object(forKey: SettingsKey.showWatchPartyTab) as? Bool ?? true)
-    }
     var id: String { rawValue }
     var rawValue: String {
         switch self {
@@ -394,7 +382,6 @@ enum TVTab: Hashable, Identifiable, CaseIterable {
         case .library: return "Library"
         case .calendar: return "Calendar"
         case .settings: return "Settings"
-        case .party: return "Watch Party"
         case .liveTV: return "Live TV"
         case .surprise: return "Surprise Me"
         case .collection(let id): return "Collection:\(id.key)"
@@ -408,7 +395,6 @@ enum TVTab: Hashable, Identifiable, CaseIterable {
         case .library: return L10n.string("nav_library", fallback: "Library")
         case .calendar: return L10n.string("nav_calendar", fallback: "Calendar")
         case .settings: return L10n.string("nav_settings", fallback: "Settings")
-        case .party: return L10n.string("nav_watch_party", fallback: "Watch Party")
         case .liveTV: return L10n.string("nav_live_tv", fallback: "Live TV")
         case .surprise: return L10n.string("nav_surprise_me", fallback: "Surprise Me")
         case .collection: return L10n.string("tmdb_collections_title", fallback: "Collections")
@@ -422,7 +408,6 @@ enum TVTab: Hashable, Identifiable, CaseIterable {
         case .library: return "rectangle.stack"
         case .calendar: return "calendar"
         case .settings: return "gearshape"
-        case .party: return "person.2.fill"
         case .liveTV: return "tv"
         case .surprise: return "dice"
         case .collection: return "rectangle.stack.fill"
@@ -633,50 +618,14 @@ struct ContentView: View {
         case personBrowse(TmdbPersonMetadata)
     }
 
-    private struct PartyDetailsDestination {
-        let screen: TVScreen
-        let tab: TVTab
-        let backStack: [DetailsBackDestination]
-        let returnDestination: DetailsReturnDestination
-        let collectionContext: CollectionPlaybackContext?
-        let libraryWatchedContext: LibraryWatchedContext?
-    }
-
-    private struct PartyDetailsOrigin {
-        let context: WatchPartyPlaybackContext
-        let media: WatchPartyMedia
-        let destination: PartyDetailsDestination
-    }
-
     @Environment(\.scenePhase) private var scenePhase
-    @State private var activeScreen: TVScreen = .login
-    @State private var playbackPartyID: UUID?
+    @State private var activeScreen: TVScreen = .launching
     @State private var playerSurfaceID = UUID()
-    @State private var creatingParty = false
-    @State private var choosingPartySource = false
-    @State private var partyLaunchTask: Task<Void, Never>?
-    @State private var partyLaunchID = UUID()
-    @State private var partyDetailsOrigin: PartyDetailsOrigin?
     @State private var resolvedInitialScreen = false
-    /// Fork (FlowNet TV): the Nuvio sign-in is showing in place of the welcome screen.
-    @State private var showsNuvioSignIn = false
-    /// Fork (FlowNet TV): Nuvio Account was chosen while a Local Account is on this Apple TV.
-    @State private var confirmingLocalAccountReset = false
-    /// Fork (FlowNet TV): Change Account from a signed-in Nuvio Account: the welcome screen shows with
-    /// the Nuvio Account still live until Local Account is chosen.
-    @State private var isChangingAccount = false
-    /// Fork (FlowNet TV): setting the Local Account aside, or bringing it back, failed; nothing changed.
-    @State private var accountSwitchFailed = false
-    /// What happened, for that alert: always true to what is on this Apple TV.
-    @State private var accountSwitchMessage = ""
     /// `nil` until tvOS has actually backgrounded the app, so the initial
     /// `.active` callback is never treated as a resume.
     @State private var backgroundedAt: Date?
     private static let profileSelectionBackgroundGracePeriod: TimeInterval = 10 * 60
-    // Holds the who's-watching screen back until the post-sign-in profile pull
-    // lands, so freshly imported profile names show instead of local stubs.
-    @State private var awaitingPostLoginSync = false
-    @State private var enterMainAfterPostLoginSync = false
     /// Covers the switch to a freshly picked profile until its Home is built.
     ///
     /// Home re-points every profile-scoped store, reloads its catalogs and
@@ -703,7 +652,6 @@ struct ContentView: View {
     /// Series context for the current playback, captured at play time so the
     /// player can offer/auto-play the next episode. Empty for movies/trailers.
     @State private var playbackEpisodes: [NuvioVideo] = []
-    @State private var partySourceNavigationRevision: UInt = 0
     @State private var playbackCurrentEpisode: NuvioVideo?
     @State private var playbackIsActionPlaybackSession = false
     @State private var playbackOrigin: PlaybackOrigin = .main
@@ -766,11 +714,8 @@ struct ContentView: View {
     /// Home uses this lifecycle signal to request focus at the first moment
     /// tvOS can accept it, instead of guessing with delayed timers.
     @State private var detailsDidDisappearGeneration: UInt = 0
-    @State private var previousAuthState: AuthState? = nil
-    @StateObject private var authManager = AuthManager()
-    @StateObject private var watchPartyOwner = WatchPartyAppOwner()
     @StateObject private var profileViewModel = ProfileViewModel()
-    @StateObject private var syncManager = NuvioSyncManager()
+    @ObservedObject private var homeContentRevision = HomeContentRevision.shared
     // Both search screens are backed by their own view model. Only the one
     // picked by `SettingsKey.searchStyle` is rendered, but both are held here
     // so switching styles doesn't tear down and refetch the other's state.
@@ -791,75 +736,25 @@ struct ContentView: View {
             ProfileScopedRootBackground()
 
             switch activeScreen {
-            case .login:
-                // `.login` is also the value this state starts at, before
-                // `onAppear` has read the restored session — so it must not put
-                // the login screen on screen yet. `LoginView` auto-continues the
-                // moment it appears for an already-authenticated user, and that
-                // continuation is the *post-login* path: it re-ran the account
-                // bootstrap and raised the "Syncing your account" gate on every
-                // single relaunch, not just on a real sign-in.
-                if resolvedInitialScreen {
-                    let onLoginContinue: () -> Void = {
-                        // Successful authentication owns the initial account pull.
-                        // Profile selection remains a later, deliberate switch and
-                        // is no longer needed to kick-start a missed bootstrap.
-                        if authManager.isAuthenticated {
-                            syncManager.beginPostLoginSync()
-                        }
-                        withAnimation(.easeInOut(duration: 0.28)) {
-                            showsNuvioSignIn = false
-                            awaitingPostLoginSync = syncManager.isPullingAccountProfiles
-                            activeScreen = .profileSelection
-                        }
-                    }
-
-                    accountEntry(onLoginContinue: onLoginContinue)
-                        .transition(.opacity)
-                } else {
-                    // One frame at most: `onAppear` resolves the real screen
-                    // immediately, and the root background is already drawn
-                    // behind this.
-                    Color.clear
-                }
+            case .launching:
+                // One frame at most: `onAppear` resolves the real screen
+                // immediately, and the root background is already drawn
+                // behind this.
+                Color.clear
 
             case .profileSelection:
-                if awaitingPostLoginSync && syncManager.isPullingAccountProfiles {
-                    AccountSyncWaitView()
-                        .transition(.opacity)
-                } else {
-                    UserProfileView(
-                        viewModel: profileViewModel,
-                        accountSyncError: syncManager.profileSyncError,
-                        onRetryAccountSync: {
-                            syncManager.retryInitialAccountPull()
-                            awaitingPostLoginSync = syncManager.isPullingAccountProfiles
-                        },
-                        onProfileCreated: {
-                            syncManager.syncProfilesAfterLocalEdit()
+                UserProfileView(viewModel: profileViewModel)
+                    .transition(.opacity)
+                    // Navigate only on an explicit pick, never on a change of
+                    // `$activeProfile` alone.
+                    .onReceive(profileViewModel.profileChosen) { _ in
+                        selectedTab = .home
+                        beginProfileGate()
+                        withAnimation(.easeInOut(duration: 0.28)) {
+                            activeScreen = .main
                         }
-                    )
-                        .transition(.opacity)
-                        .onAppear {
-                            // A failed owned bootstrap is recovered only through
-                            // Retry, which re-arms the blocking gate. Do not start
-                            // an ungated background pull behind the Guest card.
-                            if syncManager.profileSyncError == nil {
-                                syncManager.refreshProfilesForSelectionIfNeeded()
-                            }
-                        }
-                        // Navigate only on an explicit pick. Listening to
-                        // $activeProfile here would auto-enter a profile the
-                        // moment the sync refreshes it mid-selection.
-                        .onReceive(profileViewModel.profileChosen) { _ in
-                            selectedTab = .home
-                            beginProfileGate()
-                            withAnimation(.easeInOut(duration: 0.28)) {
-                                activeScreen = .main
-                            }
-                            resumePendingDeepLinkIfPossible()
-                        }
-                }
+                        resumePendingDeepLinkIfPossible()
+                    }
 
             case .main, .details, .player, .collectionFolder, .productionBrowse, .personBrowse:
                 // The tab view (Home included) stays mounted for the whole
@@ -949,37 +844,15 @@ struct ContentView: View {
             }
         }
         .onChange(of: selectedTab) { _, tab in
-            partySourceNavigationRevision &+= 1
             if isPreparingProfile, tab != .home, tab != .profile {
                 liftProfileGate(generation: profileGateGeneration)
             }
         }
         .onChange(of: activeScreen) { oldScreen, newScreen in
             TVHomeDebugTrace.log("app.activeScreen changed from \(oldScreen) to \(newScreen)")
-            if oldScreen.isPlayer, !newScreen.isPlayer,
-               let transitionID = watchPartyOwner.incomingMediaTransition?.id {
-                watchPartyOwner.cancelIncomingMediaTransition(transitionID)
-            }
-            if oldScreen != newScreen, !newScreen.isPlayer, partyLaunchTask != nil {
-                cancelPartyLaunch()
-            }
         }
         .onChange(of: visibleAppNotice?.id) { _, noticeID in
             if noticeID != nil { appNoticeFocusRequestGeneration &+= 1 }
-        }
-        .overlay {
-            if partyLaunchTask != nil {
-                VStack(spacing: 24) {
-                    ProgressView(L10n.string("party_preparing_room", fallback: "Preparing Watch Party…"))
-                    Button(L10n.string("action_cancel", fallback: "Cancel")) {
-                        cancelPartyLaunch()
-                        creatingParty = false; choosingPartySource = false
-                        selectedTab = .party; activeScreen = .main
-                    }
-                }
-                .padding(50)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-            }
         }
         .background(Color.black.ignoresSafeArea())
         // Safety net for the Menu button while an overlay is up. During the
@@ -995,77 +868,18 @@ struct ContentView: View {
         }) {
             AppNoticeDetailsSheet(notice: $0)
         }
-        .onChange(of: watchPartyOwner.presentation?.id) { old, new in
-            if old == nil, let new, activeScreen.isPlayer, playbackPartyID == nil {
-                // InSight adopted the already-playing PlayerViewModel. Keep its view identity stable.
-                playbackPartyID = new
-            }
-            if let old, old == playbackPartyID, new == nil {
-                playbackPartyID = nil
-                let keepPlayer = watchPartyOwner.consumePreservePlayerAfterRoomExit()
-                if activeScreen.isPlayer, !keepPlayer {
-                    activeScreen = .main; selectedTab = WatchPartyConfiguration.isEnabled ? .party : .home
-                }
-            }
-        }
-        .onChange(of: watchPartyOwner.incomingMediaTransition?.id) { _, transitionID in
-            handleIncomingMediaTransitionChange(transitionID)
-        }
-        .onReceive(authManager.contextWillChange.merge(with: profileViewModel.contextWillChange)) { _ in
-            partyDetailsOrigin = nil
-            cancelPartyLaunch()
-            creatingParty = false; choosingPartySource = false
-        }
         // Deep links, and "Find on AniList / MyAnimeList" from a card's long-press menu, in one
         // modifier: one more step in this chain is more than the type checker manages in time.
         .modifier(AnimeFindOpening(openURL: handleDeepLink, open: openFoundAnimeTitle))
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            watchPartyOwner.suspendForInactivity()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            watchPartyOwner.resumeAfterForeground()
-        }
         .onAppear {
             Task { await releaseUpdateService.checkIfNeeded() }
             Task { await announcementService.checkIfNeeded() }
             startPluginsAfterLaunch()
-            if WatchPartyConfiguration.isEnabled {
-                watchPartyOwner.attach(authManager: authManager, profiles: profileViewModel)
-            }
-            syncManager.attach(authManager: authManager, profileViewModel: profileViewModel)
             ICloudSettingsSyncManager.shared.startForAppLaunch()
             setupPictureInPicture()
             resolveInitialScreenIfNeeded()
         }
-        .onReceive(authManager.$authState.receive(on: RunLoop.main)) { state in
-            let wasAuthenticated = previousAuthState?.isAuthenticated == true
-            previousAuthState = state
-            syncManager.authStateChanged(state)
-            if wasAuthenticated, state == .signedOut, !authManager.consumeAccountSwitchDeactivation(),
-               profileViewModel.activeProfile?.id != "guest" {
-                profileViewModel.resetForSignedOut()
-            }
-        }
-        .onReceive(syncManager.$isPullingAccountProfiles.receive(on: RunLoop.main)) { pulling in
-            if !pulling, awaitingPostLoginSync {
-                let shouldEnterMain = enterMainAfterPostLoginSync
-                    && authManager.isAuthenticated
-                    && syncManager.profileSyncError == nil
-                    && profileViewModel.activeProfile?.id != "guest"
-                    && profileViewModel.activeProfile?.isPinProtected != true
-                withAnimation(.easeInOut(duration: 0.28)) {
-                    awaitingPostLoginSync = false
-                    enterMainAfterPostLoginSync = false
-                    if shouldEnterMain {
-                        beginProfileGate()
-                        activeScreen = .main
-                        resumePendingDeepLinkIfPossible()
-                    }
-                }
-            }
-        }
         .onReceive(profileViewModel.$activeProfile.receive(on: RunLoop.main)) { profile in
-            syncManager.activeProfileChanged(profile)
             guard profile != nil else { return }
             SMBServerStore.shared.reload()
             JellyfinServerStore.shared.reload()
@@ -1080,9 +894,7 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background:
-                watchPartyOwner.suspendForInactivity()
                 backgroundedAt = Date()
-                syncManager.flushPendingPushes()
                 TopShelfLibraryFeed.write()
                 TopShelfBackgroundRefresh.schedule()
             case .active:
@@ -1098,9 +910,7 @@ struct ContentView: View {
                 }
                 Task { await releaseUpdateService.checkIfNeeded() }
                 Task { await announcementService.checkIfNeeded() }
-                syncManager.refreshAccountIfIdle()
                 presentProfileSelectionAfterBackgroundIfNeeded()
-                watchPartyOwner.resumeAfterForeground()
             default:
                 break
             }
@@ -1108,320 +918,34 @@ struct ContentView: View {
     }
 
     /// The first screen after launch. Kept out of ContentView's body, which is as long as the
-    /// compiler will check.
+    /// compiler will check. Fork (FlowNet TV): profiles are local, so there is no sign-in: the
+    /// app opens on who's watching, or straight into the last profile.
     private func resolveInitialScreenIfNeeded() {
         guard !resolvedInitialScreen else { return }
         resolvedInitialScreen = true
-        // Skip the login gate if a session was restored or the user has
-        // previously chosen to continue without an account.
-        guard !authManager.shouldShowLoginGate else { return }
-        // Fork (FlowNet TV): a Local Account always has its Main profile.
-        if authManager.accountMode == .local { profileViewModel.setUpLocalAccount() }
         // Auto-select-last-profile (Settings → Profile) skips the
         // who's-watching stop on launch; navigation is otherwise
         // driven only by an explicit pick via `profileChosen`.
         // Choose Profile on Return keeps the stop: tvOS often closes
-        // Nuvio while it is in the background, so coming back is
+        // FlowNet while it is in the background, so coming back is
         // often a fresh launch.
         let autoSelectLast = Self.remembersLastProfile
             && !Self.requiresProfileSelectionOnEveryReturn
-        // Signed in with the startup pull still running, so real
-        // profiles are expected to land shortly and the local
-        // placeholder must not be mistaken for the account.
-        let awaitingRealProfiles = authManager.isAuthenticated
-            && AuthConfig.isConfigured
-            && syncManager.isPullingAccountProfiles
-        if awaitingRealProfiles, hasOnlyLocalGuestPlaceholder {
-            // Nothing real to show or enter yet — a restored Keychain
-            // session can outlive missing/corrupt local profile data.
-            // Gate that startup pull exactly like a fresh login instead
-            // of auto-entering the local Guest.
-            awaitingPostLoginSync = true
-            enterMainAfterPostLoginSync = autoSelectLast
-            activeScreen = .profileSelection
-        } else if autoSelectLast,
-                  let activeProfile = profileViewModel.activeProfile,
-                  !activeProfile.isPinProtected,
-                  !(awaitingRealProfiles && isGuestPlaceholder(activeProfile)) {
+        if autoSelectLast,
+           let activeProfile = profileViewModel.activeProfile,
+           !activeProfile.isPinProtected {
             beginProfileGate()
             activeScreen = .main
             resumePendingDeepLinkIfPossible()
         } else {
-            // Profiles are already on disk, so the picker can be shown
-            // right away and refreshes itself when the pull lands. This
-            // is the ordinary cold launch: waiting behind the sync
-            // screen every time taught nothing the picker didn't
-            // already know.
             activeScreen = .profileSelection
         }
     }
 
-    // MARK: - Fork (FlowNet TV): account choice
-
-    /// The welcome screen, or the Nuvio sign-in once Nuvio Account is chosen. A signed-in account
-    /// that only needs reconnecting goes straight to the sign-in.
-    @ViewBuilder
-    private func accountEntry(onLoginContinue: @escaping () -> Void) -> some View {
-        Group {
-            if (showsNuvioSignIn || authManager.isAuthenticated) && !isChangingAccount {
-                LoginView(
-                    auth: authManager,
-                    onContinue: onLoginContinue,
-                    onBack: authManager.isAuthenticated ? nil : {
-                        withAnimation(.easeInOut(duration: 0.28)) { showsNuvioSignIn = false }
-                    }
-                )
-            } else {
-                FlowNetWelcomeView(
-                    onNuvioAccount: chooseNuvioAccount,
-                    onLocalAccount: chooseLocalAccount
-                )
-            }
-        }
-        .alert(
-            L10n.string("flownet_account_switch_title", fallback: "Use a Nuvio Account?"),
-            isPresented: $confirmingLocalAccountReset
-        ) {
-            Button(L10n.string("action_cancel", fallback: "Cancel"), role: .cancel) {}
-            Button(L10n.string("flownet_account_switch_continue", fallback: "Continue")) {
-                keepLocalAccountAndShowNuvioSignIn()
-            }
-        } message: {
-            Text(L10n.string(
-                "flownet_account_switch_keep_message",
-                fallback: "Your Local Account stays on this Apple TV, separate from the Nuvio Account: nothing is merged or uploaded. Choose Local Account later to return to it."
-            ))
-        }
-        .background(
-            Color.clear.alert(
-                L10n.string("flownet_account_switch_failed_title", fallback: "Couldn't switch accounts"),
-                isPresented: $accountSwitchFailed
-            ) {
-                Button(L10n.string("action_ok", fallback: "OK"), role: .cancel) {}
-            } message: {
-                Text(accountSwitchMessage)
-            }
-        )
-    }
-
-    /// Nuvio Account: the existing Nuvio sign-in. A Local Account on this Apple TV is set aside first
-    /// (`LocalAccountArchive`), never merged into or uploaded to the account.
-    private func chooseNuvioAccount() {
-        let archive = LocalAccountArchive.shared
-        if authManager.isAuthenticated {
-            // Change Account from a Nuvio Account, then Nuvio Account again: nothing to switch.
-            isChangingAccount = false
-            withAnimation(.easeInOut(duration: 0.28)) { activeScreen = .profileSelection }
-            return
-        }
-        do {
-            if archive.state == .archiving {
-                // An earlier attempt couldn't put everything back: finish that before anything else,
-                // and never sign in while Local Account data is half set aside.
-                archive.recoverIfNeeded()
-                LocalAccountArchive.forgetCachedValues()
-                if archive.state == .archiving {
-                    showAccountSwitchFailure(LocalAccountArchive.RollbackIncomplete(
-                        failure: .init(step: "recovery", code: 0)))
-                    return
-                }
-            }
-            if archive.state == .restoring {
-                // An interrupted return to Local Account comes first: its data is half back.
-                chooseLocalAccount()
-                return
-            }
-            if archive.state == nil, profileViewModel.hasLocalProfiles {
-                confirmingLocalAccountReset = true
-                return
-            }
-            if archive.hasArchive {
-                // The Local Account is already set aside: start from the sign-out clean slate.
-                resetLiveAccountData()
-            }
-        }
-        authManager.requireLogin()
-        openNuvioAccount()
-    }
-
-    /// Fork (FlowNet TV): with the live storage clear, brings back a Nuvio Account set aside by Change
-    /// Account, session included, so no sign-in is needed while the session is valid; an expired one
-    /// is refreshed, a refused one leads to the existing reconnect sign-in. Otherwise the sign-in.
-    private func openNuvioAccount() {
-        let nuvio = LocalAccountArchive.nuvio
-        if nuvio.state == .archiving {
-            nuvio.recoverIfNeeded()
-        }
-        guard nuvio.hasArchive else {
-            withAnimation(.easeInOut(duration: 0.28)) { showsNuvioSignIn = true }
-            return
-        }
-        do {
-            try nuvio.restore()
-        } catch {
-            // The Nuvio Account stays set aside; the next try, or the next launch, finishes it.
-            LocalAccountArchive.forgetCachedValues()
-            showAccountSwitchFailure(error, restoring: true, account: .nuvio)
-            return
-        }
-        LocalAccountArchive.forgetCachedValues()
-        homeStore.reset()
-        profileViewModel.loadProfiles()
-        profileViewModel.loadActiveProfile()
-        libraryViewModel.loadLibrary()
-        TopShelfLibraryFeed.write()
-        guard authManager.reactivateRetainedSession() else {
-            // No usable session came back (another server, or none): sign in again.
-            withAnimation(.easeInOut(duration: 0.28)) { showsNuvioSignIn = true }
-            return
-        }
-        syncManager.beginPostLoginSync()
-        withAnimation(.easeInOut(duration: 0.28)) {
-            showsNuvioSignIn = false
-            awaitingPostLoginSync = syncManager.isPullingAccountProfiles
-            activeScreen = .profileSelection
-        }
-    }
-
-    /// Fork (FlowNet TV): Settings → Account → Change Account in a Nuvio Account. Nothing changes until
-    /// an account is chosen on the welcome screen: Nuvio Account goes back, Local Account sets the
-    /// Nuvio Account aside, session included, without signing out.
-    private func changeAccountFromNuvio() {
-        homeStore.reset()
-        withAnimation(.easeInOut(duration: 0.28)) {
-            isChangingAccount = true
-            showsNuvioSignIn = false
-            selectedTab = .home
-            activeScreen = .login
-        }
-    }
-
-    /// Sets the Local Account aside, then clears the live storage with the sign-out reset, so the
-    /// Nuvio Account starts from a clean slate. On failure nothing changes.
-    private func keepLocalAccountAndShowNuvioSignIn() {
-        do {
-            try LocalAccountArchive.shared.archive(profileIDs: profileViewModel.profiles.map { $0.id })
-        } catch {
-            LocalAccountArchive.forgetCachedValues()
-            showAccountSwitchFailure(error)
-            return
-        }
-        // Before the reset: an interruption from here on leaves the welcome screen, not a
-        // half-cleared Local Account.
-        authManager.requireLogin()
-        resetLiveAccountData()
-        openNuvioAccount()
-    }
-
-    /// The account switch failed: says only what is true. A rolled-back switch changed nothing; one
-    /// whose rollback couldn't finish keeps the rest in the archive, which the next launch puts back;
-    /// a failed return keeps the archive for the next try. The failing step and its code follow, for
-    /// support; they never contain a credential.
-    private func showAccountSwitchFailure(_ error: Error, restoring: Bool = false,
-                                          account: FlowNetAccountMode = .local) {
-        let message: String
-        if restoring {
-            message = account == .nuvio
-                ? L10n.string(
-                    "flownet_account_switch_restore_nuvio_failed",
-                    fallback: "Your Nuvio Account is kept safely on this Apple TV. Choose Nuvio Account again, or restart FlowNet, to finish bringing it back."
-                )
-                : L10n.string(
-                    "flownet_account_switch_restore_failed",
-                    fallback: "Your Local Account is kept safely on this Apple TV. Choose Local Account again, or restart FlowNet, to finish bringing it back."
-                )
-        } else if error is LocalAccountArchive.RollbackIncomplete {
-            message = account == .nuvio
-                ? L10n.string(
-                    "flownet_account_switch_nuvio_rollback_incomplete",
-                    fallback: "Some Nuvio Account data couldn't be put back yet. Nothing is lost: it is kept safely, and FlowNet puts it back the next time it starts."
-                )
-                : L10n.string(
-                    "flownet_account_switch_rollback_incomplete",
-                    fallback: "Some Local Account data couldn't be put back yet. Nothing is lost: it is kept safely, and FlowNet puts it back the next time it starts."
-                )
-        } else {
-            message = L10n.string(
-                "flownet_account_switch_failed_message",
-                fallback: "Nothing was changed or lost. Try again."
-            )
-        }
-        let detail: String
-        switch error {
-        case let incomplete as LocalAccountArchive.RollbackIncomplete: detail = incomplete.failure.description
-        default: detail = LocalAccountArchive.stepFailure(error, step: "switch").description
-        }
-        accountSwitchMessage = message + "\n\n" + detail
-        accountSwitchFailed = true
-    }
-
-    /// The sign-out reset of the live storage, without signing out (there is no session here).
-    private func resetLiveAccountData() {
-        LocalAccountArchive.forgetCachedValues()
-        profileViewModel.resetForSignedOut()
-        LocalAccountArchive.forgetCachedValues()
-        homeStore.reset()
-        libraryViewModel.loadLibrary()
-        searchViewModel.clear()
-        searchViewModel.clearRecent()
-        netflixSearchViewModel.clear()
-        netflixSearchViewModel.clearRecent()
-        TopShelfLibraryFeed.write()
-    }
-
-    /// Local Account: no sign-in. A Local Account set aside for a Nuvio Account comes back as it
-    /// was; otherwise its profiles (Main on first use) go straight to who's watching.
-    private func chooseLocalAccount() {
-        let archive = LocalAccountArchive.shared
-        if authManager.isAuthenticated {
-            // Change Account from a Nuvio Account: set it aside, session included, without signing
-            // out. On failure it stays live and nothing changed.
-            let nuvio = LocalAccountArchive.nuvio
-            if nuvio.state != nil { nuvio.recoverIfNeeded() }
-            do {
-                try nuvio.archive(profileIDs: profileViewModel.profiles.map { $0.id })
-            } catch {
-                LocalAccountArchive.forgetCachedValues()
-                showAccountSwitchFailure(error, account: .nuvio)
-                return
-            }
-            authManager.deactivateSessionForAccountSwitch()
-            resetLiveAccountData()
-            isChangingAccount = false
-        }
-        if archive.state == .archiving {
-            // An earlier attempt left items in the archive: put them back first.
-            archive.recoverIfNeeded()
-            LocalAccountArchive.forgetCachedValues()
-        }
-        if !authManager.isAuthenticated, archive.hasArchive {
-            if archive.state == .archived { resetLiveAccountData() }
-            do {
-                try archive.restore()
-            } catch {
-                // The archive stays; the next try, or the next launch, finishes it.
-                LocalAccountArchive.forgetCachedValues()
-                showAccountSwitchFailure(error, restoring: true)
-                return
-            }
-            LocalAccountArchive.forgetCachedValues()
-            homeStore.reset()
-        }
-        authManager.skipLogin()
-        profileViewModel.setUpLocalAccount()
-        libraryViewModel.loadLibrary()
-        TopShelfLibraryFeed.write()
-        withAnimation(.easeInOut(duration: 0.28)) {
-            showsNuvioSignIn = false
-            awaitingPostLoginSync = false
-            activeScreen = .profileSelection
-        }
-    }
-
-    /// Settings → Account → Delete Profile, Local Account only. Who's watching follows, as after
-    /// any other change of profile.
-    private func deleteLocalProfile(_ id: String) {
-        guard profileViewModel.deleteLocalProfile(id: id) else { return }
+    /// Settings → Profile → Delete Profile (never Main). Who's watching follows, as after any
+    /// other change of profile.
+    private func deleteProfile(_ id: String) {
+        guard profileViewModel.deleteProfile(id: id) else { return }
         homeStore.reset()
         libraryViewModel.loadLibrary()
         withAnimation(.easeInOut(duration: 0.28)) {
@@ -1454,7 +978,7 @@ struct ContentView: View {
         guard let backgroundedAt else { return }
         self.backgroundedAt = nil
         guard resolvedInitialScreen, !isOnProfileSelection else { return }
-        if case .login = activeScreen { return }
+        if case .launching = activeScreen { return }
 
         let autoSelectLast = Self.remembersLastProfile
         let requireSelectionOnEveryReturn = Self.requiresProfileSelectionOnEveryReturn
@@ -1472,9 +996,6 @@ struct ContentView: View {
         }
         guard shouldRequireSelection else { return }
 
-        // Revoke transient Party work before a privacy gate, even if the selected ID stays equal.
-        watchPartyOwner.invalidateContext()
-
         continueWatchingPlaybackTask?.cancel()
         continueWatchingPlaybackTask = nil
         isResolvingContinueWatchingStream = false
@@ -1483,27 +1004,6 @@ struct ContentView: View {
         withAnimation(.easeInOut(duration: 0.28)) {
             activeScreen = .profileSelection
         }
-    }
-
-    /// True when the profile list on disk holds nothing but the fresh-install
-    /// placeholder, so there is no real profile to show or enter.
-    ///
-    /// This deliberately asks about the *list*, not about `activeProfile`. Having
-    /// no active profile is the ordinary state on a cold launch — nothing has
-    /// been picked yet — and blocking the who's-watching screen behind the
-    /// account-sync gate for it made every relaunch wait on a pull whose result
-    /// the picker was already showing from disk.
-    private var hasOnlyLocalGuestPlaceholder: Bool {
-        profileViewModel.profiles.allSatisfy(isGuestPlaceholder)
-    }
-
-    /// The placeholder profile a fresh install seeds, which account sync
-    /// replaces with the real primary profile.
-    private func isGuestPlaceholder(_ profile: Profile) -> Bool {
-        if profile.id == "guest" { return true }
-        let name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return profile.id == "1" && !profile.isAdmin && profile.avatarId.isEmpty
-            && name == "nuvio guest"
     }
 
     /// Whether a full-screen overlay (Details, Player, a browse screen or the
@@ -1529,7 +1029,6 @@ struct ContentView: View {
               activeScreen == .main,
               !isPreparingProfile,
               !isOverlayPresented,
-              partyLaunchTask == nil,
               selectedTab == .home else {
             return nil
         }
@@ -1755,7 +1254,7 @@ struct ContentView: View {
     /// "Find on AniList / MyAnimeList" from a card's long-press menu.
     private func openFoundAnimeTitle(id: String, type: String) {
         switch activeScreen {
-        case .login, .profileSelection:
+        case .launching, .profileSelection:
             return
         default:
             openDetailsRoot(id: id, type: type)
@@ -1861,7 +1360,7 @@ struct ContentView: View {
         // UUID, not a title id.
         if let callback = ExternalPlaybackCallback.parse(url) {
             switch activeScreen {
-            case .login, .profileSelection:
+            case .launching, .profileSelection:
                 pendingDeepLinkURL = url
             default:
                 handleExternalPlaybackCallback(callback)
@@ -1870,7 +1369,7 @@ struct ContentView: View {
         }
 
         switch activeScreen {
-        case .login, .profileSelection:
+        case .launching, .profileSelection:
             pendingDeepLinkURL = url
             return
         default:
@@ -2054,7 +1553,7 @@ struct ContentView: View {
     /// `stremio://…/manifest.json` installs the add-on (same as pasting the URL).
     private func handleStremioInstallDeepLink(_ url: URL) {
         switch activeScreen {
-        case .login, .profileSelection:
+        case .launching, .profileSelection:
             pendingDeepLinkURL = url
             return
         default:
@@ -2090,7 +1589,7 @@ struct ContentView: View {
     private var currentHomeContentIdentity: TVHomeContentIdentity {
         TVHomeContentIdentity(
             profileId: profileViewModel.activeProfile?.id ?? "none",
-            catalogRevision: syncManager.homeCatalogRevision
+            catalogRevision: homeContentRevision.catalogs
         )
     }
 
@@ -2524,29 +2023,12 @@ struct ContentView: View {
 
     /// Drops a card from Continue Watching for good.
     ///
-    /// Local progress is deleted outright and retired on the account, since a
-    /// pull would otherwise restore what the user just removed. Trakt/Simkl rows
+    /// Local progress is deleted outright. Trakt/Simkl rows
     /// are owned by the provider and are rebuilt on every refresh, so the
     /// removal is also recorded on this device — that record is what makes the
     /// card stay gone until the title is watched again.
     private func removeFromContinueWatching(_ item: ContinueWatchingItem) {
         print("[ContinueWatching][Home] removeFromContinueWatching called: metaId=\(item.meta.id), S\(item.season.map(String.init) ?? "nil")E\(item.episode.map(String.init) ?? "nil")")
-        var keysToDelete = Set<String>()
-        keysToDelete.insert(item.meta.id)
-        let itemProgressKey = WatchProgressLedger.progressKey(
-            contentId: item.meta.id,
-            season: item.episodeNumbers?.season,
-            episode: item.episodeNumbers?.episode
-        )
-        keysToDelete.insert(itemProgressKey)
-
-        let ledgerKeys = WatchProgressLedger.records()
-            .filter { $0.contentId == item.meta.id }
-            .map(\.progressKey)
-        for key in ledgerKeys {
-            keysToDelete.insert(key)
-        }
-
         ContinueWatchingDismissStore.dismiss(item)
         ContinueWatchingDismissStore.dismiss(contentId: item.meta.id)
 
@@ -2559,11 +2041,6 @@ struct ContentView: View {
         Task { await SimklProgressService.removePlayback(for: item) }
         Task { @MainActor in await MdbListProgressService.removePlayback(for: item) }
         Task { @MainActor in await WeTrakrProgressService.removePlayback(for: item) }
-
-        let keysArray = Array(keysToDelete)
-        if !keysArray.isEmpty {
-            Task { await syncManager.deleteRemoteWatchProgress(keys: keysArray) }
-        }
     }
 
     /// Routes a chosen stream either to an installed external player (per the
@@ -2616,17 +2093,6 @@ struct ContentView: View {
         detailsFocusEpisode = nil
         let isTrailer = subtitle == PlaybackMarkers.trailerSubtitle
         let isStandalonePlaybackSession = isTrailer || isActionPlaybackSession
-        if !isStandalonePlaybackSession && (creatingParty || choosingPartySource) {
-            launchPartyPlayback(url: url, meta: meta, subtitle: subtitle, httpHeaders: httpHeaders,
-                externalSubtitles: externalSubtitles, cacheFileIdentity: cacheFileIdentity,
-                filename: filename, videoSize: videoSize, videoHash: videoHash,
-                startupBenchmarkToken: startupBenchmarkToken, sourceID: sourceID)
-            return
-        }
-        if watchPartyOwner.presentation != nil {
-            watchPartyOwner.finishPlayback()
-            playbackPartyID = nil
-        }
         let provenance = collectionContext ?? self.collectionContext(id: meta.id, type: meta.type)
         let store = ProfileSettings.store(for: profileViewModel.activeProfile?.id)
         let defaultPlayer = ExternalPlayer.from(store.string(forKey: SettingsKey.externalPlayer))
@@ -2739,500 +2205,6 @@ struct ContentView: View {
         )
     }
 
-    /// Host from Details without starting a stream. The server owns room-code
-    /// generation; membership and uncertain outcomes stay in WatchPartyService.
-    private func createWatchPartyFromDetails(meta: NuvioMeta, episode: NuvioVideo?) {
-        guard WatchPartyConfiguration.isEnabled, case .details = activeScreen else { return }
-        guard let service = watchPartyOwner.service, partyLaunchTask == nil else { return }
-        guard authManager.isAuthenticated, !authManager.sessionNeedsReauthentication,
-              profileViewModel.activeProfile != nil else {
-            selectedTab = .party
-            activeScreen = .main
-            return
-        }
-        if service.session?.party != nil {
-            selectedTab = .party
-            activeScreen = .main
-            return
-        }
-        guard !service.busy, !service.membershipOutcomeUncertain else {
-            watchPartyOwner.message = "Check your previous room request before creating another."
-            selectedTab = .party
-            activeScreen = .main
-            return
-        }
-        let media: WatchPartyMedia
-        do {
-            media = try WatchPartyLaunchPolicy.mediaForDetails(meta, episode: episode)
-        } catch {
-            watchPartyOwner.message = "Choose a valid movie or a specific episode to host a room."
-            return
-        }
-        watchPartyOwner.message = nil
-        let destination = PartyDetailsDestination(
-            screen: activeScreen, tab: selectedTab, backStack: detailsBackStack,
-            returnDestination: detailsReturnDestination, collectionContext: detailsCollectionContext,
-            libraryWatchedContext: detailsLibraryWatchedContext
-        )
-        let detailsGeneration = detailsDidDisappearGeneration
-        partyDetailsOrigin = nil
-        let mark = UUID()
-        partyLaunchID = mark
-        partyLaunchTask = Task { @MainActor in
-            defer { if partyLaunchID == mark { partyLaunchTask = nil } }
-            do {
-                try await service.create(media: media, playback: nil)
-                guard !Task.isCancelled, partyLaunchID == mark,
-                      watchPartyOwner.service === service,
-                      activeScreen == destination.screen,
-                      detailsDidDisappearGeneration == detailsGeneration else { return }
-                rememberPartyDetailsOrigin(destination, media: media, service: service)
-                creatingParty = false
-                choosingPartySource = false
-                partyLaunchTask = nil
-                selectedTab = .party
-                activeScreen = .main
-            } catch {
-                guard !Task.isCancelled, partyLaunchID == mark,
-                      watchPartyOwner.service === service,
-                      activeScreen == destination.screen,
-                      detailsDidDisappearGeneration == detailsGeneration else { return }
-                rememberPartyDetailsOrigin(destination, media: media, service: service)
-                watchPartyOwner.message = L10n.string("party_error_could_not_create", fallback: "Watch Party could not create the room. Check the room status before retrying.")
-                partyLaunchTask = nil
-                selectedTab = .party
-                activeScreen = .main
-            }
-        }
-    }
-
-    /// Abandons a Watch Party launch in progress: its task stops, and a new launch mark keeps a
-    /// late result from applying.
-    private func cancelPartyLaunch() {
-        partyLaunchID = UUID()
-        partyLaunchTask?.cancel()
-        partyLaunchTask = nil
-    }
-
-    private func rememberPartyDetailsOrigin(_ destination: PartyDetailsDestination,
-                                            media: WatchPartyMedia, service: WatchPartyService) {
-        guard watchPartyOwner.service === service,
-              let context = service.session?.playbackContext,
-              service.isCurrent(context.request), context.mediaKey == media.key else { return }
-        partyDetailsOrigin = PartyDetailsOrigin(context: context, media: media, destination: destination)
-    }
-
-    private var partyDetailsBackdrop: WatchPartyMedia? {
-        guard let origin = partyDetailsOrigin, let service = watchPartyOwner.service,
-              service.isCurrent(origin.context.request),
-              let current = service.session?.playbackContext,
-              WatchPartyDetailsPresentationPolicy.sameMembership(origin.context, current) else { return nil }
-        return origin.media
-    }
-
-    private func didExitWatchPartyRoom(_ context: WatchPartyPlaybackContext) {
-        guard let origin = partyDetailsOrigin,
-              WatchPartyDetailsPresentationPolicy.sameMembership(origin.context, context) else { return }
-        partyDetailsOrigin = nil
-        guard let service = watchPartyOwner.service, service.isCurrent(context.request),
-              service.session?.party == nil, activeScreen == .main, selectedTab == .party else { return }
-        creatingParty = false; choosingPartySource = false
-        pendingDetailsPlaybackRequestID = nil
-        reopenStreamPickerOnDetails = false
-        reopenStreamPickerResumePosition = nil
-        reopenStreamPickerEpisode = nil
-        detailsBackStack = origin.destination.backStack
-        detailsReturnDestination = origin.destination.returnDestination
-        detailsCollectionContext = origin.destination.collectionContext
-        detailsLibraryWatchedContext = origin.destination.libraryWatchedContext
-        selectedTab = origin.destination.tab
-        withAnimation(.easeInOut(duration: 0.24)) {
-            activeScreen = origin.destination.screen
-        }
-    }
-
-    private func launchPartyPlayback(
-        url: URL, meta: NuvioMeta, subtitle: String, httpHeaders: [String: String],
-        externalSubtitles: [NuvioSubtitle], cacheFileIdentity: PlaybackCacheFileIdentity?,
-        filename: String?, videoSize: Int64?, videoHash: String?,
-        startupBenchmarkToken: UUID?, sourceID: String?
-    ) {
-        guard let service = watchPartyOwner.service else { return }
-        let createsRoom = creatingParty
-        let roomMedia = service.session?.party?.media
-        let episode = meta.isSeries ? playbackCurrentEpisode : nil
-        // Keep validation inside the launch task so its existing catch path
-        // releases startup timing and any resolved torrent on failure.
-        let mediaResult = Result {
-            try WatchPartyLaunchPolicy.mediaForPlayback(
-                meta, episode: episode, room: roomMedia
-            )
-        }
-        partyLaunchTask?.cancel()
-        let mark = UUID()
-        partyLaunchID = mark
-        partyLaunchTask = Task { @MainActor in
-            defer { if partyLaunchID == mark { partyLaunchTask = nil } }
-            do {
-                let media = try mediaResult.get()
-                try WatchPartyLaunchPolicy.validate(media)
-                if createsRoom { try await service.create(media: media) }
-                try Task.checkCancellation()
-                guard partyLaunchID == mark, watchPartyOwner.service === service,
-                      let current = service.session?.party?.media else { throw WatchPartyPlaybackRuntimeError.staleContext }
-                try WatchPartyLaunchPolicy.validateSelection(media, room: current)
-                let presentation = try watchPartyOwner.preparePlayback(media: current)
-                creatingParty = false; choosingPartySource = false
-                presentBuiltInPlayer(url: url, meta: meta, subtitle: subtitle, httpHeaders: httpHeaders,
-                    externalSubtitles: externalSubtitles, resumeFrom: nil, origin: .main,
-                    cacheFileIdentity: cacheFileIdentity, filename: filename, videoSize: videoSize,
-                    videoHash: videoHash, startupBenchmarkToken: startupBenchmarkToken,
-                    sourceID: sourceID, party: presentation)
-            } catch {
-                PlaybackStartupTiming.cancel(token: startupBenchmarkToken)
-                if PictureInPictureManager.shared.activeCoordinator?.torrentStreamSourceURL != url {
-                    await UsenetEngineManager.shared.stopActiveStream(for: url)
-                }
-                guard partyLaunchID == mark, !Task.isCancelled else { return }
-                watchPartyOwner.message = error is WatchPartyLaunchError
-                    ? "That title or episode doesn't match the room. Choose the matching entry; you can use any source."
-                    : "Watch Party could not start. Check the room status and choose your source again."
-                selectedTab = .party; activeScreen = .main
-            }
-        }
-    }
-
-    @MainActor
-    private func changeWatchPartyEpisode(
-        _ episode: NuvioVideo,
-        prepared: PreparedNextStream,
-        sourceViewModel: PlayerViewModel,
-        expectedPresentationID: UUID,
-        expectedSurfaceID: UUID,
-        meta: NuvioMeta
-    ) async -> Bool {
-        guard activeScreen.isPlayer, playerSurfaceID == expectedSurfaceID,
-              playbackPartyID == expectedPresentationID,
-              let presentation = watchPartyOwner.presentation,
-              presentation.id == expectedPresentationID,
-              presentation.mount.isCurrent,
-              presentation.mount.viewModel === sourceViewModel,
-              let service = watchPartyOwner.service,
-              let room = service.session,
-              room.connection == .ready,
-              room.playbackContext == presentation.context,
-              room.party?.hostMemberID == room.memberID else { return false }
-
-        let startupToken = sourceViewModel.startupBenchmarkToken
-        var nextStartupToken: UUID?
-        do {
-            let media = try WatchPartyLaunchPolicy.mediaForPlayback(
-                meta, episode: episode, room: room.party?.media
-            )
-            try await watchPartyOwner.updateRoomMedia(media)
-            try Task.checkCancellation()
-            guard watchPartyOwner.service === service, service.session === room,
-                  room.connection == .ready, room.party?.media.key == media.key,
-                  activeScreen.isPlayer, playerSurfaceID == expectedSurfaceID else {
-                throw WatchPartyPlaybackRuntimeError.staleContext
-            }
-
-            playbackCurrentEpisode = episode
-            PlaybackStartupTiming.cancel(token: startupToken)
-            nextStartupToken = PlaybackStartupTiming.start(title: meta.name)
-            let nextPresentation = try watchPartyOwner.preparePlayback(media: media)
-            presentBuiltInPlayer(
-                url: prepared.url,
-                meta: meta,
-                subtitle: prepared.subtitleLine,
-                httpHeaders: prepared.httpHeaders,
-                externalSubtitles: prepared.subtitles,
-                resumeFrom: nil,
-                origin: playbackOrigin,
-                cacheFileIdentity: prepared.cacheFileIdentity,
-                filename: prepared.filename,
-                videoSize: prepared.videoSize,
-                videoHash: prepared.videoHash,
-                startupBenchmarkToken: nextStartupToken,
-                sourceID: prepared.sourceID,
-                party: nextPresentation
-            )
-            return true
-        } catch {
-            PlaybackStartupTiming.cancel(token: startupToken)
-            PlaybackStartupTiming.cancel(token: nextStartupToken)
-            guard activeScreen.isPlayer, playerSurfaceID == expectedSurfaceID,
-                  playbackPartyID == expectedPresentationID else { return false }
-            if watchPartyOwner.presentation?.id == expectedPresentationID {
-                watchPartyOwner.message = "Couldn't change the Watch Party episode. Try again."
-            } else {
-                playbackPartyID = nil
-                selectedTab = .party
-                activeScreen = .main
-            }
-            return false
-        }
-    }
-
-    @MainActor
-    private func handleIncomingMediaTransitionChange(_ transitionID: UUID?) {
-        guard let transitionID,
-              let transition = watchPartyOwner.incomingMediaTransition,
-              transition.id == transitionID else { return }
-        guard case let .player(_, meta, _, _, _, _) = activeScreen else {
-            watchPartyOwner.cancelIncomingMediaTransition(transitionID)
-            return
-        }
-        let expectedSurfaceID = playerSurfaceID
-        Task { @MainActor in
-            await handleIncomingWatchPartyMediaTransition(
-                transition, expectedSurfaceID: expectedSurfaceID, meta: meta
-            )
-        }
-    }
-
-    @MainActor
-    private func completeIncomingWatchPartyEpisode(
-        transitionID: UUID,
-        context: WatchPartyPlaybackContext,
-        media: WatchPartyMedia,
-        episode: NuvioVideo,
-        prepared: PreparedNextStream,
-        startupToken: UUID,
-        expectedSurfaceID: UUID,
-        meta: NuvioMeta
-    ) async -> Bool {
-        guard activeScreen.isPlayer, playerSurfaceID == expectedSurfaceID,
-              watchPartyOwner.isCurrentIncomingMediaTransition(transitionID, context: context),
-              let service = watchPartyOwner.service,
-              let room = service.session,
-              room.connection == .ready,
-              room.playbackContext == context,
-              room.party?.media.key == media.key,
-              context.mediaKey == media.key else { return false }
-
-        do {
-            let presentation = try watchPartyOwner.preparePlayback(media: media)
-            playbackCurrentEpisode = episode
-            presentBuiltInPlayer(
-                url: prepared.url,
-                meta: meta,
-                subtitle: prepared.subtitleLine,
-                httpHeaders: prepared.httpHeaders,
-                externalSubtitles: prepared.subtitles,
-                resumeFrom: nil,
-                origin: playbackOrigin,
-                cacheFileIdentity: prepared.cacheFileIdentity,
-                filename: prepared.filename,
-                videoSize: prepared.videoSize,
-                videoHash: prepared.videoHash,
-                startupBenchmarkToken: startupToken,
-                sourceID: prepared.sourceID,
-                party: presentation
-            )
-            watchPartyOwner.completeIncomingMediaTransition(transitionID, context: context)
-            return true
-        } catch {
-            PlaybackStartupTiming.cancel(token: startupToken)
-            return false
-        }
-    }
-
-    @MainActor
-    private func handleIncomingWatchPartyMediaTransition(
-        _ transition: WatchPartyAppOwner.IncomingMediaTransition,
-        expectedSurfaceID: UUID,
-        meta: NuvioMeta
-    ) async {
-        let id = transition.id
-        let context = transition.context
-        let viewModel = transition.viewModel
-        guard activeScreen.isPlayer, playerSurfaceID == expectedSurfaceID,
-              watchPartyOwner.isCurrentIncomingMediaTransition(id, context: context) else {
-            watchPartyOwner.cancelIncomingMediaTransition(id)
-            return
-        }
-        guard let plan = transition.plan,
-              let service = watchPartyOwner.service,
-              let room = service.session else {
-            if !watchPartyOwner.showWatchPartyAfterIncomingMediaTransition(id) {
-                selectedTab = .party
-                activeScreen = .main
-            }
-            return
-        }
-
-        let isCurrent: @MainActor () -> Bool = {
-            activeScreen.isPlayer && playerSurfaceID == expectedSurfaceID
-                && watchPartyOwner.isCurrentIncomingMediaTransition(id, context: context)
-        }
-        let waitUntilReady: @MainActor () async -> Bool = {
-            let deadline = Date().addingTimeInterval(20)
-            while service.session === room, room.connection != .ready {
-                guard !Task.isCancelled, isCurrent(),
-                      Date() < deadline else { return false }
-                do { try await Task.sleep(nanoseconds: 100_000_000) }
-                catch { return false }
-            }
-            return !Task.isCancelled && isCurrent()
-        }
-        let resolved = await viewModel.resolveIncomingWatchPartyEpisode(
-            plan, media: transition.media, context: context,
-            transitionID: id, isCurrent: isCurrent,
-            waitUntilReady: waitUntilReady
-        )
-        guard watchPartyOwner.incomingMediaTransition?.id == id else { return }
-        guard activeScreen.isPlayer, playerSurfaceID == expectedSurfaceID else {
-            watchPartyOwner.cancelIncomingMediaTransition(id)
-            return
-        }
-        if !resolved {
-            if !watchPartyOwner.showWatchPartyAfterIncomingMediaTransition(id) {
-                selectedTab = .party
-                activeScreen = .main
-            }
-        }
-    }
-
-    private func watchPartyMedia(
-        for meta: NuvioMeta,
-        episode: NuvioVideo? = nil,
-        matchingRoom: WatchPartyMedia? = nil
-    ) -> WatchPartyMedia {
-        let identifiers = [meta.id, meta.imdbId].compactMap { $0 }
-        let metaID = matchingRoom.flatMap { identifiers.contains($0.metaID) ? $0.metaID : nil }
-            ?? meta.imdbId ?? meta.id
-        let mediaType = meta.isSeries ? "series" : "movie"
-        return WatchPartyMedia(
-            type: mediaType,
-            metaID: metaID,
-            metaType: mediaType,
-            videoID: episode?.id,
-            season: episode?.season,
-            episode: episode?.episode,
-            title: meta.name,
-            episodeTitle: episode?.title,
-            description: meta.description,
-            poster: meta.posterUrl,
-            background: meta.backgroundUrl,
-            logo: meta.logoUrl
-        )
-    }
-
-    private func createWatchPartyRoom(media: WatchPartyMedia) {
-        guard WatchPartyConfiguration.isEnabled else {
-            creatingParty = false
-            return
-        }
-        guard creatingParty, partyLaunchTask == nil else { return }
-        guard let service = watchPartyOwner.service else {
-            creatingParty = false
-            watchPartyOwner.message = "Watch Party is unavailable on this server."
-            selectedTab = .party; activeScreen = .main
-            return
-        }
-
-        let mark = UUID()
-        partyLaunchID = mark
-        partyLaunchTask = Task { @MainActor in
-            defer { if partyLaunchID == mark { partyLaunchTask = nil } }
-            do {
-                try WatchPartyLaunchPolicy.validate(media)
-                try await service.create(media: media)
-                try Task.checkCancellation()
-                guard partyLaunchID == mark, watchPartyOwner.service === service,
-                      let roomMedia = service.session?.party?.media else {
-                    throw WatchPartyPlaybackRuntimeError.staleContext
-                }
-                try WatchPartyLaunchPolicy.validateSelection(media, room: roomMedia)
-
-                creatingParty = false
-                choosingPartySource = false
-                watchPartyOwner.message = nil
-                partyLaunchTask = nil
-                selectedTab = .party
-                activeScreen = .main
-            } catch {
-                guard partyLaunchID == mark, !Task.isCancelled else { return }
-                creatingParty = false
-                choosingPartySource = false
-                watchPartyOwner.message = error is WatchPartyLaunchError
-                    ? "That title or episode isn't supported for a Watch Party."
-                    : "Watch Party could not be created. Check the room status and try again."
-                partyLaunchTask = nil
-                selectedTab = .party
-                activeScreen = .main
-            }
-        }
-    }
-
-    private func chooseWatchPartySharedSource(_ stream: WatchPartyStream) {
-        guard WatchPartyConfiguration.isEnabled, activeScreen == .main, selectedTab == .party,
-              partyLaunchTask == nil, let service = watchPartyOwner.service,
-              !service.busy, let room = service.session,
-              let context = room.playbackContext, let media = room.party?.media,
-              let memberID = room.memberID, let hostID = room.party?.hostMemberID,
-              memberID != hostID, service.isCurrent(context.request) else { return }
-        let selection: WatchPartySharedStreamSelection
-        do { selection = try room.selectSharedStream(stream) }
-        catch {
-            watchPartyOwner.message = "The shared source changed or is unavailable. Ask the host to share again, or choose your own source."
-            return
-        }
-        watchPartyOwner.message = nil
-        let mark = UUID()
-        let navigationRevision = partySourceNavigationRevision
-        partyLaunchID = mark
-        partyLaunchTask = Task { @MainActor in
-            defer { if partyLaunchID == mark { partyLaunchTask = nil } }
-            // Revalidate the accepted membership and exact source revision after metadata loading.
-            // There is no source-URL probe, automatic playback, resend or persistence here.
-            let isCurrent = {
-                !Task.isCancelled && partyLaunchID == mark && activeScreen == .main
-                    && partySourceNavigationRevision == navigationRevision
-                    && selectedTab == .party && watchPartyOwner.service === service
-                    && service.session === room && service.isCurrent(context.request)
-                    && room.playbackContext == context
-                    && room.isCurrentSharedStreamSelection(selection)
-            }
-            do {
-                let target = try await WatchPartySharedPlaybackResolver.resolve(
-                    stream: selection.candidate.metadata, room: media, isCurrent: isCurrent,
-                    loadMetadata: { id, type in
-                        try await CinemetaCatalogRepository().getMetadata(id: id, type: type)
-                    }
-                )
-                guard isCurrent() else { return }
-                let presentation = try watchPartyOwner.preparePlayback(media: media)
-                presentation.mount.viewModel.markWatchPartySharedSource()
-                creatingParty = false; choosingPartySource = false
-                playbackIsActionPlaybackSession = false
-                playbackEpisodes = target.meta.isSeries ? (target.meta.videos ?? []) : []
-                playbackCurrentEpisode = target.episode
-                reopenStreamPickerOnDetails = false
-                reopenStreamPickerEpisode = nil
-                reopenStreamPickerResumePosition = nil
-                pendingDetailsPlaybackRequestID = nil
-                let subtitle = target.episode.map(Self.episodeSubtitleLine) ?? ""
-                presentBuiltInPlayer(
-                    url: target.url, meta: target.meta, subtitle: subtitle,
-                    httpHeaders: target.stream.headers, externalSubtitles: [], resumeFrom: nil,
-                    origin: .main, filename: target.stream.filename, videoSize: target.stream.videoSize,
-                    party: presentation
-                )
-            } catch {
-                guard isCurrent() else { return }
-                if error as? WatchPartySharedPlaybackError == .unsupportedResponseHeaders {
-                    watchPartyOwner.message = "This shared source needs unsupported response headers. Choose your own source."
-                } else if error as? WatchPartySharedPlaybackError == .missingEpisode {
-                    watchPartyOwner.message = "The room's exact episode is unavailable in your catalog. Choose your own source."
-                } else {
-                    watchPartyOwner.message = "The shared source could not be prepared for this title or episode. Ask the host to share again, or choose your own source."
-                }
-            }
-        }
-    }
-
     private func presentBuiltInPlayer(
         url: URL,
         meta: NuvioMeta,
@@ -3248,17 +2220,8 @@ struct ContentView: View {
         startupBenchmarkToken: UUID? = nil,
         sourceID: String? = nil,
         collectionContext: CollectionPlaybackContext? = nil,
-        party: WatchPartyAppOwner.Presentation? = nil,
         liveProgrammes: [IPTVProgramme] = []
     ) {
-        if party == nil {
-            cancelPartyLaunch()
-            watchPartyOwner.finishPlayback()
-        }
-        playbackPartyID = party?.id
-        if let party, PictureInPictureManager.shared.activeCoordinator !== party.mount.viewModel.sessionCoordinator {
-            PictureInPictureManager.shared.invalidateSession()
-        }
         if PictureInPictureManager.shared.isPictureInPictureActive,
            PictureInPictureManager.shared.activeContext?.url != url {
             PictureInPictureManager.shared.invalidateSession()
@@ -3296,26 +2259,7 @@ struct ContentView: View {
     }
 
     private func setupPictureInPicture() {
-        PictureInPictureManager.shared.onDidLoseWatchPartyPiP = { coordinator in
-            guard watchPartyOwner.owns(coordinator),
-                  !activeScreen.isPlayer || UIApplication.shared.applicationState != .active else { return }
-            watchPartyOwner.finishPlayback()
-        }
         PictureInPictureManager.shared.onRestoreUI = { [self] context, completion in
-            if watchPartyOwner.owns(PictureInPictureManager.shared.activeCoordinator) {
-                guard let restored = watchPartyOwner.restorePlayback(for: PictureInPictureManager.shared.activeCoordinator) else {
-                    completion(false)
-                    watchPartyOwner.finishPlayback()
-                    return
-                }
-                playbackPartyID = restored.id
-            } else {
-                guard PictureInPictureManager.shared.activeCoordinator?.aetherController?.isWatchPartyControlled != true else {
-                    completion(false)
-                    return
-                }
-                playbackPartyID = nil
-            }
             withAnimation(.easeInOut(duration: 0.24)) {
                 self.playbackIsActionPlaybackSession = false
                 self.playerSurfaceID = UUID()
@@ -3346,10 +2290,6 @@ struct ContentView: View {
         }
 
         PictureInPictureManager.shared.onDidStopPiPWithoutRestoring = {
-            if watchPartyOwner.owns(PictureInPictureManager.shared.activeCoordinator) {
-                watchPartyOwner.finishPlayback()
-                return
-            }
             if let coordinator = PictureInPictureManager.shared.activeCoordinator {
                 PlaybackWakeLock.release(ownerID: coordinator.wakeLockOwnerID)
             }
@@ -3560,64 +2500,16 @@ struct ContentView: View {
             netflixSearchViewModel: netflixSearchViewModel,
             libraryViewModel: libraryViewModel,
             homeStore: homeStore,
-            homeCatalogRevision: syncManager.homeCatalogRevision,
-            homeCollectionsRevision: syncManager.homeCollectionsRevision,
+            homeCatalogRevision: homeContentRevision.catalogs,
+            homeCollectionsRevision: homeContentRevision.collections,
             isFullScreenOverlayPresented: fullScreenOverlayPresented,
             isDetailsOrPlayerOverlayPresented: isDetailsOrPlayerOverlayPresented,
             isVisibleCardMenuPresented: cardMenuMeta != nil,
             detailsDidDisappearGeneration: detailsDidDisappearGeneration,
             homeCatchesUp: isLeavingDetailsForHome,
-            accountEmail: authManager.currentEmail,
-            isAuthenticated: authManager.isAuthenticated,
-            sessionNeedsReauthentication: authManager.sessionNeedsReauthentication,
             isProfileFocusPending: isPreparingProfile,
             profileGateGeneration: profileGateGeneration,
             onProfileGateReadinessChange: profileGateReadinessChanged,
-            authManager: authManager,
-            syncManager: syncManager,
-            watchPartyOwner: watchPartyOwner,
-            partyDetailsMedia: partyDetailsBackdrop,
-            onPartyRoomExited: didExitWatchPartyRoom,
-            onCreateParty: {
-                partyDetailsOrigin = nil
-                creatingParty = true; choosingPartySource = false
-                reopenStreamPickerOnDetails = false
-                reopenStreamPickerEpisode = nil
-                reopenStreamPickerResumePosition = nil
-                selectedTab = .search
-            },
-            onChoosePartySource: { media in
-                // Honor upstream beta gating. Never detach the current player
-                // for a stale or unauthorized Watch Party selection.
-                guard WatchPartyConfiguration.isEnabled,
-                      let room = watchPartyOwner.service?.session,
-                      room.connection == .ready, room.membershipExit == nil,
-                      let currentMedia = room.party?.media,
-                      (try? WatchPartyLaunchPolicy.validateSelection(media, room: currentMedia)) != nil else {
-                    watchPartyOwner.message = "The room or episode changed. Review the current room before choosing a source."
-                    return
-                }
-                creatingParty = false; choosingPartySource = true
-                watchPartyOwner.finishPlayback()
-                reopenStreamPickerOnDetails = true
-                if let season = media.season, let episode = media.episode {
-                    reopenStreamPickerEpisode = NuvioVideo(
-                        id: media.videoID ?? "\(media.metaID):\(season):\(episode)",
-                        title: media.episodeTitle.flatMap { $0.isEmpty ? nil : $0 } ?? "Episode \(episode)",
-                        season: season,
-                        episode: episode
-                    )
-                } else {
-                    reopenStreamPickerEpisode = nil
-                }
-                openDetailsRoot(id: media.metaID, type: media.metaType)
-            },
-            onChoosePartySharedSource: chooseWatchPartySharedSource,
-            partyIsChoosing: creatingParty || choosingPartySource,
-            onCancelPartySelection: {
-                creatingParty = false; choosingPartySource = false
-                cancelPartyLaunch()
-            },
             onSwitchProfile: {
                 // A fresh profile should get a fresh Home (different Continue
                 // Watching, etc.), so drop the cached catalog.
@@ -3629,63 +2521,17 @@ struct ContentView: View {
             },
             onChangeProfileAvatar: { profileId, avatarId in
                 profileViewModel.updateProfileAvatar(id: profileId, avatarId: avatarId)
-                syncManager.syncProfilesAfterLocalEdit()
-            },
-            onChangeProfileBackground: { profileId, backgroundId, backgroundUrl in
-                profileViewModel.updateProfileBackground(id: profileId, backgroundId: backgroundId, backgroundUrl: backgroundUrl)
-                syncManager.syncProfilesAfterLocalEdit()
             },
             onChangeProfileName: { profileId, name in
                 profileViewModel.updateProfileName(id: profileId, name: name)
-                syncManager.syncProfilesAfterLocalEdit()
             },
-            onChangeProfilePin: { profileId, pin, currentPin in
-                if authManager.isAuthenticated {
-                    return await syncManager.updateProfilePin(
-                        profileId: profileId,
-                        pin: pin,
-                        currentPin: currentPin
-                    )
-                }
-                return profileViewModel.updateProfilePin(id: profileId, pin: pin)
+            onChangeProfilePin: { profileId, pin, _ in
+                profileViewModel.updateProfilePin(id: profileId, pin: pin)
             },
             onVerifyProfilePin: { profileId, pin in
-                if authManager.isAuthenticated {
-                    return await syncManager.verifyProfilePin(profileId: profileId, pin: pin)
-                }
-                return profileViewModel.verifyProfilePin(id: profileId, pin: pin)
+                profileViewModel.verifyProfilePin(id: profileId, pin: pin)
             },
-            onSignIn: {
-                authManager.requireLogin()
-                homeStore.reset()
-                withAnimation(.easeInOut(duration: 0.28)) {
-                    showsNuvioSignIn = false
-                    selectedTab = .home
-                    profileViewModel.activeProfile = nil
-                    activeScreen = .login
-                }
-            },
-            onSignOut: {
-                // Order matters: signOut() flips auth state first so the sync
-                // manager stops pushing before the local wipe below fires
-                // store-changed notifications.
-                authManager.signOut()
-                profileViewModel.resetForSignedOut()
-                homeStore.reset()
-                libraryViewModel.loadLibrary()
-                searchViewModel.clear()
-                searchViewModel.clearRecent()
-                netflixSearchViewModel.clear()
-                netflixSearchViewModel.clearRecent()
-                withAnimation(.easeInOut(duration: 0.28)) {
-                    showsNuvioSignIn = false
-                    selectedTab = .home
-                    profileViewModel.activeProfile = nil
-                    activeScreen = .login
-                }
-            },
-            onDeleteLocalProfile: { deleteLocalProfile($0) },
-            onChangeAccount: { changeAccountFromNuvio() },
+            onDeleteProfile: { deleteProfile($0) },
             onNavigateToDetails: { contentId, contentType in
                 // Home defers its focus-restoration render until Details closes,
                 // so every tab can now use the same presentation transaction.
@@ -3711,13 +2557,6 @@ struct ContentView: View {
                         id: contentId, type: contentType, startPlayback: true,
                         collectionContext: collectionContext(id: contentId, type: contentType, folder: selectedCollectionFolder)
                     )
-                }
-            },
-            onRequestAccountRefresh: { force in
-                if force {
-                    syncManager.forcePull()
-                } else {
-                    syncManager.refreshAccountIfIdle()
                 }
             },
             onOpenCollectionFolder: { folder, collectionTitle in
@@ -3836,15 +2675,6 @@ struct ContentView: View {
                 reopenStreamPickerEpisode = nil
                 reopenStreamPickerResumePosition = nil
             },
-            onWatchPartyMovieReady: { meta in
-                guard creatingParty, !meta.isSeries else { return }
-                createWatchPartyRoom(media: watchPartyMedia(for: meta))
-            },
-            creatingWatchPartyRoom: creatingParty,
-            onWatchPartyMediaSelected: { meta, episode in
-                guard creatingParty else { return }
-                createWatchPartyRoom(media: watchPartyMedia(for: meta, episode: episode))
-            },
             onPlayClick: { streamUrlString, httpHeaders, meta, subtitle, externalSubtitles, currentEpisode, episodes, player, cacheFileIdentity, filename, videoSize, videoHash, resumeFrom, startupToken, sourceID, isActionPlaybackSession in
                 if let url = URL(string: streamUrlString) {
                     let isTrailer = subtitle == PlaybackMarkers.trailerSubtitle
@@ -3876,9 +2706,6 @@ struct ContentView: View {
                 }
             },
             onBack: { leaveDetails() },
-            onCreateWatchParty: WatchPartyConfiguration.isEnabled ? { meta, episode in
-                createWatchPartyFromDetails(meta: meta, episode: episode)
-            } : nil,
             onOpenTitle: { nextId, nextType, focusTarget, displayedRelatedItems, displayedPeople, displayedCompanies, displayedSimklRatings, displayedCollection in
                 pendingDetailsFocusRequest = nil
                 var relatedSnapshot: DetailsRelatedItemsSnapshot? = nil
@@ -4305,190 +3132,135 @@ struct ContentView: View {
         let autoPlayNext = store.object(forKey: SettingsKey.autoPlayNext) as? Bool ?? true
         let autoPlayNextCountdown = store.object(forKey: SettingsKey.autoPlayNextCountdown) as? Int ?? 10
         let provenance = playbackCollectionContext
-        let surfaceIdentity = playerSurfaceID
-        let party = playbackPartyID.flatMap { id in
-            watchPartyOwner.presentation.flatMap { $0.id == id && $0.mount.isCurrent ? $0.mount : nil }
-        }
-        let partyRoom = party == nil ? nil : watchPartyOwner.service?.session
-        let partyIsHost = party == nil
-            || (partyRoom?.memberID != nil && partyRoom?.party?.hostMemberID == partyRoom?.memberID)
-        let incomingMediaCompletion: WatchPartyIncomingEpisodePlan.Completion? = {
-            guard party != nil else { return nil }
-            return { transitionID, context, media, episode, prepared, startupToken in
-                await self.completeIncomingWatchPartyEpisode(
-                    transitionID: transitionID, context: context, media: media,
-                    episode: episode, prepared: prepared, startupToken: startupToken,
-                    expectedSurfaceID: surfaceIdentity, meta: meta
+        PlayerView(
+            url: url,
+            meta: meta,
+            subtitle: subtitle,
+            httpHeaders: httpHeaders,
+            externalSubtitles: externalSubtitles,
+            resumeFrom: resumeFrom,
+            isActionPlaybackSession: isActionPlaybackSession,
+            playbackOrigin: playbackOrigin,
+            filename: isStandalonePlaybackSession ? nil : playbackFilename,
+            videoSize: isStandalonePlaybackSession ? nil : playbackVideoSize,
+            videoHash: isStandalonePlaybackSession ? nil : playbackVideoHash,
+            cacheFileIdentity: isStandalonePlaybackSession ? nil : playbackCacheFileIdentity,
+            sourceID: isStandalonePlaybackSession ? nil : playbackSourceID,
+            episodes: isStandalonePlaybackSession ? [] : playbackEpisodes,
+            currentEpisode: isStandalonePlaybackSession ? nil : playbackCurrentEpisode,
+            liveProgrammes: isStandalonePlaybackSession ? [] : playbackLiveProgrammes,
+            initialStartupBenchmarkToken: startupBenchmarkToken,
+            autoPlayNextEnabled: autoPlayNext,
+            autoPlayNextCountdownSeconds: autoPlayNextCountdown,
+            resolveNextStream: (isStandalonePlaybackSession || !meta.isSeries) ? nil : { episode, startupToken in
+                await Self.resolveNextEpisodeStream(
+                    episode: episode,
+                    seriesMeta: meta,
+                    profileId: profileViewModel.activeProfile?.id,
+                    startupToken: startupToken
                 )
-            }
-        }()
-        let hostEpisodeResolved: (@MainActor (NuvioVideo, PreparedNextStream) async -> Bool)? = {
-            guard party != nil, partyIsHost else { return nil }
-            return { episode, prepared in
-                guard let party, let expectedID = playbackPartyID else { return false }
-                return await self.changeWatchPartyEpisode(
-                    episode, prepared: prepared, sourceViewModel: party.viewModel,
-                    expectedPresentationID: expectedID, expectedSurfaceID: surfaceIdentity, meta: meta
-                )
-            }
-        }()
-        let watchPartySourceChanged: (@MainActor () async -> Void)? = {
-            guard party != nil else { return nil }
-            return {
-                guard let room = watchPartyOwner.service?.session,
-                      let roomParty = room.party,
-                      roomParty.hostMemberID == room.memberID else { return }
-                _ = try? await room.stopSharingStream()
-            }
-        }()
-        if playbackPartyID == nil || party != nil {
-            PlayerView(
-                url: url,
-                meta: meta,
-                subtitle: subtitle,
-                httpHeaders: httpHeaders,
-                externalSubtitles: externalSubtitles,
-                resumeFrom: resumeFrom,
-                isActionPlaybackSession: isActionPlaybackSession,
-                playbackOrigin: playbackOrigin,
-                filename: isStandalonePlaybackSession ? nil : playbackFilename,
-                videoSize: isStandalonePlaybackSession ? nil : playbackVideoSize,
-                videoHash: isStandalonePlaybackSession ? nil : playbackVideoHash,
-                cacheFileIdentity: isStandalonePlaybackSession ? nil : playbackCacheFileIdentity,
-                sourceID: isStandalonePlaybackSession ? nil : playbackSourceID,
-                episodes: isStandalonePlaybackSession ? [] : playbackEpisodes,
-                currentEpisode: isStandalonePlaybackSession ? nil : playbackCurrentEpisode,
-                liveProgrammes: isStandalonePlaybackSession ? [] : playbackLiveProgrammes,
-                initialStartupBenchmarkToken: startupBenchmarkToken,
-                autoPlayNextEnabled: party == nil && autoPlayNext,
-                autoPlayNextCountdownSeconds: autoPlayNextCountdown,
-                allowsManualEpisodeSelection: party == nil || partyIsHost,
-                resolveNextStream: (isStandalonePlaybackSession || !meta.isSeries) ? nil : { episode, startupToken in
-                    await Self.resolveNextEpisodeStream(
-                        episode: episode,
-                        seriesMeta: meta,
-                        profileId: profileViewModel.activeProfile?.id,
-                        startupToken: startupToken
-                    )
-                },
-                reloadCurrentStream: (isStandalonePlaybackSession || party != nil) ? nil : { currentEpisode, excludedURLs in
-                    let profileId = profileViewModel.activeProfile?.id
-                    let excluded = Set(excludedURLs)
-                    if let episode = currentEpisode {
-                        let streamId = meta.canonicalEpisodeStreamId(for: episode)
-                        return await Self.resolveStream(
-                            contentId: streamId,
-                            type: "series",
-                            subtitleLine: Self.episodeSubtitleLine(episode),
-                            profileId: profileId,
-                            excludingURLs: excluded,
-                            seriesMetaId: meta.id,
-                            episodeTarget: StreamEpisodeTarget(
-                                season: episode.season,
-                                episode: episode.episode,
-                                allowsMismatch: !meta.isAnime
-                            ),
-                            forceRefresh: true,
-                            startupToken: nil
-                        )
-                    }
+            },
+            reloadCurrentStream: isStandalonePlaybackSession ? nil : { currentEpisode, excludedURLs in
+                let profileId = profileViewModel.activeProfile?.id
+                let excluded = Set(excludedURLs)
+                if let episode = currentEpisode {
+                    let streamId = meta.canonicalEpisodeStreamId(for: episode)
                     return await Self.resolveStream(
-                        contentId: meta.id,
-                        type: meta.type,
-                        subtitleLine: subtitle,
+                        contentId: streamId,
+                        type: "series",
+                        subtitleLine: Self.episodeSubtitleLine(episode),
                         profileId: profileId,
                         excludingURLs: excluded,
-                        seriesMetaId: meta.isSeries ? meta.id : nil,
+                        seriesMetaId: meta.id,
+                        episodeTarget: StreamEpisodeTarget(
+                            season: episode.season,
+                            episode: episode.episode,
+                            allowsMismatch: !meta.isAnime
+                        ),
                         forceRefresh: true,
                         startupToken: nil
                     )
-                },
-                fetchPlaybackSources: isStandalonePlaybackSession ? nil : { contentId, type, episodeTarget in
-                    Self.playbackSourcesProgressively(
-                        contentId: contentId,
-                        type: type,
-                        profileId: profileViewModel.activeProfile?.id,
-                        episodeTarget: episodeTarget
+                }
+                return await Self.resolveStream(
+                    contentId: meta.id,
+                    type: meta.type,
+                    subtitleLine: subtitle,
+                    profileId: profileId,
+                    excludingURLs: excluded,
+                    seriesMetaId: meta.isSeries ? meta.id : nil,
+                    forceRefresh: true,
+                    startupToken: nil
+                )
+            },
+            fetchPlaybackSources: isStandalonePlaybackSession ? nil : { contentId, type, episodeTarget in
+                Self.playbackSourcesProgressively(
+                    contentId: contentId,
+                    type: type,
+                    profileId: profileViewModel.activeProfile?.id,
+                    episodeTarget: episodeTarget
+                )
+            },
+            resolvePlaybackStream: isStandalonePlaybackSession ? nil : { stream, contentId, subtitleLine, startupToken in
+                await Self.resolveChosenStream(
+                    stream,
+                    contentId: contentId,
+                    subtitleLine: subtitleLine,
+                    seriesMetaId: meta.isSeries ? meta.id : nil,
+                    profileId: profileViewModel.activeProfile?.id,
+                    startupToken: startupToken
+                )
+            },
+            onEpisodeChanged: { newEpisode in
+                playbackCurrentEpisode = newEpisode
+            },
+            onRequestSources: isStandalonePlaybackSession ? nil : { targetEpisode in
+                withAnimation(.easeInOut(duration: 0.28)) {
+                    reopenStreamPickerOnDetails = true
+                    reopenStreamPickerEpisode = targetEpisode ?? playbackCurrentEpisode
+                    reopenStreamPickerResumePosition = nil
+                    openDetailsRoot(
+                        id: meta.id,
+                        type: meta.type,
+                        collectionContext: provenance,
+                        libraryWatchedContext: playbackLibraryWatchedContext
                     )
-                },
-                resolvePlaybackStream: isStandalonePlaybackSession ? nil : { stream, contentId, subtitleLine, startupToken in
-                    await Self.resolveChosenStream(
-                        stream,
-                        contentId: contentId,
-                        subtitleLine: subtitleLine,
-                        seriesMetaId: meta.isSeries ? meta.id : nil,
-                        profileId: profileViewModel.activeProfile?.id,
-                        startupToken: startupToken
+                }
+            },
+            onFinished: isActionPlaybackSession ? {
+                dismissPlayer(meta: meta, subtitle: subtitle)
+            } : (isTrailer ? {
+                withAnimation(.easeInOut(duration: 0.24)) {
+                    activeScreen = .details(id: meta.id, type: meta.type)
+                }
+            // A movie or episode that ends with nothing to play next leaves
+            // the player, as Back would, and doesn't stay on the last frame.
+            } : {
+                dismissPlayer(meta: meta, subtitle: subtitle)
+            }),
+            onPlaybackStarted: {
+                playbackDidStart = true
+                if !isStandalonePlaybackSession, let provenance,
+                   ProfileSettings.activeProfileID == provenance.profileID {
+                    CollectionPlaybackOriginStore.recordStarted(
+                        meta: meta, context: provenance,
+                        activeProfileID: profileViewModel.activeProfile?.id
                     )
-                },
-                onWatchPartyIncomingMediaResolved: incomingMediaCompletion,
-                onWatchPartyEpisodeResolved: hostEpisodeResolved,
-                onWatchPartySourceChanged: watchPartySourceChanged,
-                onEpisodeChanged: { newEpisode in
-                    playbackCurrentEpisode = newEpisode
-                },
-                onRequestSources: (isStandalonePlaybackSession || party != nil) ? nil : { targetEpisode in
-                    withAnimation(.easeInOut(duration: 0.28)) {
-                        reopenStreamPickerOnDetails = true
-                        reopenStreamPickerEpisode = targetEpisode ?? playbackCurrentEpisode
-                        reopenStreamPickerResumePosition = nil
-                        openDetailsRoot(
-                            id: meta.id,
-                            type: meta.type,
-                            collectionContext: provenance,
-                            libraryWatchedContext: playbackLibraryWatchedContext
-                        )
-                    }
-                },
-                onFinished: isActionPlaybackSession ? {
-                    dismissPlayer(meta: meta, subtitle: subtitle)
-                } : (isTrailer ? {
-                    withAnimation(.easeInOut(duration: 0.24)) {
-                        activeScreen = .details(id: meta.id, type: meta.type)
-                    }
-                // A movie or episode that ends with nothing to play next leaves
-                // the player, as Back would, and doesn't stay on the last frame.
-                } : (party == nil ? {
-                    dismissPlayer(meta: meta, subtitle: subtitle)
-                } : nil)),
-                onPlaybackStarted: {
-                    playbackDidStart = true
-                    if !isStandalonePlaybackSession, let provenance,
-                       ProfileSettings.activeProfileID == provenance.profileID {
-                        CollectionPlaybackOriginStore.recordStarted(
-                            meta: meta, context: provenance,
-                            activeProfileID: profileViewModel.activeProfile?.id
-                        )
-                    }
-                },
-                onPlayRecommendation: (isStandalonePlaybackSession || party != nil) ? nil : { recMeta, playManually in
-                    dismissPlayer(meta: meta, subtitle: subtitle)
-                    playRecommendedTitle(meta: recMeta, playManually: playManually)
-                },
-                onOpenRecommendationDetails: (isStandalonePlaybackSession || party != nil) ? nil : { recMeta in
-                    dismissPlayer(meta: meta, subtitle: subtitle)
-                    withAnimation(.easeInOut(duration: 0.28)) {
-                        openDetailsRoot(id: recMeta.id, type: recMeta.type)
-                    }
-                },
-                partyPlayback: party,
-                partyPlaybackIdentity: playbackPartyID,
-                watchPartyOwner: watchPartyOwner,
-                isCurrentPlayerSurface: {
-                    self.activeScreen.isPlayer
-                        && self.playerSurfaceID == surfaceIdentity
-                        && UIApplication.shared.applicationState == .active
-                },
-                onOpenWatchPartyLobby: {
-                    guard WatchPartyConfiguration.isEnabled, party == nil else { return }
-                    selectedTab = .party
-                    activeScreen = .main
-                },
-                onBack: { dismissPlayer(meta: meta, subtitle: subtitle) },
-                onRemoteBack: { dismissPlayer(meta: meta, subtitle: subtitle, protectsBackHandoff: true) }
-            )
-            .id(playerSurfaceID.uuidString)
-        }
+                }
+            },
+            onPlayRecommendation: isStandalonePlaybackSession ? nil : { recMeta, playManually in
+                dismissPlayer(meta: meta, subtitle: subtitle)
+                playRecommendedTitle(meta: recMeta, playManually: playManually)
+            },
+            onOpenRecommendationDetails: isStandalonePlaybackSession ? nil : { recMeta in
+                dismissPlayer(meta: meta, subtitle: subtitle)
+                withAnimation(.easeInOut(duration: 0.28)) {
+                    openDetailsRoot(id: recMeta.id, type: recMeta.type)
+                }
+            },
+            onBack: { dismissPlayer(meta: meta, subtitle: subtitle) },
+            onRemoteBack: { dismissPlayer(meta: meta, subtitle: subtitle, protectsBackHandoff: true) }
+        )
+        .id(playerSurfaceID.uuidString)
     }
 
     private func playRecommendedTitle(meta: NuvioMeta, playManually: Bool) {
@@ -4538,19 +3310,15 @@ struct ContentView: View {
         let isActionPlaybackSession = playbackIsActionPlaybackSession
         if protectsBackHandoff {
             let dismissalTarget: TVScreen
-            if playbackPartyID != nil {
+            switch playbackOrigin {
+            case .details:
+                dismissalTarget = .details(id: meta.id, type: meta.type)
+            case .liveTV:
                 dismissalTarget = .main
-            } else {
-                switch playbackOrigin {
-                case .details:
-                    dismissalTarget = .details(id: meta.id, type: meta.type)
-                case .liveTV:
-                    dismissalTarget = .main
-                case .main:
-                    dismissalTarget = (isTrailer || isActionPlaybackSession || meta.isSeries)
-                        ? .details(id: meta.id, type: meta.type)
-                        : .main
-                }
+            case .main:
+                dismissalTarget = (isTrailer || isActionPlaybackSession || meta.isSeries)
+                    ? .details(id: meta.id, type: meta.type)
+                    : .main
             }
 
             playerDismissalHandoffGeneration &+= 1
@@ -4562,15 +3330,6 @@ struct ContentView: View {
             }
         }
 
-        if playbackPartyID != nil {
-            let pip = PictureInPictureManager.shared
-            let keepsPiP = watchPartyOwner.owns(pip.activeCoordinator)
-                && (pip.isPictureInPictureActive || pip.isRestoringUIInProgress)
-            if !keepsPiP { watchPartyOwner.finishPlayback(); playbackPartyID = nil }
-            selectedTab = WatchPartyConfiguration.isEnabled ? .party : .home
-            activeScreen = .main
-            return
-        }
         withAnimation(.easeInOut(duration: 0.24)) {
             switch playbackOrigin {
             case .details:
@@ -4626,34 +3385,6 @@ private struct SimklHomeLoadingDebugReport: View {
             RoundedRectangle(cornerRadius: 18)
                 .stroke(Color.yellow.opacity(0.45), lineWidth: 1)
         }
-    }
-}
-
-/// Shown between login and who's-watching while the first account pull is in
-/// flight, so profile names arrive before the selection grid renders.
-private struct AccountSyncWaitView: View {
-    var body: some View {
-        VStack(spacing: 26) {
-            ProgressView()
-                .progressViewStyle(.circular)
-                .tint(.white)
-                .scaleEffect(1.6)
-
-            Text(L10n.string("account_sync_loading", fallback: "Syncing your account"))
-                .font(.appFont(size: 44, weight: .bold))
-                .foregroundColor(.white)
-
-            Text(L10n.string(
-                "account_sync_loading_subtitle",
-                fallback: "Hang tight while we import your profiles and watch history."
-            ))
-                .font(.appFont(size: 28, weight: .regular))
-                .foregroundColor(.white.opacity(0.6))
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Give the focus engine somewhere to land; with no focusable view on
-        // screen a Menu press would quit the app.
-        .focusable()
     }
 }
 
@@ -4926,69 +3657,36 @@ private func downsampleBackdropImage(data: Data, maxPixelSize: CGFloat) -> UIIma
     }
 }
 
-/// Composites the active profile's avatar (catalog face or custom web image
-/// over its accent circle)
-/// into a static, circular bitmap for use as the profile tab's icon.
+/// Draws the active profile's avatar (its initial on its colour) into a static,
+/// circular bitmap for use as the profile tab's icon.
 ///
-/// tvOS tab items can only display a still image, not a live `AsyncImage`/SwiftUI
-/// view, so `ProfileAvatarView` can't be dropped into a `.tabItem` directly. We
-/// draw the same composition off-screen once per avatar and hand the finished
-/// bitmap to the tab bar; until it's ready (or when no avatar is set) the tab
-/// falls back to the generic person symbol.
+/// tvOS tab items can only display a still image, not a live SwiftUI view, so
+/// `ProfileAvatarView` can't be dropped into a `.tabItem` directly. Fork (FlowNet
+/// TV): the avatar is drawn locally, so the bitmap is ready at once.
 @MainActor
 final class ProfileTabAvatarRenderer: ObservableObject {
     @Published private(set) var image: UIImage?
-    /// The avatar id the current `image` (or in-flight render) belongs to, so we
-    /// skip redundant work and ignore renders that finish after a profile swap.
-    private var renderedAvatarId: String?
+    /// What the current `image` shows, so an unchanged profile isn't drawn again.
+    private var rendered: (name: String, avatarId: String)?
 
     /// Point size of the composited icon. tvOS scales tab images down to fit, so
     /// a generous size keeps the avatar crisp in the sidebar.
     private let diameter: CGFloat = 50
 
-    func refresh(avatarId: String?) {
-        guard let avatarId, !avatarId.isEmpty,
-              let url = AvatarCatalogStore.shared.imageURL(for: avatarId) else {
-            // No avatar chosen, or the catalog/custom URL is not available:
-            // show the symbol. Clearing `renderedAvatarId` lets a later
-            // refresh (once the catalog arrives) re-attempt the render.
-            renderedAvatarId = nil
+    func refresh(profile: Profile?) {
+        guard let profile else {
+            rendered = nil
             image = nil
             return
         }
-        guard avatarId != renderedAvatarId else { return }
-        renderedAvatarId = avatarId
-        image = nil
-        let background = UIColor(
-            AvatarCatalogStore.shared.item(for: avatarId)?.backgroundColor
-                ?? Color(red: 0.12, green: 0.30, blue: 0.55)
+        guard rendered?.name != profile.name || rendered?.avatarId != profile.avatarId else { return }
+        rendered = (profile.name, profile.avatarId)
+        let renderer = ImageRenderer(
+            content: ProfileAvatarView(name: profile.name, avatarId: profile.avatarId, size: diameter)
+                .shadow(radius: 0)
         )
-        Task { await render(avatarId: avatarId, url: url, background: background) }
-    }
-
-    private func render(avatarId: String, url: URL, background: UIColor) async {
-        guard let face = await BackdropImageCache.shared.image(for: url) else { return }
-        let size = CGSize(width: diameter, height: diameter)
-        let composed = UIGraphicsImageRenderer(size: size).image { ctx in
-            let rect = CGRect(origin: .zero, size: size)
-            ctx.cgContext.addEllipse(in: rect)
-            ctx.cgContext.clip()
-            background.setFill()
-            ctx.fill(rect)
-
-            // Aspect-fill the (transparent-PNG) face inside the circle.
-            let faceSize = face.size
-            guard faceSize.width > 0, faceSize.height > 0 else { return }
-            let scale = max(rect.width / faceSize.width, rect.height / faceSize.height)
-            let drawSize = CGSize(width: faceSize.width * scale, height: faceSize.height * scale)
-            let origin = CGPoint(x: (rect.width - drawSize.width) / 2,
-                                 y: (rect.height - drawSize.height) / 2)
-            face.draw(in: CGRect(origin: origin, size: drawSize))
-        }.withRenderingMode(.alwaysOriginal)
-
-        // Bail if the active profile changed while the face was downloading.
-        guard renderedAvatarId == avatarId else { return }
-        image = composed
+        renderer.scale = UIScreen.main.scale
+        image = renderer.uiImage?.withRenderingMode(.alwaysOriginal)
     }
 }
 
@@ -5454,7 +4152,6 @@ private struct TVMainTabSettings: Equatable {
     let showSurpriseMeTab: Bool
     let useTopNavigation: Bool
     let doubleBackToExit: Bool
-    let showWatchPartyTab: Bool
     let nativeIPTVEnabled: Bool
     let searchStyle: String
     let detectedKeyboardMode: TVOSKeyboardLayoutMode
@@ -5471,7 +4168,6 @@ private struct TVMainTabSettings: Equatable {
             showSurpriseMeTab: defaults.object(forKey: SettingsKey.showSurpriseMeTab) as? Bool ?? false,
             useTopNavigation: defaults.object(forKey: SettingsKey.useTopNavigation) as? Bool ?? false,
             doubleBackToExit: defaults.object(forKey: SettingsKey.doubleBackToExit) as? Bool ?? false,
-            showWatchPartyTab: defaults.object(forKey: SettingsKey.showWatchPartyTab) as? Bool ?? true,
             nativeIPTVEnabled: defaults.object(forKey: SettingsKey.nativeIPTVEnabled) as? Bool ?? false,
             searchStyle: defaults.string(forKey: SettingsKey.searchStyle) ?? "Netflix",
             detectedKeyboardMode: TVOSKeyboardLayoutMode(
@@ -5505,7 +4201,6 @@ private struct TVMainTabSettingsObserver: View {
     @AppStorage(SettingsKey.showSurpriseMeTab) private var showSurpriseMeTab = false
     @AppStorage(SettingsKey.useTopNavigation) private var useTopNavigation = false
     @AppStorage(SettingsKey.doubleBackToExit) private var doubleBackToExit = false
-    @AppStorage(SettingsKey.showWatchPartyTab) private var showWatchPartyTab = true
     @AppStorage(SettingsKey.nativeIPTVEnabled) private var nativeIPTVEnabled = false
     @AppStorage(SettingsKey.searchStyle) private var searchStyle = "Netflix"
     @AppStorage("nuvio.keyboard.detectedLayout") private var detectedKeyboardMode: TVOSKeyboardLayoutMode = .linear
@@ -5521,7 +4216,6 @@ private struct TVMainTabSettingsObserver: View {
             showSurpriseMeTab: showSurpriseMeTab,
             useTopNavigation: useTopNavigation,
             doubleBackToExit: doubleBackToExit,
-            showWatchPartyTab: showWatchPartyTab,
             nativeIPTVEnabled: nativeIPTVEnabled,
             searchStyle: searchStyle,
             detectedKeyboardMode: detectedKeyboardMode,
@@ -5554,38 +4248,19 @@ private struct TVMainTabView: View {
     /// Home catches up though still covered: Details is about to fade out (see
     /// `ContentView.leaveDetails`).
     var homeCatchesUp = false
-    let accountEmail: String?
-    let isAuthenticated: Bool
-    let sessionNeedsReauthentication: Bool
     let isProfileFocusPending: Bool
     let profileGateGeneration: UInt
     let onProfileGateReadinessChange: (TVHomeContentIdentity, UInt, TVProfileGateReadiness) -> Void
-    let authManager: AuthManager
-    let syncManager: NuvioSyncManager
-    @ObservedObject var watchPartyOwner: WatchPartyAppOwner
-    var partyDetailsMedia: WatchPartyMedia? = nil
-    var onPartyRoomExited: (WatchPartyPlaybackContext) -> Void = { _ in }
-    let onCreateParty: () -> Void
-    let onChoosePartySource: (WatchPartyMedia) -> Void
-    var onChoosePartySharedSource: (WatchPartyStream) -> Void = { _ in }
-    let partyIsChoosing: Bool
-    let onCancelPartySelection: () -> Void
     let onSwitchProfile: () -> Void
     let onChangeProfileAvatar: (String, String) -> Void
-    var onChangeProfileBackground: ((String, String?, String?) -> Void)? = nil
     let onChangeProfileName: (String, String) -> Void
     let onChangeProfilePin: (String, String?, String?) async -> Bool
     let onVerifyProfilePin: (String, String) async -> Bool
-    let onSignIn: () -> Void
-    let onSignOut: () -> Void
-    /// Fork (FlowNet TV): Settings → Account → Delete Profile (Local Account).
-    var onDeleteLocalProfile: ((String) -> Void)? = nil
-    /// Fork (FlowNet TV): Settings → Account → Change Account in a Nuvio Account.
-    var onChangeAccount: (() -> Void)? = nil
+    /// Fork (FlowNet TV): Settings → Profile → Delete Profile (never Main).
+    var onDeleteProfile: ((String) -> Void)? = nil
     let onNavigateToDetails: (String, String) -> Void
     var onNavigateToLibraryDetails: ((String, String, LibraryWatchedContext) -> Void)? = nil
     let onPlayTitle: (String, String) -> Void
-    let onRequestAccountRefresh: (Bool) -> Void
     let onOpenCollectionFolder: (TVCollectionFolderItem, String) -> Void
     let onResumePlayback: (ContinueWatchingItem) -> Void
     var onNavigateToContinueWatchingDetails: ((String, String) -> Void)? = nil
@@ -5606,7 +4281,6 @@ private struct TVMainTabView: View {
     @State private var genreCollectionDestinations: [CollectionHomeDestination] = []
     @StateObject private var collectionSidebarArtwork = CollectionSidebarArtwork()
     @StateObject private var profileTabAvatar = ProfileTabAvatarRenderer()
-    @State private var showingReauthSheet = false
     @State private var liveTVLoadedCache = IPTVLiveView.LoadedCache()
     @State private var lastNonHomeTab: TVTab?
     @Environment(\.isEnabled) private var tabViewIsEnabled
@@ -5631,7 +4305,6 @@ private struct TVMainTabView: View {
     private var showSurpriseMeTab: Bool { tabSettings.showSurpriseMeTab }
     private var useTopNavigation: Bool { tabSettings.useTopNavigation }
     private var doubleBackToExit: Bool { tabSettings.doubleBackToExit }
-    private var showWatchPartyTab: Bool { tabSettings.showWatchPartyTab }
     private var nativeIPTVEnabled: Bool { tabSettings.nativeIPTVEnabled }
     private var searchStyle: String { tabSettings.searchStyle }
     private var detectedKeyboardMode: TVOSKeyboardLayoutMode { tabSettings.detectedKeyboardMode }
@@ -5679,9 +4352,6 @@ private struct TVMainTabView: View {
         }
         .onChange(of: showCalendarTab) { _, isShown in
             if !isShown, selectedTab == .calendar { selectedTab = .home }
-        }
-        .onChange(of: showWatchPartyTab) { _, isShown in
-            if !isShown, selectedTab == .party { selectedTab = .home }
         }
         .onChange(of: showSurpriseMeTab) { _, isShown in
             if !isShown, selectedTab == .surprise { selectedTab = .home }
@@ -5768,12 +4438,10 @@ private struct TVMainTabView: View {
         Label {
             Text(profileTabTitle)
         } icon: {
-            if sessionNeedsReauthentication {
-                Image(systemName: "person.crop.circle.badge.exclamationmark")
-            } else if let avatar = profileTabAvatar.image {
+            if let avatar = profileTabAvatar.image {
                 Image(uiImage: avatar).renderingMode(.original)
             } else {
-                Image(systemName: ProfileAvatarCatalog.symbolName(for: displayedProfile?.avatarId))
+                Image(systemName: "person.crop.circle")
             }
         }
     }
@@ -5798,7 +4466,6 @@ private struct TVMainTabView: View {
                     catalogRevision: homeCatalogRevision
                 ),
                 collectionsRevision: homeCollectionsRevision,
-                sessionNeedsReauthentication: sessionNeedsReauthentication,
                 onNavigateToDetails: onNavigateToDetails,
                 onPlayTitle: onPlayTitle,
                 onOpenCollectionFolder: onOpenCollectionFolder,
@@ -5809,8 +4476,6 @@ private struct TVMainTabView: View {
                 onRemoveFromContinueWatching: onRemoveFromContinueWatching,
                 onLongPressCard: onLongPressCard,
                 onLongPressContinueWatching: onLongPressContinueWatching,
-                onRequestAccountRefresh: onRequestAccountRefresh,
-                onRequestReauth: { showingReauthSheet = true },
                 onOpenCalendarEntry: onOpenCalendarEntry
             )
             .id(activeProfile?.id ?? "none")
@@ -5871,28 +4536,12 @@ private struct TVMainTabView: View {
         SettingsView(
             selectedCategory: $selectedSettingsCategory,
             activeProfile: displayedProfile,
-            accountEmail: accountEmail,
-            isAuthenticated: isAuthenticated,
-            sessionNeedsReauthentication: sessionNeedsReauthentication,
             onChangeProfileName: onChangeProfileName,
             onChangeProfileAvatar: onChangeProfileAvatar,
-            onChangeProfileBackground: onChangeProfileBackground,
             onChangeProfilePin: onChangeProfilePin,
             onVerifyProfilePin: onVerifyProfilePin,
-            onSignIn: {
-                if sessionNeedsReauthentication {
-                    showingReauthSheet = true
-                } else {
-                    onSignIn()
-                }
-            },
-            onSignOut: onSignOut,
-            onSwitchProfile: {
-                syncManager.flushPendingPushes()
-                onSwitchProfile()
-            },
-            onDeleteProfile: onDeleteLocalProfile,
-            onChangeAccount: onChangeAccount
+            onSwitchProfile: onSwitchProfile,
+            onDeleteProfile: onDeleteProfile
         )
     }
 
@@ -5932,7 +4581,7 @@ private struct TVMainTabView: View {
     private var settingsTabLabel: some View {
         Label(
             TVTab.settings.title,
-            systemImage: sessionNeedsReauthentication ? "exclamationmark.circle" : TVTab.settings.symbol
+            systemImage: TVTab.settings.symbol
         )
     }
 
@@ -5942,11 +4591,6 @@ private struct TVMainTabView: View {
             homeTabContent
                 .tabItem { Label(TVTab.home.title, systemImage: TVTab.home.symbol) }
                 .tag(TVTab.home)
-            if WatchPartyConfiguration.isEnabled && showWatchPartyTab {
-                partyTabContent
-                    .tabItem { Label(TVTab.party.title, systemImage: TVTab.party.symbol) }
-                    .tag(TVTab.party)
-            }
             searchTab
                 .environment(\.tvTopBarScrollEnabled, useTopNavigation && selectedTab == .search)
                 .tabItem { Label(TVTab.search.title, systemImage: TVTab.search.symbol) }
@@ -5983,7 +4627,8 @@ private struct TVMainTabView: View {
     private var topBarProfileContent: some View {
         VStack(spacing: 24) {
             ProfileAvatarView(
-                avatarId: displayedProfile?.avatarId ?? ProfileAvatarCatalog.defaultId,
+                name: profileTabTitle,
+                avatarId: displayedProfile?.avatarId ?? ProfileAvatarPalette.defaultID,
                 size: 144,
                 showsFocusOutline: false
             )
@@ -6000,38 +4645,11 @@ private struct TVMainTabView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder
-    private var partyTabContent: some View {
-        if let service = watchPartyOwner.service {
-            WatchPartyLobbyView(owner: watchPartyOwner, service: service,
-                onChooseSharedSource: onChoosePartySharedSource,
-                onReturnToPlayer: { PictureInPictureManager.shared.restoreFullscreenFromApp() },
-                canUseAccount: isAuthenticated && !sessionNeedsReauthentication && activeProfile != nil,
-                isChoosing: partyIsChoosing, onCreate: onCreateParty,
-                onChooseSource: onChoosePartySource, onCancelSelection: onCancelPartySelection,
-                onOpenProfile: {
-                    if !isAuthenticated || sessionNeedsReauthentication {
-                        onSignIn()
-                    } else {
-                        onSwitchProfile()
-                    }
-                },
-                detailsMedia: partyDetailsMedia, onRoomExited: onPartyRoomExited)
-        } else {
-            Text(L10n.string("party_signin_profile_prompt", fallback: "Sign in and choose a profile to use Watch Party."))
-        }
-    }
-
     @available(tvOS 18.0, *)
     @TabContentBuilder<TVTab>
     private var coreTabs: some TabContent<TVTab> {
         Tab(TVTab.home.title, systemImage: TVTab.home.symbol, value: TVTab.home) {
             homeTabContent
-        }
-        if WatchPartyConfiguration.isEnabled && showWatchPartyTab {
-            Tab(TVTab.party.title, systemImage: TVTab.party.symbol, value: TVTab.party) {
-                partyTabContent
-            }
         }
         Tab(TVTab.search.title, systemImage: TVTab.search.symbol, value: TVTab.search) {
             searchTab
@@ -6113,7 +4731,6 @@ private struct TVMainTabView: View {
                 .tabViewSidebarHeader {
                     TVSidebarProfileHeader(profile: displayedProfile) {
                         guard !isProfileFocusPending else { return }
-                        if selectedTab == .settings { syncManager.flushPendingPushes() }
                         onSwitchProfile()
                     }
                     .disabled(isProfileFocusPending)
@@ -6136,18 +4753,11 @@ private struct TVMainTabView: View {
                 NativeTopBarProfilePlaceholder(
                     enabled: useTopNavigation,
                     title: profileTabTitle,
-                    avatar: profileTabAvatar.image,
-                    avatarSymbol: ProfileAvatarCatalog.symbolName(for: displayedProfile?.avatarId),
-                    needsReauth: sessionNeedsReauthentication
+                    avatar: profileTabAvatar.image
                 )
             )
             .background(NativeTopBarClock(enabled: useTopNavigation))
             .background(Color.nuvioBackground(amoled: amoled, body: bodyColor).ignoresSafeArea())
-            .sheet(isPresented: $showingReauthSheet) {
-                ReauthSheet(auth: authManager) {
-                    syncManager.beginPostLoginSync()
-                }
-            }
             .onAppear {
     #if NUVIO_SIDEBAR_WATCHDOG
                 let operation = TVHomeDebugTrace.beginHomeOperation("home.tabShell.appear")
@@ -6156,16 +4766,7 @@ private struct TVMainTabView: View {
                 if selectedTab != .home { lastNonHomeTab = selectedTab }
                 TVHomeDebugTrace.startWatchdogIfNeeded()
                 refreshCollectionDestinations()
-                AvatarCatalogStore.shared.loadIfNeeded()
-                profileTabAvatar.refresh(avatarId: displayedProfile?.avatarId)
-                if sessionNeedsReauthentication {
-                    showingReauthSheet = true
-                }
-            }
-            .onChange(of: sessionNeedsReauthentication) { _, needsReauth in
-                if needsReauth {
-                    showingReauthSheet = true
-                }
+                profileTabAvatar.refresh(profile: displayedProfile)
             }
             .onChange(of: activeProfile?.id) { _, newProfileID in
                 if observedTabSettings?.profileID != newProfileID { observedTabSettings = nil }
@@ -6182,8 +4783,8 @@ private struct TVMainTabView: View {
             .onReceive(NotificationCenter.default.publisher(for: CollectionSidebarPreferences.changedNotification).receive(on: RunLoop.main)) { _ in
                 refreshCollectionDestinations()
             }
-            .onChange(of: displayedProfile?.avatarId) { _, newValue in
-                profileTabAvatar.refresh(avatarId: newValue)
+            .onChange(of: displayedProfile) { _, profile in
+                profileTabAvatar.refresh(profile: profile)
             }
             .onReceive(NotificationCenter.default.publisher(for: TVHomeCatalogOrder.forceRefreshNotification).receive(on: RunLoop.main)) { _ in
                 homeStore.requestManualCatalogRefresh(profileID: activeProfile?.id)
@@ -6194,9 +4795,6 @@ private struct TVMainTabView: View {
                 #if NUVIO_SIDEBAR_WATCHDOG
                 TVSidebarWatchdog.shared.committedTabChange(from: oldTab, to: tab)
                 #endif
-                if oldTab == .settings {
-                    syncManager.flushPendingPushes()
-                }
                 if tab == .profile {
                     if isProfileFocusPending {
                         TVHomeDebugTrace.log("app.selectedTab reset from Profile to Home because isProfileFocusPending is true")
@@ -6205,11 +4803,6 @@ private struct TVMainTabView: View {
                     }
                     if !useTopNavigation { onSwitchProfile() }
                 }
-            }
-            // Re-attempt once the catalog finishes loading, since the first refresh
-            // can't resolve the avatar image before then.
-            .onReceive(AvatarCatalogStore.shared.$items.receive(on: RunLoop.main)) { _ in
-                profileTabAvatar.refresh(avatarId: displayedProfile?.avatarId)
             }
     }
 }
@@ -6280,7 +4873,8 @@ private struct TVSidebarAvatar: View {
 
     var body: some View {
         ProfileAvatarView(
-            avatarId: profile?.avatarId ?? ProfileAvatarCatalog.defaultId,
+            name: profile?.name ?? "",
+            avatarId: profile?.avatarId ?? ProfileAvatarPalette.defaultID,
             size: 54,
             isFocused: isFocused,
             showsFocusOutline: false
@@ -6669,87 +5263,6 @@ private final class TVHomeRowScrollStore {
     }
 }
 
-struct TVReauthBannerView: View {
-    let onSignIn: () -> Void
-    var onDismiss: (() -> Void)? = nil
-    @FocusState private var isButtonFocused: Bool
-    @FocusState private var isDismissFocused: Bool
-
-    var body: some View {
-        HStack(spacing: 20) {
-            ZStack {
-                Circle()
-                    .fill(Color(red: 1.0, green: 0.72, blue: 0.2).opacity(0.22))
-                    .frame(width: 46, height: 46)
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundColor(Color(red: 1.0, green: 0.72, blue: 0.2))
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.string("reauth_banner_title", fallback: "Account Sync Paused"))
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundColor(.white)
-
-                Text(L10n.string(
-                    "reauth_banner_subtitle",
-                    fallback: "Your Nuvio session expired. Sign in to resume syncing your library, add-ons, and watch progress."
-                ))
-                .font(.system(size: 17, weight: .medium))
-                .foregroundColor(.white.opacity(0.75))
-                .lineLimit(2)
-            }
-
-            Spacer(minLength: 16)
-
-            Button(action: onSignIn) {
-                HStack(spacing: 8) {
-                    Image(systemName: "qrcode")
-                    Text(L10n.string("tvos_account_sign_in", fallback: "Sign In"))
-                }
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(isButtonFocused ? .black : .white)
-                .padding(.horizontal, 22)
-                .frame(height: 48)
-                .loginGlassCapsule(highlighted: isButtonFocused, prominent: true)
-            }
-            .buttonStyle(PosterCardButtonStyle())
-            .focused($isButtonFocused)
-            .focusEffectDisabledIfAvailable()
-            .scaleEffect(isButtonFocused ? 1.04 : 1)
-            .animation(.easeOut(duration: 0.12), value: isButtonFocused)
-
-            if let onDismiss {
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(isDismissFocused ? .black : .white.opacity(0.75))
-                        .frame(width: 44, height: 44)
-                        .loginGlassCapsule(highlighted: isDismissFocused)
-                }
-                .buttonStyle(PosterCardButtonStyle())
-                .focused($isDismissFocused)
-                .focusEffectDisabledIfAvailable()
-                .scaleEffect(isDismissFocused ? 1.05 : 1)
-                .animation(.easeOut(duration: 0.12), value: isDismissFocused)
-            }
-        }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color(red: 1.0, green: 0.72, blue: 0.2).opacity(0.12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color(red: 1.0, green: 0.72, blue: 0.2).opacity(0.32), lineWidth: 1.2)
-                )
-        )
-        .padding(.top, 8)
-        .padding(.bottom, 6)
-    }
-}
-
-#if os(tvOS)
 private struct TVTopBarScrollEnabledKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -7290,7 +5803,6 @@ struct TVHomeView: View {
     var onProfileGateReadinessChange: (TVHomeContentIdentity, UInt, TVProfileGateReadiness) -> Void = { _, _, _ in }
     let contentIdentity: TVHomeContentIdentity
     let collectionsRevision: UInt
-    var sessionNeedsReauthentication: Bool = false
     let onNavigateToDetails: (String, String) -> Void
     let onPlayTitle: (String, String) -> Void
     let onOpenCollectionFolder: (TVCollectionFolderItem, String) -> Void
@@ -7304,11 +5816,6 @@ struct TVHomeView: View {
     /// Raised instead of `onLongPressCard` for cards in the Continue Watching
     /// row, which carry resume actions the generic title menu has no use for.
     var onLongPressContinueWatching: ((ContinueWatchingItem) -> Void)? = nil
-    /// Asks the account for fresh data when Nuvio Sync owns Continue Watching.
-    /// That row is read from the local ledger, so nothing else here would ever
-    /// notice a title deleted on another device.
-    var onRequestAccountRefresh: (Bool) -> Void = { _ in }
-    var onRequestReauth: () -> Void = {}
     /// Opens a card of the Today row on its episode.
     var onOpenCalendarEntry: ((CalendarEntry) -> Void)? = nil
 
@@ -7370,8 +5877,6 @@ struct TVHomeView: View {
         observedHomeSettings = snapshot
     }
 
-    @State private var isBannerDismissed = false
-
     @State private var localTitlesSection: TVHomeSection?
     @State private var jellyfinSections: [TVHomeSection] = []
     @State private var plexSections: [TVHomeSection] = []
@@ -7389,7 +5894,6 @@ struct TVHomeView: View {
     /// zoomed portrait poster until enrichment resolves.
     @State private var heroBackdropEnrichmentPendingMetaID: String?
     @State private var landscapeFocusedId: String?
-    @State private var lastAccountRefreshRequestedAt: Date?
     @State private var focusWork = TVHomeFocusWork()
     @State private var rowScrollStore = TVHomeRowScrollStore()
     @State private var homeReloadTask: Task<Void, Never>?
@@ -7827,18 +6331,6 @@ struct TVHomeView: View {
                             ScrollViewReader { verticalScrollProxy in
                                 ScrollView(.vertical, showsIndicators: false) {
                                     VStack(alignment: .leading, spacing: TVHomeLayout.sectionSpacing) {
-                                        if sessionNeedsReauthentication && !isBannerDismissed {
-                                            TVReauthBannerView(
-                                                onSignIn: onRequestReauth,
-                                                onDismiss: {
-                                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                                        isBannerDismissed = true
-                                                    }
-                                                }
-                                            )
-                                            .padding(.horizontal, horizontalEdgeInset)
-                                        }
-
                                         ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                                             // A row this run built stays until focus rests (see
                                             // `rowsBuiltDuringRun`); the eight-row bound keeps a long run
@@ -8373,19 +6865,6 @@ struct TVHomeView: View {
                 scheduleHomeReload()
             }
         }
-        // Individual revision changes can arrive while the initial physical-
-        // device load is still in flight. Once account sync confirms that all
-        // Home inputs have landed, queue one replacement load from that final
-        // add-on and catalog-settings snapshot.
-        .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.homeContentSyncedNotification).receive(on: RunLoop.main)) { _ in
-            TVHomeDebugTrace.log("home.received homeContentSyncedNotification isActive=\(isActive) overlayPresented=\(isFullScreenOverlayPresented)")
-            guard isActive && !isFullScreenOverlayPresented else { return }
-            homeReloadTask?.cancel()
-            let identity = contentIdentity
-            homeReloadTask = Task { @MainActor in
-                await reloadHomeAfterSyncedInputs(for: identity)
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: AppCacheManager.didClearCacheNotification).receive(on: RunLoop.main)) { _ in
             store.reset()
             lastLoadedInputSignature = ""
@@ -8792,18 +7271,6 @@ struct TVHomeView: View {
                 // scrolled the first row to the top, a lazily dropped hero left Up with
                 // nothing to move to until Back scrolled it into view again.
                 VStack(alignment: .leading, spacing: TVHomeGridLayout.sectionSpacing) {
-                    if sessionNeedsReauthentication && !isBannerDismissed {
-                        TVReauthBannerView(
-                            onSignIn: onRequestReauth,
-                            onDismiss: {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    isBannerDismissed = true
-                                }
-                            }
-                        )
-                        .padding(.horizontal, heroBleed)
-                    }
-
                     if heroEnabled && !heroItems.isEmpty {
                         TVGridHeroSlideshowView(
                             items: heroItems,
@@ -10014,9 +8481,6 @@ struct TVHomeView: View {
         let sections = visibleSections
         guard let targetIdx = sections.firstIndex(where: { $0.id == sectionID }) else { return nil }
         var currentTop: CGFloat = TVHomeLayout.rowsTopPadding
-        if sessionNeedsReauthentication && !isBannerDismissed {
-            currentTop += 90 + TVHomeLayout.sectionSpacing
-        }
         for i in 0..<targetIdx {
             let sec = sections[i]
             let height = focusWork.rowHeights[sec.id] ?? estimatedHeight(for: sec)
@@ -11365,34 +9829,6 @@ struct TVHomeView: View {
         }
     }
 
-    @MainActor
-    private func reloadHomeAfterSyncedInputs(for identity: TVHomeContentIdentity) async {
-        if collectionHome != nil {
-            await load(for: identity, forceReload: true)
-            return
-        }
-        TVHomeDebugTrace.log("home.reloadHomeAfterSyncedInputs started for \(identity.profileId):\(identity.catalogRevision)")
-        guard identity.hasProfile else { return }
-        // Do not overlap the revision-owned load. Waiting preserves its useful
-        // rows, then forceReload replaces them using the complete synced inputs.
-        while store.isLoading(for: identity) {
-            do {
-                try await Task.sleep(nanoseconds: 200_000_000)
-            } catch {
-                return
-            }
-        }
-        guard !Task.isCancelled, identity == contentIdentity else {
-            TVHomeDebugTrace.log("home.reloadHomeAfterSyncedInputs cancelled or identity mismatch")
-            return
-        }
-        let currentSig = repository.homeCatalogInputSignature
-        let sigChanged = currentSig != lastLoadedInputSignature
-        TVHomeDebugTrace.log("home.reloadHomeAfterSyncedInputs sigChanged=\(sigChanged)")
-        guard sigChanged else { return }
-        await load(for: identity, forceReload: true)
-    }
-
     /// Also used by the Top Shelf's background refresh, which builds the same
     /// rows without Home on screen.
     nonisolated static func makeHomeCatalogSections(
@@ -12244,7 +10680,6 @@ struct TVHomeView: View {
         }
         if sectionId == TVHomeSection.continueWatchingId {
             scheduleContinueWatchingRefresh()
-            onRequestAccountRefresh(true)
             return
         }
         if sectionId == TVHomeSection.upcomingId {
@@ -13021,18 +11456,6 @@ struct TVHomeView: View {
         guard usesRemoteProgress else {
             TVHomeDebugTrace.measure("home.topShelf.write") {
                 ContinueWatchingStore.writeTopShelfFeed()
-            }
-            // The ledger this just read is only as fresh as the last account
-            // pull. Ask for a new one; it lands via the store's change
-            // notification, which already refreshes the row.
-            let now = Date()
-            if let last = lastAccountRefreshRequestedAt, now.timeIntervalSince(last) < 30 {
-                return
-            }
-            lastAccountRefreshRequestedAt = now
-            print("[ContinueWatching][Home] refreshContinueWatchingFromSelectedSource: triggering account refresh for local ledger")
-            TVHomeDebugTrace.measure("home.account.refresh.dispatch") {
-                onRequestAccountRefresh(false)
             }
             return
         }
@@ -14911,7 +13334,7 @@ enum TVSceneTabOrder {
     static let changedNotification = Notification.Name("nuvio.tv.sceneTabOrder.changed")
     /// Chapters first: they show only for a file that has them, and the panel then opens on
     /// the playing chapter. A saved order without them gets them at the end.
-    static let defaultOrder: [SceneTab] = [.chapters, .autoSync, .scene, .info, .upNext, .watchParty]
+    static let defaultOrder: [SceneTab] = [.chapters, .autoSync, .scene, .info, .upNext]
     static let defaultDisabledTabs: Set<SceneTab> = [.autoSync]
 
     static func stableID(for tab: SceneTab) -> String {
@@ -14921,7 +13344,6 @@ enum TVSceneTabOrder {
         case .scene: return "scene"
         case .info: return "info"
         case .upNext: return "up_next"
-        case .watchParty: return "watch_party"
         }
     }
 
@@ -14992,7 +13414,6 @@ enum TVSceneTabOrder {
         case "scene", "insight", "in_sight": return .scene
         case "info": return .info
         case "up_next", "up next", "upnext": return .upNext
-        case "watch_party", "watch party", "watchparty": return .watchParty
         default: return nil
         }
     }
@@ -15125,8 +13546,8 @@ enum CatalogHomeVisibilityResolver {
 }
 
 /// Cache key for the profile-scoped inputs that build Home's catalog tree.
-/// The sync revision is retained by `NuvioSyncManager`, so Home sees the latest
-/// identity even when account sync finishes before this view is mounted.
+/// The catalog revision comes from `HomeContentRevision`, so Home sees the latest
+/// identity even when a change lands before this view is mounted.
 struct TVHomeContentIdentity: Hashable {
     let profileId: String
     let catalogRevision: UInt
@@ -16707,11 +15128,6 @@ enum AppCacheManager {
 
         // 4. Notify Home to reset loaded rows and reload
         NotificationCenter.default.post(name: didClearCacheNotification, object: nil)
-
-        // 5. Followed by a new pull from the website / backend
-        if let sync = NuvioSyncManager.current {
-            sync.forcePull()
-        }
     }
 }
 

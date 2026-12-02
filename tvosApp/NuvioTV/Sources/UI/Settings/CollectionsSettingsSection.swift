@@ -100,7 +100,7 @@ struct CollectionsSettingsSection: View {
                                 set: { enabled in
                                     TVHomeCatalogOrder.setCollectionEnabled(id, isEnabled: enabled)
                                     disabledHomeCollectionIDs = TVHomeCatalogOrder.disabledCollectionIds()
-                                    NuvioSyncManager.current?.noteHomeCatalogSettingsChangedLocally()
+                                    HomeContentRevision.shared.noteCatalogSettingsChanged()
                                 }
                             ),
                             accentColor: accentColor
@@ -136,9 +136,6 @@ struct CollectionsSettingsSection: View {
             reloadPlacement()
         }
         .onReceive(NotificationCenter.default.publisher(for: TVHomeCatalogOrder.changedNotification).receive(on: RunLoop.main)) { _ in
-            reloadPlacement()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.homeContentSyncedNotification).receive(on: RunLoop.main)) { _ in
             reloadPlacement()
         }
         .onReceive(NotificationCenter.default.publisher(for: CollectionSidebarPreferences.changedNotification).receive(on: RunLoop.main)) { _ in
@@ -292,7 +289,7 @@ extension Array {
     }
 }
 
-/// Export / Import / New Collection actions — same Liquid Glass language as LoginView.
+/// Export / Import / New Collection actions — same Liquid Glass chrome as the profile buttons.
 private struct CollectionsActionBar: View {
     let accentColor: Color
     let canExport: Bool

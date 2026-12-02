@@ -112,53 +112,31 @@ enum LanguagePickerKind: Hashable {
 struct SettingsView: View {
     @Binding var selectedCategory: SettingsCategory
     let activeProfile: Profile?
-    let accountEmail: String?
-    let isAuthenticated: Bool
-    let sessionNeedsReauthentication: Bool
     let onChangeProfileName: ((String, String) -> Void)?
     let onChangeProfileAvatar: ((String, String) -> Void)?
-    let onChangeProfileBackground: ((String, String?, String?) -> Void)?
     let onChangeProfilePin: ((String, String?, String?) async -> Bool)?
     let onVerifyProfilePin: ((String, String) async -> Bool)?
-    let onSignIn: (() -> Void)?
-    let onSignOut: (() -> Void)?
     let onSwitchProfile: (() -> Void)?
-    /// Fork (FlowNet TV): deletes a Local Account profile.
+    /// Fork (FlowNet TV): deletes a profile other than Main.
     var onDeleteProfile: ((String) -> Void)? = nil
-    /// Fork (FlowNet TV): Change Account in a Nuvio Account.
-    var onChangeAccount: (() -> Void)? = nil
 
     init(
         selectedCategory: Binding<SettingsCategory>,
         activeProfile: Profile? = nil,
-        accountEmail: String? = nil,
-        isAuthenticated: Bool = false,
-        sessionNeedsReauthentication: Bool = false,
         onChangeProfileName: ((String, String) -> Void)? = nil,
         onChangeProfileAvatar: ((String, String) -> Void)? = nil,
-        onChangeProfileBackground: ((String, String?, String?) -> Void)? = nil,
         onChangeProfilePin: ((String, String?, String?) async -> Bool)? = nil,
         onVerifyProfilePin: ((String, String) async -> Bool)? = nil,
-        onSignIn: (() -> Void)? = nil,
-        onSignOut: (() -> Void)? = nil,
         onSwitchProfile: (() -> Void)? = nil,
-        onDeleteProfile: ((String) -> Void)? = nil,
-        onChangeAccount: (() -> Void)? = nil
+        onDeleteProfile: ((String) -> Void)? = nil
     ) {
         self.onDeleteProfile = onDeleteProfile
-        self.onChangeAccount = onChangeAccount
         self._selectedCategory = selectedCategory
         self.activeProfile = activeProfile
-        self.accountEmail = accountEmail
-        self.isAuthenticated = isAuthenticated
-        self.sessionNeedsReauthentication = sessionNeedsReauthentication
         self.onChangeProfileName = onChangeProfileName
         self.onChangeProfileAvatar = onChangeProfileAvatar
-        self.onChangeProfileBackground = onChangeProfileBackground
         self.onChangeProfilePin = onChangeProfilePin
         self.onVerifyProfilePin = onVerifyProfilePin
-        self.onSignIn = onSignIn
-        self.onSignOut = onSignOut
         self.onSwitchProfile = onSwitchProfile
     }
 
@@ -312,7 +290,6 @@ struct SettingsView: View {
         }
         .onDisappear {
             TVHomeDebugTrace.log("settings.disappear")
-            NuvioSyncManager.current?.flushPendingPushes()
         }
     }
 
@@ -491,22 +468,15 @@ struct SettingsView: View {
             AccountSettingsView(
                 accentColor: accentColor,
                 activeProfile: activeProfile,
-                accountEmail: accountEmail,
-                isAuthenticated: isAuthenticated,
-                sessionNeedsReauthentication: sessionNeedsReauthentication,
                 onChangeProfileName: onChangeProfileName,
                 onChangeProfileAvatar: onChangeProfileAvatar,
-                onChangeProfileBackground: onChangeProfileBackground,
                 onChangeProfilePin: onChangeProfilePin,
                 onVerifyProfilePin: onVerifyProfilePin,
-                onSignIn: onSignIn,
-                onSignOut: onSignOut,
                 onSwitchProfile: onSwitchProfile,
                 onPresentPin: { mode in
                     presentedProfilePinMode = mode
                 },
-                onDeleteProfile: onDeleteProfile,
-                onChangeAccount: onChangeAccount
+                onDeleteProfile: onDeleteProfile
             )
         case .appearance:
             AppearanceSettingsView(

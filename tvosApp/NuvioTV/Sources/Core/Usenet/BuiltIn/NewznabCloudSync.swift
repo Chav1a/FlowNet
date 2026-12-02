@@ -44,7 +44,8 @@ enum NewznabCloudSync {
         case pushed
     }
 
-    /// Who is active, when a Nuvio Account's profile is (set by `NuvioSyncManager`); nil otherwise.
+    /// Who is active; nil, so nothing syncs, while no profile is bound to iCloud (Nuvio Account,
+    /// which set it, was removed on 2026-12-02).
     static var identityProvider: () -> Identity? = { nil }
     /// Whether iCloud Settings Sync runs now.
     static var isAllowed: () -> Bool = { ICloudSettingsSyncManager.shared.isActive }

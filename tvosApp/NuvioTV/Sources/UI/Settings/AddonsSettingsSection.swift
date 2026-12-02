@@ -232,7 +232,6 @@ struct AddonsSettingsSection: View {
     @State private var renamingText = ""
     @State private var addons: [AddonItem] = AddonsSettingsSection.initialLocalAddons()
     @State private var syncedAddons: [SyncedAddon] = []
-    @State private var syncRefreshGeneration: UInt = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -338,11 +337,8 @@ struct AddonsSettingsSection: View {
                 addonsSignature: streamAddonManifestURL + "\n" + streamAddonManifestURLs + "\n" + streamAddonManifestStates
             )
         }
-        .task(id: "\(syncRefreshGeneration)\n\(streamAddonManifestURL)\n\(streamAddonManifestURLs)\n\(streamAddonManifestStates)") {
+        .task(id: "\(streamAddonManifestURL)\n\(streamAddonManifestURLs)\n\(streamAddonManifestStates)") {
             await loadSyncedAddons()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.homeContentSyncedNotification).receive(on: RunLoop.main)) { _ in
-            syncRefreshGeneration &+= 1
         }
     }
 
@@ -677,9 +673,9 @@ struct AddonsSettingsSection: View {
     /// Tells sync the add-on list changed for the profile that was edited.
     private func postAddonOrderChanged(_ preferences: [StreamAddonPreference], editedProfileId: String) {
         NotificationCenter.default.post(
-            name: NuvioSyncManager.addonOrderChangedNotification,
+            name: CinemetaCatalogRepository.addonsChangedNotification,
             object: preferences,
-            userInfo: [NuvioSyncManager.addonEditedProfileIdUserInfoKey: editedProfileId]
+            userInfo: [CinemetaCatalogRepository.editedProfileIDKey: editedProfileId]
         )
     }
 

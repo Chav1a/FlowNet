@@ -25,16 +25,12 @@ struct NativeTopBarProfilePlaceholder: View {
     let enabled: Bool
     let title: String
     let avatar: UIImage?
-    let avatarSymbol: String
-    let needsReauth: Bool
 
     var body: some View {
         NativeTopBarProfileMarker(
             enabled: enabled,
             title: title,
-            avatar: avatar,
-            avatarSymbol: avatarSymbol,
-            needsReauth: needsReauth
+            avatar: avatar
         )
         .frame(width: 0, height: 0)
         .allowsHitTesting(false)
@@ -74,8 +70,6 @@ private struct NativeTopBarProfileMarker: UIViewRepresentable {
     let enabled: Bool
     let title: String
     let avatar: UIImage?
-    let avatarSymbol: String
-    let needsReauth: Bool
 
     func makeUIView(context: Context) -> Marker { Marker() }
 
@@ -83,9 +77,7 @@ private struct NativeTopBarProfileMarker: UIViewRepresentable {
         view.configure(
             enabled: enabled,
             title: title,
-            avatar: avatar,
-            avatarSymbol: avatarSymbol,
-            needsReauth: needsReauth
+            avatar: avatar
         )
     }
 
@@ -156,15 +148,9 @@ private struct NativeTopBarProfileMarker: UIViewRepresentable {
             scheduleAttach()
         }
 
-        func configure(enabled: Bool, title: String, avatar: UIImage?, avatarSymbol: String, needsReauth: Bool) {
+        func configure(enabled: Bool, title: String, avatar: UIImage?) {
             nameLabel.text = title
-            if needsReauth {
-                avatarImageView.image = UIImage(systemName: "person.crop.circle.badge.exclamationmark")
-            } else if let avatar {
-                avatarImageView.image = avatar
-            } else {
-                avatarImageView.image = UIImage(systemName: avatarSymbol)
-            }
+            avatarImageView.image = avatar ?? UIImage(systemName: "person.crop.circle")
 
             if wantsPlaceholder != enabled {
                 wantsPlaceholder = enabled

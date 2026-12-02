@@ -16,7 +16,6 @@ final class FlowNetBuiltInUsenetDiscoveryTests: XCTestCase {
     private var suiteName = ""
     private var store: UserDefaults!
     private var savedStorage: BuiltInUsenetStore.Storage!
-    private var savedMode: String?
     private var box: Box!
 
     override func setUpWithError() throws {
@@ -30,29 +29,17 @@ final class FlowNetBuiltInUsenetDiscoveryTests: XCTestCase {
             read: { scope in box.lock.lock(); defer { box.lock.unlock() }; return box.items[scope] },
             write: { data, scope in box.lock.lock(); box.items[scope] = data; box.lock.unlock(); return true },
             delete: { scope in box.lock.lock(); box.items[scope] = nil; box.lock.unlock() })
-        savedMode = UserDefaults.standard.string(forKey: FlowNetAccountMode.key)
     }
 
     override func tearDownWithError() throws {
         BuiltInUsenetStore.storage = savedStorage
         UserDefaults.standard.removePersistentDomain(forName: suiteName)
-        if let savedMode {
-            UserDefaults.standard.set(savedMode, forKey: FlowNetAccountMode.key)
-        } else {
-            UserDefaults.standard.removeObject(forKey: FlowNetAccountMode.key)
-        }
         try super.tearDownWithError()
     }
 
     // MARK: - Searching without a stream add-on
 
-    func testBuiltInUsenetSearchesWithoutAnyStreamAddonInANuvioAccount() throws {
-        FlowNetAccountMode.current = .nuvio
-        try assertSearchesWithoutStreamAddons()
-    }
-
-    func testBuiltInUsenetSearchesWithoutAnyStreamAddonInALocalAccount() throws {
-        FlowNetAccountMode.current = .local
+    func testBuiltInUsenetSearchesWithoutAnyStreamAddon() throws {
         try assertSearchesWithoutStreamAddons()
     }
 

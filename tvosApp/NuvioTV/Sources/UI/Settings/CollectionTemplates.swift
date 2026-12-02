@@ -83,7 +83,7 @@ struct CollectionTemplatesFlowSheet: View {
                     .frame(width: 1040)
                     .padding(.horizontal, 56)
                     .padding(.vertical, 40)
-                    .loginGlassPanel()
+                    .glassPanelChrome()
                 }
                 .onExitCommand { dismiss() }
             }
