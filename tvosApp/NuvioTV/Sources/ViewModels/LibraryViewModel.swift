@@ -348,13 +348,7 @@ public class LibraryViewModel: ObservableObject {
             return nil
         }
 
-        let identity = LibraryLoadIdentity(
-            source: source,
-            profileID: profileID,
-            settingsProfileID: ProfileSettings.activeProfileID,
-            accountBindingID: source == .local ? nil : watchedContext.displayOwner.accountBindingId,
-            metadataCacheContext: CinemetaCatalogRepository.metadataCacheContext
-        )
+        let identity = libraryLoadIdentity(for: watchedContext)
 
         let sameOwner: Bool
         if source == .local {
@@ -451,12 +445,17 @@ public class LibraryViewModel: ObservableObject {
     }
 
     private func currentLibraryLoadIdentity() -> LibraryLoadIdentity {
-        let watchedContext = LibraryWatchedContext.captureCurrent()
+        libraryLoadIdentity(for: LibraryWatchedContext.captureCurrent())
+    }
+
+    /// Fork (FlowNet TV): what a library load is for (starting a load and checking its answer
+    /// built it twice): the source, the profile and settings profile, the account a remote
+    /// library belongs to, and the metadata cache context.
+    private func libraryLoadIdentity(for watchedContext: LibraryWatchedContext) -> LibraryLoadIdentity {
         let source = watchedContext.source
-        let profileID = watchedContext.profileId
         return LibraryLoadIdentity(
             source: source,
-            profileID: profileID,
+            profileID: watchedContext.profileId,
             settingsProfileID: ProfileSettings.activeProfileID,
             accountBindingID: source == .local ? nil : watchedContext.displayOwner.accountBindingId,
             metadataCacheContext: CinemetaCatalogRepository.metadataCacheContext
@@ -761,17 +760,7 @@ public class LibraryViewModel: ObservableObject {
         if usesRemoteLibrary && displayedWatchedContext?.isCurrentScope == true {
             applyLibraryMutation(meta: mutation.meta, isInWatchlist: mutation.isInWatchlist)
         } else {
-            let shouldReloadCachedLibrary = invalidatePendingCachedLibraryLoad()
-            RemoteLibraryStore.applyMutation(
-                meta: mutation.meta,
-                isInWatchlist: mutation.isInWatchlist,
-                source: currentSource,
-                profileId: profileID,
-                accountBindingId: bindingID
-            )
-            if shouldReloadCachedLibrary {
-                loadLibrary(forceReload: true)
-            }
+            applyToCachedLibrary(meta: mutation.meta, isInWatchlist: mutation.isInWatchlist, source: currentSource, profileId: profileID, bindingID: bindingID)
         }
     }
 
@@ -792,31 +781,34 @@ public class LibraryViewModel: ObservableObject {
             if displayedWatchedContext?.isCurrentScope == true {
                 applyLibraryMutation(meta: mutation.meta, isInWatchlist: true)
             } else {
-                let shouldReloadCachedLibrary = invalidatePendingCachedLibraryLoad()
-                RemoteLibraryStore.applyMutation(
-                    meta: mutation.meta,
-                    isInWatchlist: true,
-                    source: source,
-                    profileId: profileID,
-                    accountBindingId: bindingID
-                )
-                if shouldReloadCachedLibrary {
-                    loadLibrary(forceReload: true)
-                }
+                applyToCachedLibrary(meta: mutation.meta, isInWatchlist: true, source: source, profileId: profileID, bindingID: bindingID)
             }
         } else {
-            let shouldReloadCachedLibrary = invalidatePendingCachedLibraryLoad()
-            RemoteLibraryStore.applyMutation(
-                meta: mutation.meta,
-                isInWatchlist: false,
-                source: source,
-                profileId: profileID,
-                accountBindingId: bindingID
-            )
-            if shouldReloadCachedLibrary {
-                loadLibrary(forceReload: true)
-            }
+            applyToCachedLibrary(meta: mutation.meta, isInWatchlist: false, source: source, profileId: profileID, bindingID: bindingID)
             Task { @MainActor in await refreshSelectedLibrary(force: true) }
+        }
+    }
+
+    /// Fork (FlowNet TV): a mutation for a library that isn't on screen (written out three times):
+    /// stop the pending cached load, change the saved remote library, and load it again if a load
+    /// was pending.
+    private func applyToCachedLibrary(
+        meta: NuvioMeta,
+        isInWatchlist: Bool,
+        source: TraktLibrarySourceMode,
+        profileId: String?,
+        bindingID: String?
+    ) {
+        let shouldReloadCachedLibrary = invalidatePendingCachedLibraryLoad()
+        RemoteLibraryStore.applyMutation(
+            meta: meta,
+            isInWatchlist: isInWatchlist,
+            source: source,
+            profileId: profileId,
+            accountBindingId: bindingID
+        )
+        if shouldReloadCachedLibrary {
+            loadLibrary(forceReload: true)
         }
     }
 
