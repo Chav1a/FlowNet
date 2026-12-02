@@ -106,6 +106,25 @@ def tests_from_result(bundle):
     return results
 
 
+def required_suite_verdict(suite, results):
+    """Whether a required suite passed, with its line for the log. A suite passes only when it ran,
+    failed nothing, and executed at least one passing test: skips are reported, and a suite whose
+    every test was skipped (or that ran nothing) blocks."""
+    cases = [result for name, result in results.items() if name.startswith(suite + ".")]
+    if not cases:
+        return False, f"Required suite {suite} did not run."
+    passed = cases.count("Passed")
+    failed = cases.count("Failed")
+    skipped = cases.count("Skipped")
+    other = len(cases) - passed - failed - skipped
+    counts = f"{passed} passed, {failed} failed, {skipped} skipped" + (f", {other} other" if other else "")
+    if failed:
+        return False, f"Required suite {suite} has failures ({counts})."
+    if passed == 0:
+        return False, f"Required suite {suite} passed no test ({counts})."
+    return True, f"{suite}: {passed} of {len(cases)} passed ({counts})"
+
+
 def summary(line):
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if path:
@@ -176,18 +195,14 @@ def main():
         print("::error::No per-test results; the required suites cannot be confirmed.")
     else:
         for suite in REQUIRED_SUITES:
-            cases = {name: result for name, result in results.items() if name.startswith(suite + ".")}
-            if not cases:
-                ok = False
-                print(f"::error::Required suite {suite} did not run.")
-            elif any(result == "Failed" for result in cases.values()):
-                ok = False
-                print(f"::error::Required suite {suite} has failures.")
-                summary(f"- Required suite {suite} has failures: **blocked**")
+            passed, line = required_suite_verdict(suite, results)
+            if passed:
+                print(line)
+                summary(f"- {line}")
             else:
-                passed = sum(1 for result in cases.values() if result == "Passed")
-                print(f"{suite}: {passed} of {len(cases)} passed")
-                summary(f"- {suite}: {passed} of {len(cases)} passed")
+                ok = False
+                print(f"::error::{line}")
+                summary(f"- {line} **blocked**")
     if not ok:
         return 1
     if to_retry:

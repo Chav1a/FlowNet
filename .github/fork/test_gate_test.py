@@ -110,7 +110,38 @@ class GateTests(unittest.TestCase):
 
     def test_a_required_suite_failure_blocks_even_with_a_retryable_failure(self):
         self.assertEqual(self.first([RETRYABLE], results=required_results("BuiltInUsenetProtocolTests")), 1)
-        self.assertIn("::error::Required suite BuiltInUsenetProtocolTests has failures.", self.output)
+        self.assertIn("::error::Required suite BuiltInUsenetProtocolTests has failures (0 passed, 1 failed, 0 skipped).",
+                      self.output)
+
+    def test_a_required_suite_whose_every_test_was_skipped_blocks(self):
+        results = required_results()
+        results["FlowNetProfileTests.testA()"] = "Skipped"
+        results["FlowNetProfileTests.testB()"] = "Skipped"
+        self.assertEqual(self.first([], status="0", results=results), 1)
+        self.assertIn("::error::Required suite FlowNetProfileTests passed no test (0 passed, 0 failed, 2 skipped).",
+                      self.output)
+
+    def test_a_required_suite_that_ran_nothing_that_passed_blocks(self):
+        results = required_results()
+        results["FlowNetProfileTests.testA()"] = "Expected Failure"
+        self.assertEqual(self.first([], status="0", results=results), 1)
+        self.assertIn("::error::Required suite FlowNetProfileTests passed no test (0 passed, 0 failed, 0 skipped, 1 other).",
+                      self.output)
+
+    def test_an_environmental_skip_beside_passing_tests_passes_and_is_reported(self):
+        results = required_results()
+        results["FlowNetProfileTests.testSystemKeychain()"] = "Skipped"
+        self.assertEqual(self.first([], status="0", results=results), 0)
+        self.assertIn("FlowNetProfileTests: 1 of 2 passed (1 passed, 0 failed, 1 skipped)", self.output)
+        self.assertIn("FlowNetProfileTests: 1 of 2 passed (1 passed, 0 failed, 1 skipped)", self.summary_text())
+
+    def test_a_skip_never_hides_a_failure(self):
+        results = required_results("FlowNetProfileTests")
+        results["FlowNetProfileTests.testB()"] = "Skipped"
+        results["FlowNetProfileTests.testC()"] = "Passed"
+        self.assertEqual(self.first([], status="65", results=results), 1)
+        self.assertIn("::error::Required suite FlowNetProfileTests has failures (1 passed, 1 failed, 1 skipped).",
+                      self.output)
 
     def test_a_missing_required_suite_blocks(self):
         results = required_results()
