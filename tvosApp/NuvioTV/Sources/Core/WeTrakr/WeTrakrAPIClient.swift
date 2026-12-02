@@ -4,8 +4,6 @@ enum WeTrakrConfig {
     static let apiBaseURL = "https://api.wetrakr.com"
     static let apiVersion = "1"
     static let activationURL = "https://wetrakr.com/activate"
-    static let websiteURL = "https://wetrakr.com"
-    static let documentationURL = "https://www.vinnota.store"
 
     static var defaultClientID: String {
         let raw = (Bundle.main.object(forInfoDictionaryKey: "WETRAKR_CLIENT_ID") as? String ?? "")
@@ -325,35 +323,23 @@ final class WeTrakrAPIClient {
     }
 
     private func perform<T: Decodable>(_ request: URLRequest) async throws -> WeTrakrHTTPResult<T> {
-        let (data, response) = try await session.data(for: request)
-        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
-        let errorMessage: String? = {
-            guard !(200..<300).contains(statusCode), !data.isEmpty else { return nil }
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                return (json["message"] as? String) ?? (json["error"] as? String)
-            }
-            return String(data: data, encoding: .utf8)
-        }()
-
+        let raw = try await performRaw(request)
         let decoded: T?
-        if (200..<300).contains(statusCode) {
-            if data.isEmpty, T.self == Data.self {
-                decoded = Data() as? T
-            } else if data.isEmpty {
-                decoded = nil
-            } else {
-                decoded = try? decoder.decode(T.self, from: data)
-            }
-        } else {
+        if raw.value == nil {
+            // Not a 2xx answer.
             decoded = nil
+        } else if raw.rawData.isEmpty {
+            // An empty success is a value only for a caller that asked for `Data`.
+            decoded = Data() as? T
+        } else {
+            decoded = try? decoder.decode(T.self, from: raw.rawData)
         }
-
         return WeTrakrHTTPResult(
-            statusCode: statusCode,
+            statusCode: raw.statusCode,
             value: decoded,
-            rawData: data,
-            errorMessage: errorMessage,
-            headers: Self.headers(from: response)
+            rawData: raw.rawData,
+            errorMessage: raw.errorMessage,
+            headers: raw.headers
         )
     }
 
