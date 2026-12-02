@@ -13,7 +13,7 @@ enum CalendarSuggestionList: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    /// Lists built from TMDB/AniList; `inCalendar` shows current follows.
+    /// The list of current follows (`inCalendar`), rather than one built from TMDB or AniList.
     var isCalendarList: Bool { self == .inCalendar }
 
     var kind: CalendarMediaKind {
