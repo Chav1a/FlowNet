@@ -1096,7 +1096,9 @@ private struct CalendarDayCellBody: View {
     static let expandDelay: Duration = .seconds(3)
 
     @Environment(\.isFocused) private var isFocused
-    @AppStorage(SettingsKey.cardCornerRadius) private var cardCornerRadiusSetting = AppCardStyle.defaultCornerRadiusRaw
+    // Fork (FlowNet TV): read from CardAppearanceProvider, not an @AppStorage observer per cell.
+    @Environment(\.cardAppearance) private var cardAppearance
+    private var cardCornerRadiusSetting: String { cardAppearance.cardCornerRadius }
     @State private var isExpanded = false
     @State private var expandTask: Task<Void, Never>?
     let day: CalendarDay
@@ -1213,7 +1215,9 @@ private struct CalendarDayCellBody: View {
 
 /// Whole posters (2:3) side by side, sized to fit the space they're given.
 private struct CalendarPosterRow: View {
-    @AppStorage(SettingsKey.cardCornerRadius) private var cardCornerRadiusSetting = AppCardStyle.defaultCornerRadiusRaw
+    // Fork (FlowNet TV): read from CardAppearanceProvider, not an @AppStorage observer per cell.
+    @Environment(\.cardAppearance) private var cardAppearance
+    private var cardCornerRadiusSetting: String { cardAppearance.cardCornerRadius }
     let entries: [CalendarEntry]
     let slots: Int
 
@@ -1237,7 +1241,9 @@ private struct CalendarPosterRow: View {
 /// Up to `columns × rows` cropped poster tiles; when there are more titles
 /// the last tile shows how many are left.
 private struct CalendarPosterMosaic: View {
-    @AppStorage(SettingsKey.cardCornerRadius) private var cardCornerRadiusSetting = AppCardStyle.defaultCornerRadiusRaw
+    // Fork (FlowNet TV): read from CardAppearanceProvider, not an @AppStorage observer per cell.
+    @Environment(\.cardAppearance) private var cardAppearance
+    private var cardCornerRadiusSetting: String { cardAppearance.cardCornerRadius }
     let entries: [CalendarEntry]
     let columns: Int
     let rows: Int
