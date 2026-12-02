@@ -76,32 +76,48 @@ enum ProfileDataEraser {
         }
     }
 
-    /// Deletes every item of `profileKeychainServices` whose account belongs to the profile. The
-    /// items are listed rather than looked up through the profile's server lists, so a token whose
-    /// server entry is already gone goes too. Returns how many items were deleted.
-    @discardableResult
-    static func removeKeychainItems(profileID id: String) -> Int {
-        guard !id.isEmpty else { return 0 }
-        let suffix = "." + id
-        var removed = 0
-        for service in profileKeychainServices {
-            let list: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: service,
-                kSecReturnAttributes as String: kCFBooleanTrue as Any,
-                kSecMatchLimit as String: kSecMatchLimitAll,
-            ]
-            var result: CFTypeRef?
-            guard SecItemCopyMatching(list as CFDictionary, &result) == errSecSuccess,
-                  let items = result as? [[String: Any]] else { continue }
-            for account in items.compactMap({ $0[kSecAttrAccount as String] as? String })
-            where account.hasSuffix(suffix) {
+    /// The Keychain operations the eraser needs, so tests can run it against an in-memory keychain.
+    struct Keychain {
+        /// The accounts of every generic password item of a service.
+        var accounts: (_ service: String) -> [String]
+        /// Deletes one item; returns whether it was deleted.
+        var delete: (_ service: String, _ account: String) -> Bool
+
+        static let system = Keychain(
+            accounts: { service in
+                let query: [String: Any] = [
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrService as String: service,
+                    kSecReturnAttributes as String: kCFBooleanTrue as Any,
+                    kSecMatchLimit as String: kSecMatchLimitAll,
+                ]
+                var result: CFTypeRef?
+                guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+                      let items = result as? [[String: Any]] else { return [] }
+                return items.compactMap { $0[kSecAttrAccount as String] as? String }
+            },
+            delete: { service, account in
                 let item: [String: Any] = [
                     kSecClass as String: kSecClassGenericPassword,
                     kSecAttrService as String: service,
                     kSecAttrAccount as String: account,
                 ]
-                if SecItemDelete(item as CFDictionary) == errSecSuccess { removed += 1 }
+                return SecItemDelete(item as CFDictionary) == errSecSuccess
+            }
+        )
+    }
+
+    /// Deletes every item of `profileKeychainServices` whose account belongs to the profile (ends in
+    /// ".<profile id>"). The items are listed rather than looked up through the profile's server
+    /// lists, so a token whose server entry is already gone goes too. Returns how many were deleted.
+    @discardableResult
+    static func removeKeychainItems(profileID id: String, keychain: Keychain = .system) -> Int {
+        guard !id.isEmpty else { return 0 }
+        let suffix = "." + id
+        var removed = 0
+        for service in profileKeychainServices {
+            for account in keychain.accounts(service) where account.hasSuffix(suffix) {
+                if keychain.delete(service, account) { removed += 1 }
             }
         }
         return removed
