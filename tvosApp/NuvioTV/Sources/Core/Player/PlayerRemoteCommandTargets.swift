@@ -10,20 +10,36 @@ enum PlayerRemoteIntent: Sendable {
         return .skip(isForward ? interval : -interval)
     }
 
-    @MainActor func localIntent(positionMs: Int64, isPlaying: Bool) -> WatchPartyLocalIntent? {
+    /// The command resolved against the player's position and transport state; nil when the
+    /// requested position isn't a usable number.
+    func localIntent(positionMs: Int64, isPlaying: Bool) -> PlayerLocalIntent? {
         switch self {
         case .play: return .play
         case .pause: return .pause
         case .toggle: return isPlaying ? .pause : .play
         case .position(let seconds):
-            guard let value = PlayerViewModel.watchPartySeekMilliseconds(seconds) else { return nil }
+            guard let value = Self.milliseconds(seconds) else { return nil }
             return .seek(value)
         case .skip(let seconds):
             let delta = seconds * 1000
             guard delta.isFinite, delta > Double(Int64.min), delta < Double(Int64.max) else { return nil }
-            return .seek(max(0, WatchPartyTimeMath.add(positionMs, Int64(delta))))
+            let sum = positionMs.addingReportingOverflow(Int64(delta))
+            let target = sum.overflow ? (delta >= 0 ? Int64.max : Int64.min) : sum.partialValue
+            return .seek(max(0, target))
         }
     }
+
+    /// A non-negative position in whole milliseconds, or nil for NaN, infinity or overflow.
+    static func milliseconds(_ seconds: Double) -> Int64? {
+        let milliseconds = max(0, seconds) * 1000
+        guard seconds.isFinite, milliseconds.isFinite, milliseconds < Double(Int64.max) else { return nil }
+        return Int64(milliseconds.rounded(.towardZero))
+    }
+}
+
+/// A remote command after resolution: what the player itself does with it.
+enum PlayerLocalIntent: Equatable {
+    case play, pause, seek(Int64)
 }
 
 /// Removes only this registration's targets. Events already queued on MainActor retain the old

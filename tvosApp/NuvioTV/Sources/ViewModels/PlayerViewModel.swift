@@ -91,54 +91,6 @@ enum ScenePlaybackPollTransition: Equatable {
     case resumed
 }
 
-struct WatchPartyRoomCreationSnapshot {
-    let media: WatchPartyMedia
-    let paused: Bool
-    let positionMs: Int64
-    let rate: Float
-    fileprivate let stamp: WatchPartyPlayerStamp
-    fileprivate let sourceURL: String
-    fileprivate let sourceID: String?
-    fileprivate let episodeID: String?
-    fileprivate let season: Int?
-    fileprivate let episode: Int?
-    fileprivate let transportIntentRevision: UInt64
-}
-
-@MainActor
-struct WatchPartyIncomingEpisodePlan {
-    typealias Completion = @MainActor (
-        UUID, WatchPartyPlaybackContext, WatchPartyMedia, NuvioVideo, PreparedNextStream, UUID
-    ) async -> Bool
-
-    let episode: NuvioVideo
-    let title: String
-    let resolve: (NuvioVideo, UUID?) async -> PreparedNextStream?
-    let complete: Completion
-}
-
-enum WatchPartyRoomCreationError: Error {
-    case unsupportedMedia
-    case invalidEpisode
-    case transitionInProgress
-    case playbackNotReady
-    case stalePlayback
-
-    var message: String {
-        switch self {
-        case .unsupportedMedia:
-            return L10n.string("party_error_unsupported_media", fallback: "Live streams, trailers, and previews can't host a Watch Party.")
-        case .invalidEpisode:
-            return L10n.string("party_error_invalid_episode", fallback: "Watch Party couldn't identify this episode. Start a numbered episode and try again.")
-        case .transitionInProgress:
-            return L10n.string("party_error_transition_in_progress", fallback: "Wait for the source or episode change to finish before creating a room.")
-        case .playbackNotReady:
-            return L10n.string("party_error_playback_not_ready", fallback: "Playback needs to be ready before creating a room.")
-        case .stalePlayback:
-            return L10n.string("party_error_stale_playback", fallback: "Playback changed while the room was being created.")
-        }
-    }
-}
 import UIKit
 import AVFoundation
 import AVKit
@@ -167,23 +119,9 @@ final class PlaybackClock: ObservableObject {
 
 struct PlayerToastItem: Equatable, Sendable, ExpressibleByStringLiteral {
     var message: String
-    var avatarURL: String? = nil
-    var avatarColor: String? = nil
-    var initials: String? = nil
-    var senderName: String? = nil
 
-    init(
-        message: String,
-        avatarURL: String? = nil,
-        avatarColor: String? = nil,
-        initials: String? = nil,
-        senderName: String? = nil
-    ) {
+    init(message: String) {
         self.message = message
-        self.avatarURL = avatarURL
-        self.avatarColor = avatarColor
-        self.initials = initials
-        self.senderName = senderName
     }
 
     init(stringLiteral value: String) {
@@ -433,7 +371,6 @@ class PlayerViewModel: ObservableObject {
         !isStandalonePlaybackSession
             && PictureInPictureManager.shared.isPictureInPictureSupported
             && activeEngineKind == .aether
-            && (watchPartyPlayerBridge == nil || aetherController?.canUseWatchPartySoftwarePiP == true)
     }
     @Published var isPictureInPictureActive: Bool = false
     @Published var isPictureInPicturePossible: Bool = false
@@ -473,10 +410,6 @@ class PlayerViewModel: ObservableObject {
     /// Resolves a next episode into a ready-to-play stream, provided by the app
     /// layer (reuses the details screen's add-on fetch + smart selection).
     private var resolveNextStream: ((NuvioVideo, UUID?) async -> PreparedNextStream?)?
-    private var onWatchPartyEpisodeResolved: (@MainActor (NuvioVideo, PreparedNextStream) async -> Bool)?
-    private var onWatchPartyIncomingMediaResolved: WatchPartyIncomingEpisodePlan.Completion?
-    var onWatchPartySourceChanged: (@MainActor () async -> Void)?
-    private var isCurrentPlayerSurface: @MainActor () -> Bool = { true }
     private var allowsManualEpisodeSelection = true
     private(set) var startupBenchmarkToken: UUID?
 
@@ -499,7 +432,6 @@ class PlayerViewModel: ObservableObject {
     private var autoHiddenNextEpisodeCard = false
     private var nextEpisodeAutoHideDeadline: Date?
     private var nextEpisodeAutoPlayDeadline: Date?
-    private var watchPartySuspendedAutoPlayWasCancelled: Bool?
     private var preResolvedNextEpisodeTask: Task<PreparedNextStream?, Never>?
     private var preResolvedNextEpisodeId: String?
     private var preResolvedNextStream: PreparedNextStream?
@@ -576,13 +508,6 @@ class PlayerViewModel: ObservableObject {
     private var didPresentContentWarningsForIdentity = false
     private var hasLoaded = false
     private var didShutdown = false
-    private(set) var watchPartyPlayerBridge: WatchPartyPlayerBridge?
-    private var watchPartyAdmittedMedia: WatchPartyMedia?
-    // A received host link is scoped to this player, never a reusable own-source link.
-    private var usesWatchPartySharedSource = false
-    private var watchPartyTransportIntentRevision: UInt64 = 0
-    private var watchPartyLifecycle = PlayerLifecycleAdmission()
-    private var watchPartyControls: WatchPartyControlRouter?
     private let adoptsPictureInPictureSession: Bool
     private var isTrailerPlaybackSession = false
     private var isActionPlaybackSession = false
@@ -923,7 +848,6 @@ class PlayerViewModel: ObservableObject {
     }
 
     private func bindSessionCoordinatorCallbacks() {
-        bindWatchPartyRemoteControls()
         coordinatorErrorCancellable?.cancel()
         updateCoordinatorLoadError(sessionCoordinator.lastLoadError)
         coordinatorErrorCancellable = sessionCoordinator.$lastLoadError
@@ -934,29 +858,6 @@ class PlayerViewModel: ObservableObject {
 
         let coordinator = sessionCoordinator
         let generation = coordinator.loadGeneration
-        let mpv = playerController
-        mpv.onWillSuspendPlayback = { [weak self, weak coordinator, weak mpv] in
-            guard let self, let coordinator, let mpv, !self.didShutdown,
-                  self.sessionCoordinator === coordinator, self.engine === mpv else { return }
-            self.suspendWatchPartyForLifecycle(engineWillPark: true)
-        }
-        mpv.onDidRestorePlayback = { [weak self, weak coordinator, weak mpv] in
-            guard let self, let coordinator, let mpv, !self.didShutdown,
-                  self.sessionCoordinator === coordinator, self.engine === mpv else { return }
-            self.watchPartyEngineDidRestore()
-        }
-        if let aether = aetherController {
-            aether.onWillSuspendPlayback = { [weak self, weak coordinator, weak aether] in
-                guard let self, let coordinator, let aether, !self.didShutdown,
-                      self.sessionCoordinator === coordinator, self.engine === aether else { return }
-                self.suspendWatchPartyForLifecycle(engineWillPark: true)
-            }
-            aether.onDidRestorePlayback = { [weak self, weak coordinator, weak aether] in
-                guard let self, let coordinator, let aether, !self.didShutdown,
-                      self.sessionCoordinator === coordinator, self.engine === aether else { return }
-                self.watchPartyEngineDidRestore()
-            }
-        }
         let suspend: (Int64, Int64) -> Void = { [weak self, weak coordinator] positionMs, durationMs in
             Task { @MainActor [weak self, weak coordinator] in
                 guard let self, let coordinator,
@@ -1140,10 +1041,6 @@ class PlayerViewModel: ObservableObject {
 
     func retryPlaybackStartup() {
         guard !didShutdown else { return }
-        if watchPartyPlayerBridge != nil, UIApplication.shared.applicationState == .active {
-            watchPartyLifecycle.engineDidRestore()
-            resumeWatchPartyAfterForeground()
-        }
         cancelPendingAdvanceResolution()
         cancelPauseOverlaySchedule()
         showPauseOverlay = false
@@ -1484,7 +1381,7 @@ class PlayerViewModel: ObservableObject {
             isAnime: isAnime,
             isLiveStream: isLiveStream,
             isSports: activeMeta?.isSports ?? false,
-            autoplay: watchPartyPlayerBridge == nil,
+            autoplay: true,
             playbackRate: playbackSpeed.rawValue,
             aspectMode: aspectMode,
             subtitleDelaySeconds: Double(subtitleDelayMs) / 1_000,
@@ -1745,7 +1642,7 @@ class PlayerViewModel: ObservableObject {
         if UsenetEngineManager.shared.damagedStreamURL == url {
             Task { @MainActor [weak self] in self?.handleUsenetDamage(url) }
         }
-        if !isStandalonePlaybackSession && watchPartyPlayerBridge == nil {
+        if !isStandalonePlaybackSession {
             postPlayController.start(
                 contentId: meta.id,
                 contentType: meta.isSeries ? "series" : meta.type,
@@ -2258,17 +2155,12 @@ class PlayerViewModel: ObservableObject {
         autoPlayEnabled: Bool,
         autoPlayCountdownSeconds: Int,
         resolver: @escaping (NuvioVideo, UUID?) async -> PreparedNextStream?,
-        allowsManualEpisodeSelection: Bool = true,
-        isCurrentPlayerSurface: @escaping @MainActor () -> Bool = { true },
-        onWatchPartyEpisodeResolved: (@MainActor (NuvioVideo, PreparedNextStream) async -> Bool)? = nil,
-        onWatchPartyIncomingMediaResolved: WatchPartyIncomingEpisodePlan.Completion? = nil
+        allowsManualEpisodeSelection: Bool = true
     ) {
         guard !isStandalonePlaybackSession else {
             seriesEpisodes = []
             currentEpisodeVideo = nil
             resolveNextStream = nil
-            self.onWatchPartyEpisodeResolved = nil
-            self.onWatchPartyIncomingMediaResolved = nil
             self.allowsManualEpisodeSelection = false
             nextEpisode = nil
             clearNextEpisodeCard()
@@ -2300,9 +2192,6 @@ class PlayerViewModel: ObservableObject {
         autoPlayNextCountdownSeconds = max(1, autoPlayCountdownSeconds)
         resolveNextStream = resolver
         self.allowsManualEpisodeSelection = allowsManualEpisodeSelection
-        self.isCurrentPlayerSurface = isCurrentPlayerSurface
-        self.onWatchPartyEpisodeResolved = onWatchPartyEpisodeResolved
-        self.onWatchPartyIncomingMediaResolved = onWatchPartyIncomingMediaResolved
         autoHiddenNextEpisodeCard = false
         showNextEpisodeCard = false
         nextEpisodeCountdown = nil
@@ -2335,83 +2224,6 @@ class PlayerViewModel: ObservableObject {
                 context: context
             )
         }
-    }
-
-    /// Breaks closures back into the app root before the checked Watch Party mount is released.
-    /// The episode callback may retain that mount, which itself owns this player model.
-    func clearWatchPartyTransitionCallbacks() {
-        onWatchPartyEpisodeResolved = nil
-        onWatchPartyIncomingMediaResolved = nil
-        onWatchPartySourceChanged = nil
-    }
-
-    func incomingWatchPartyEpisodePlan(for media: WatchPartyMedia) -> WatchPartyIncomingEpisodePlan? {
-        guard watchPartyPlayerBridge != nil,
-              let activeMeta, activeMeta.isSeries,
-              let episode = nextEpisode,
-              EpisodeReleasePolicy.hasAired(episode.released),
-              let resolver = resolveNextStream,
-              let complete = onWatchPartyIncomingMediaResolved,
-              let expected = try? WatchPartyLaunchPolicy.mediaForPlayback(
-                activeMeta, episode: episode, room: media
-              ), expected.key == media.key else { return nil }
-        return WatchPartyIncomingEpisodePlan(
-            episode: episode,
-            title: activeMeta.name,
-            resolve: resolver,
-            complete: complete
-        )
-    }
-
-    func resolveIncomingWatchPartyEpisode(
-        _ plan: WatchPartyIncomingEpisodePlan,
-        media: WatchPartyMedia,
-        context: WatchPartyPlaybackContext,
-        transitionID: UUID,
-        isCurrent: @escaping @MainActor () -> Bool,
-        waitUntilReady: @escaping @MainActor () async -> Bool
-    ) async -> Bool {
-        guard isCurrent() else { return false }
-        let startupToken = PlaybackStartupTiming.start(title: plan.title)
-        let prepared = await plan.resolve(plan.episode, startupToken)
-        guard let prepared, !Task.isCancelled, isCurrent(),
-              nextEpisode?.id == plan.episode.id,
-              isIncomingWatchPartyEpisode(plan.episode, matching: media),
-              PlaybackStartupTiming.isActive(token: startupToken) else {
-            PlaybackStartupTiming.cancel(token: startupToken)
-            return false
-        }
-        guard await waitUntilReady(), !Task.isCancelled, isCurrent(),
-              nextEpisode?.id == plan.episode.id,
-              isIncomingWatchPartyEpisode(plan.episode, matching: media) else {
-            PlaybackStartupTiming.cancel(token: startupToken)
-            return false
-        }
-        let accepted = await plan.complete(transitionID, context, media, plan.episode, prepared, startupToken)
-        guard accepted else {
-            PlaybackStartupTiming.cancel(token: startupToken)
-            return false
-        }
-        return true
-    }
-
-    func openWatchPartyScene() {
-        openScene()
-        sceneViewModel.selectTab(.watchParty)
-    }
-
-    func isCurrentWatchPartyPlayerSurface() -> Bool {
-        isCurrentPlayerSurface()
-    }
-
-    private func isIncomingWatchPartyEpisode(_ episode: NuvioVideo, matching media: WatchPartyMedia) -> Bool {
-        guard let activeMeta, activeMeta.isSeries,
-              nextEpisode?.id == episode.id,
-              EpisodeReleasePolicy.hasAired(episode.released),
-              let expected = try? WatchPartyLaunchPolicy.mediaForPlayback(
-                activeMeta, episode: episode, room: media
-              ) else { return false }
-        return expected.key == media.key
     }
 
     /// The following episode, or a random one while the series plays in shuffle.
@@ -2637,28 +2449,6 @@ class PlayerViewModel: ObservableObject {
         }
     }
 
-    /// Stop autoplay UI/resolution after the current player is adopted into a room.
-    /// Keep `currentEpisodeVideo` intact because it supplies the canonical room media key.
-    func suspendNextEpisodeStateForWatchParty() {
-        guard watchPartySuspendedAutoPlayWasCancelled == nil else { return }
-        watchPartySuspendedAutoPlayWasCancelled = isAutoPlayCancelled
-        cancelPendingAdvanceResolution()
-        isAdvanceInFlight = false
-        isAdvancingEpisode = false
-        isAutoPlayCancelled = true
-        clearNextEpisodeCard()
-    }
-
-    /// Restore the standalone episode presentation after leaving a room while keeping playback.
-    func resumeNextEpisodeStateAfterWatchParty() {
-        clearWatchPartyTransitionCallbacks()
-        guard watchPartyPlayerBridge == nil,
-              let wasCancelled = watchPartySuspendedAutoPlayWasCancelled else { return }
-        watchPartySuspendedAutoPlayWasCancelled = nil
-        isAutoPlayCancelled = wasCancelled
-        updateNextEpisodeState()
-    }
-
     // MARK: - IntroDB skip segments
 
     private func loadSkipIntervalsIfNeeded(meta: NuvioMeta, isStandalonePlaybackSession: Bool) {
@@ -2729,8 +2519,7 @@ class PlayerViewModel: ObservableObject {
     }
 
     func shouldAutoSkip(interval: SkipInterval) -> Bool {
-        guard watchPartyPlayerBridge == nil,
-              !isScrubbing,
+        guard !isScrubbing,
               !isHoldingSeek else {
             return false
         }
@@ -3053,21 +2842,6 @@ class PlayerViewModel: ObservableObject {
                 return
             }
             guard self.clearPendingAdvanceResolution(generation: gen) else { return }
-            if self.watchPartyPlayerBridge != nil {
-                guard let transition = self.onWatchPartyEpisodeResolved,
-                      await transition(next, prepared) else {
-                    self.cancelStartupBenchmark(token: startupToken)
-                    self.isAdvanceInFlight = false
-                    self.isAdvancingEpisode = false
-                    self.isAwaitingStreamStart = false
-                    self.isSwitchingSource = false
-                    self.lastAdvancedEpisodeId = nil
-                    self.status = .paused
-                    self.showPlayerToast("Couldn't change the Watch Party episode")
-                    return
-                }
-                return
-            }
             self.replaceStream(prepared: prepared, episode: next, resumeFrom: nil)
         }
     }
@@ -3446,21 +3220,8 @@ class PlayerViewModel: ObservableObject {
         }
     }
 
-    func showPlayerToast(
-        _ message: String,
-        avatarURL: String? = nil,
-        avatarColor: String? = nil,
-        initials: String? = nil,
-        senderName: String? = nil,
-        durationSeconds: Double = 2.8
-    ) {
-        let item = PlayerToastItem(
-            message: message,
-            avatarURL: avatarURL,
-            avatarColor: avatarColor,
-            initials: initials,
-            senderName: senderName
-        )
+    func showPlayerToast(_ message: String, durationSeconds: Double = 2.8) {
+        let item = PlayerToastItem(message: message)
         playerToast = item
         toastClearTask?.cancel()
         toastClearTask = Task { [weak self] in
@@ -3470,33 +3231,6 @@ class PlayerViewModel: ObservableObject {
                 self.playerToast = nil
             }
         }
-    }
-
-    func showPlayerToast(_ notice: WatchPartyNotice) {
-        showPlayerToast(
-            notice.message,
-            avatarURL: notice.avatarURL,
-            avatarColor: notice.avatarColor,
-            initials: notice.initials
-        )
-    }
-
-    func handleWatchPartyChatMessage(_ message: WatchPartyChatMessage) {
-        let isEnabled = ProfileSettings.current.object(forKey: SettingsKey.partyChatToastsEnabled) as? Bool ?? true
-        guard isEnabled else { return }
-
-        let rawName = message.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let sender = rawName.isEmpty ? "Friend" : rawName
-        let initials = String(sender.prefix(1)).uppercased()
-
-        showPlayerToast(
-            message.body,
-            avatarURL: message.avatarURL,
-            avatarColor: message.avatarColor,
-            initials: initials,
-            senderName: sender,
-            durationSeconds: 4.5
-        )
     }
 
     static func shouldShowAISubtitleOutcome(subtitle: String, isLiveStream: Bool) -> Bool {
@@ -3796,8 +3530,6 @@ class PlayerViewModel: ObservableObject {
 
     private func tick(engineOverride: PlaybackEngineControlling? = nil) {
         guard !didShutdown else { return }
-        watchPartyControls?.validateContext()
-        guard !didShutdown else { return }
         let sampledEngineKind = activeEngineKind
         let sampledLoadGeneration = sessionCoordinator.loadGeneration
         let c = engineOverride ?? engine
@@ -3825,7 +3557,6 @@ class PlayerViewModel: ObservableObject {
         if supportsAudioProcessing != processingSupported {
             supportsAudioProcessing = processingSupported
         }
-        PictureInPictureManager.shared.refreshWatchPartyTimebase(for: sessionCoordinator)
         guard !didShutdown, activeEngineKind == sampledEngineKind,
               sessionCoordinator.loadGeneration == sampledLoadGeneration else { return }
         if pendingAdvanceResolutionGeneration != nil {
@@ -3838,15 +3569,6 @@ class PlayerViewModel: ObservableObject {
             engineKind: sampledEngineKind,
             generation: sampledLoadGeneration
         )
-
-        // Reuse this refresh; Party never starts its own engine polling loop.
-        if let bridge = watchPartyPlayerBridge, let sample = watchPartySampleForCurrentState() {
-            bridge.observe(sample)
-            // A binding's synchronous callback can invalidate or replace the source.
-            guard activeEngineKind == sampledEngineKind,
-                  sessionCoordinator.loadGeneration == sampledLoadGeneration,
-                  c === engine, !didShutdown else { return }
-        }
 
         let confirmedTrailerEnd = trailerEndConfirmation.observe(
             isTrailer: isStandalonePlaybackSession,
@@ -4360,7 +4082,7 @@ class PlayerViewModel: ObservableObject {
             updateNextEpisodeState()
         }
 
-        if !isStandalonePlaybackSession && !isLiveStream && watchPartyPlayerBridge == nil {
+        if !isStandalonePlaybackSession && !isLiveStream {
             let postPlayEnabled = ProfileSettings.current.object(forKey: SettingsKey.postPlayRecommendationsEnabled) as? Bool ?? true
             let hasBlockingOverlay = showSettingsPanel || showScenePanel || isSceneDetailVisible || sidePanel != nil || isScrubbing || showPauseOverlay
             let endingInterval = effectiveSkipIntervals.first(where: \.isEnding)
@@ -4388,8 +4110,7 @@ class PlayerViewModel: ObservableObject {
             failedStreamURLs.removeAll()
         }
 
-        let displayedRate = watchPartyPlayerBridge == nil ? c.currentSpeed : watchPartyControls?.canonicalRate
-        if let displayedRate, let latestSpeed = PlaybackSpeed(rawValue: displayedRate),
+        if let latestSpeed = PlaybackSpeed(rawValue: c.currentSpeed),
            latestSpeed.rawValue != playbackSpeed.rawValue {
             playbackSpeed = latestSpeed
         }
@@ -4458,12 +4179,6 @@ class PlayerViewModel: ObservableObject {
     // MARK: - Transport
 
     func play() {
-        if watchPartyPlayerBridge != nil && status == .ended {
-            showPlayerToast("Start a new room to watch again")
-            return
-        }
-        recordWatchPartyTransportIntent()
-        if routeWatchPartyControl(status == .ended ? .seekAndPlay(0) : .play) { return }
         let shouldNotifySceneResume = showScenePanel && status == .paused
         scenePauseIntentPending = false
         scenePauseAlreadyNotified = false
@@ -4514,12 +4229,6 @@ class PlayerViewModel: ObservableObject {
     }
 
     func pause(forBackground: Bool = false) {
-        if forBackground {
-            // Revoke room effects first; lifecycle parking must not broadcast a user's pause.
-            watchPartyLifecycle.suspend(engineWillPark: false)
-            watchPartyControls?.setSuspended(true)
-        } else if routeWatchPartyControl(.pause) { return }
-        if !forBackground { recordWatchPartyTransportIntent() }
         let shouldNotifyScenePause = !forBackground && showScenePanel && status == .playing
         scenePauseIntentPending = true
         // The explicit or lifecycle path owns this pause edge; the polling observer must not duplicate it.
@@ -4575,387 +4284,9 @@ class PlayerViewModel: ObservableObject {
         pauseOverlayTask = nil
     }
 
-    private func watchPartyPlayerStamp() -> WatchPartyPlayerStamp? {
-        guard !didShutdown, hasLoaded, let meta = activeMeta,
-              let media = watchPartyCanonicalMedia(for: meta) else { return nil }
-        return WatchPartyPlayerStamp(generation: sessionCoordinator.loadGeneration,
-                                     engineID: ObjectIdentifier(engine), mediaKey: media.key)
-    }
-
-    /// Inert snapshot for hosting the current in-player title. It never refreshes, seeks, resumes,
-    /// or resolves a source, and its stamp prevents an asynchronous create from adopting a new load.
-    func watchPartyRoomCreationSnapshot() throws -> WatchPartyRoomCreationSnapshot {
-        guard !didShutdown, hasLoaded, !isStandalonePlaybackSession, !isLiveStream,
-              let meta = activeMeta, let sourceURL = activeStreamURL else {
-            throw WatchPartyRoomCreationError.unsupportedMedia
-        }
-        guard !isSwitchingSource, !isReloadingStream, !isFailingOver, !isAwaitingStreamStart,
-              pendingAdvanceResolutionGeneration == nil, !isAdvanceInFlight, !isAdvancingEpisode,
-              !isScrubbing, !isHoldingSeek, pendingSeekDelta == 0, seekDebounceTask == nil else {
-            throw WatchPartyRoomCreationError.transitionInProgress
-        }
-
-        let numbers = meta.isSeries ? resolvedEpisodeNumbers : nil
-        if meta.isSeries, !(numbers.map { $0.season >= 0 && $0.episode > 0 } ?? false) {
-            throw WatchPartyRoomCreationError.invalidEpisode
-        }
-        guard let canonicalMedia = watchPartyCanonicalMedia(for: meta),
-              let stamp = watchPartyPlayerStamp(),
-              stamp.mediaKey == canonicalMedia.key else {
-            throw WatchPartyRoomCreationError.unsupportedMedia
-        }
-        guard (try? WatchPartyLaunchPolicy.validate(canonicalMedia)) != nil else {
-            throw meta.isSeries ? WatchPartyRoomCreationError.invalidEpisode : .unsupportedMedia
-        }
-
-        let controller = engine
-        let generation = sessionCoordinator.loadGeneration
-        guard hasRenderedFirstFrame,
-              currentLoadPresentationIsConfirmed(engineKind: activeEngineKind, generation: generation),
-              controller.hasCoherentTimeSample, !controller.isPlayerLoading,
-              controller.currentErrorMessage.isEmpty, sessionCoordinator.lastLoadError == nil,
-              status == .playing || status == .paused,
-              controller.positionMs >= 0, controller.durationMs > 0,
-              controller.currentSpeed.isFinite, (0.25...4).contains(controller.currentSpeed) else {
-            throw WatchPartyRoomCreationError.playbackNotReady
-        }
-        let positionSeconds = clock.position
-        let rate = playbackSpeed.rawValue
-        guard positionSeconds.isFinite, positionSeconds >= 0,
-              rate.isFinite, (0.25...4).contains(rate) else {
-            throw WatchPartyRoomCreationError.playbackNotReady
-        }
-        let positionMs = Int64((min(positionSeconds, Double(controller.durationMs) / 1_000) * 1_000).rounded())
-
-        var media = canonicalMedia
-        media.videoID = currentEpisodeVideo?.id
-        media.title = meta.name
-        media.episodeTitle = meta.isSeries ? currentEpisodeVideo?.title : nil
-        return WatchPartyRoomCreationSnapshot(
-            media: media,
-            paused: status == .paused,
-            positionMs: min(positionMs, controller.durationMs),
-            rate: rate,
-            stamp: stamp,
-            sourceURL: sourceURL,
-            sourceID: activeSourceID,
-            episodeID: currentEpisodeVideo?.id,
-            season: numbers?.season,
-            episode: numbers?.episode,
-            transportIntentRevision: watchPartyTransportIntentRevision
-        )
-    }
-
-    /// Beta: prepare the *currently playing* HTTP source for explicit host approval.
-    /// This never sends anything, and never reads a discovery URL in place of the resolved URL.
-    /// Local torrent/loopback and sources with unavailable response headers remain unsupported.
-    func watchPartyShareableStream(for roomMedia: WatchPartyMedia) throws -> WatchPartyStream {
-        let snapshot = try watchPartyRoomCreationSnapshot()
-        guard snapshot.media.key == roomMedia.key,
-              let sourceURL = URL(string: snapshot.sourceURL),
-              ["http", "https"].contains(sourceURL.scheme?.lowercased() ?? "") else {
-            throw WatchPartyStreamError.unsupportedSource
-        }
-        let source = NuvioStream(
-            url: snapshot.sourceURL,
-            name: activeFilename ?? activeMeta?.name,
-            description: nil,
-            addonName: activeAddonName,
-            filename: activeFilename,
-            videoSize: activeVideoSize,
-            httpHeaders: activeHTTPHeaders
-        )
-        return try WatchPartyStream.fromPlayback(
-            source, mediaKey: roomMedia.key, resolvedURL: snapshot.sourceURL,
-            requestHeaders: activeHTTPHeaders, responseHeaders: [:],
-            origin: .directHTTP
-        )
-    }
-
-    /// Compare load/media/source identity separately so a new local transport intent can refresh
-    /// the snapshot without accidentally adopting another source or episode.
-    func isSameWatchPartyRoomCreationPlayback(_ snapshot: WatchPartyRoomCreationSnapshot) -> Bool {
-        guard !didShutdown, hasLoaded, !isStandalonePlaybackSession, !isLiveStream,
-              let meta = activeMeta,
-              activeStreamURL == snapshot.sourceURL,
-              activeSourceID == snapshot.sourceID,
-              currentEpisodeVideo?.id == snapshot.episodeID,
-              sessionCoordinator.loadGeneration == snapshot.stamp.generation,
-              ObjectIdentifier(engine) == snapshot.stamp.engineID,
-              let media = watchPartyCanonicalMedia(for: meta), media.key == snapshot.media.key,
-              let stamp = watchPartyPlayerStamp(), stamp == snapshot.stamp else { return false }
-        let numbers = meta.isSeries ? resolvedEpisodeNumbers : nil
-        guard numbers?.season == snapshot.season, numbers?.episode == snapshot.episode else { return false }
-        return hasRenderedFirstFrame
-            && currentLoadPresentationIsConfirmed(engineKind: activeEngineKind, generation: snapshot.stamp.generation)
-    }
-
-    /// Recheck after publication. Clock progression is intentionally excluded; only explicit
-    /// transport commands invalidate the snapshot.
-    func isCurrentWatchPartyRoomCreationSnapshot(_ snapshot: WatchPartyRoomCreationSnapshot) -> Bool {
-        watchPartyTransportIntentRevision == snapshot.transportIntentRevision
-            && !isSwitchingSource && !isReloadingStream && !isFailingOver && !isAwaitingStreamStart
-            && pendingAdvanceResolutionGeneration == nil && !isAdvanceInFlight && !isAdvancingEpisode
-            && !isScrubbing && !isHoldingSeek && pendingSeekDelta == 0 && seekDebounceTask == nil
-            && isSameWatchPartyRoomCreationPlayback(snapshot)
-    }
-
-    private func recordWatchPartyTransportIntent() {
-        watchPartyTransportIntentRevision &+= 1
-    }
-
-    private func watchPartyCanonicalMedia(for meta: NuvioMeta) -> WatchPartyMedia? {
-        let numbers = meta.isSeries ? resolvedEpisodeNumbers : nil
-        let canonicalID = watchPartyAdmittedMedia.flatMap { admitted in
-            [meta.id, meta.imdbId].compactMap { $0 }.contains(admitted.metaID) ? admitted.metaID : nil
-        } ?? meta.id
-        let media = WatchPartyMedia(type: meta.isSeries ? "episode" : "movie", metaID: canonicalID,
-                                   metaType: meta.isSeries ? "series" : meta.type,
-                                   season: numbers?.season, episode: numbers?.episode)
-        if let admitted = watchPartyAdmittedMedia,
-           (try? WatchPartyLaunchPolicy.validateSelection(media, room: admitted)) == nil { return nil }
-        return media
-    }
-
-    /// Explicit opt-in for the future runtime binding. UI/room admission must precede apply().
-    @discardableResult
-    func attachWatchPartyPlayerBridge(media: WatchPartyMedia? = nil, isCurrent: @escaping @MainActor () -> Bool) throws -> WatchPartyPlayerBridge {
-        guard watchPartyPlayerBridge == nil else { throw WatchPartyPlayerBridgeError.alreadyAttached }
-        watchPartyAdmittedMedia = media
-        let bridge = WatchPartyPlayerBridge(isCurrent: isCurrent, currentStamp: { [weak self] in
-            self?.watchPartyPlayerStamp()
-        }, issueSeek: { [weak self] target, stamp in
-            guard let self, self.watchPartyPlayerStamp() == stamp else { throw WatchPartyPlayerBridgeError.staleOperation }
-            switch self.activeEngineKind {
-            case .aether:
-                guard let controller = self.aetherController else { throw WatchPartyPlayerBridgeError.notReady }
-                await controller.engine.seek(to: Double(target) / 1000, exact: true)
-            case .mpv:
-                try self.playerController.beginWatchPartySeek(target)
-            }
-            try Task.checkCancellation()
-            guard self.watchPartyPlayerStamp() == stamp else { throw WatchPartyPlayerBridgeError.staleOperation }
-        }, transport: { [weak self] paused, rate, stamp in
-            guard let self, self.watchPartyPlayerStamp() == stamp else { throw WatchPartyPlayerBridgeError.staleOperation }
-            let engine = self.engine
-            if let rate { engine.setSpeed(rate) }
-            if let paused {
-                let wasPlaying = engine.isTransportPlaying
-                if paused {
-                    let shouldNotifyScenePause = self.showScenePanel && self.status == .playing
-                    self.scenePauseIntentPending = true
-                    self.scenePauseAlreadyNotified = shouldNotifyScenePause
-                    engine.pausePlayback()
-                    self.status = .paused
-                    if wasPlaying { self.saveProgress(force: true, eventAction: .pause) }
-                    self.cancelPauseOverlaySchedule()
-                    if shouldNotifyScenePause { self.sceneCoordinator.handlePlaybackPaused() }
-                } else {
-                    let shouldNotifySceneResume = self.showScenePanel && self.status == .paused
-                    self.scenePauseIntentPending = false
-                    self.scenePauseAlreadyNotified = false
-                    engine.playPlayback()
-                    self.status = .playing
-                    if !wasPlaying { self.recordPlaybackResumeIfEligible() }
-                    self.cancelPauseOverlaySchedule()
-                    self.showPauseOverlay = false
-                    if shouldNotifySceneResume { self.sceneCoordinator.handlePlaybackResumed() }
-                }
-            }
-            return engine.currentSpeed
-        }, maximumRate: { [weak self] in
-            guard let self else { return 0 }
-            return self.activeEngineKind == .aether ? (self.aetherController?.engine.maxSupportedRate ?? 0) : 4
-        })
-        watchPartyPlayerBridge = bridge
-        bindWatchPartyRemoteControls()
-        return bridge
-    }
-
-    func detachWatchPartyPlayerBridge() {
-        if watchPartyPlayerBridge != nil {
-            playerController.stopWatchPartyRemoteCommands()
-            aetherController?.stopWatchPartyRemoteCommands()
-            // Discard previews before removing admission, including runtime cleanup before shutdown.
-            seekDebounceTask?.cancel()
-            seekDebounceTask = nil
-            stopRepeatingNudge(commit: false)
-            pendingSeekDelta = 0
-            resetScrubSession()
-        }
-        watchPartyControls?.stop()
-        watchPartyControls = nil
-        watchPartyPlayerBridge?.stop()
-        watchPartyPlayerBridge = nil
-        watchPartyAdmittedMedia = nil
-        watchPartyLifecycle = PlayerLifecycleAdmission()
-        PictureInPictureManager.shared.refreshController(for: sessionCoordinator)
-    }
-
-    /// Read current engine properties and UI admission flags without starting another
-    /// poll or issuing playback commands. The binding validates the exact stamp.
-    private func watchPartySampleForCurrentState() -> WatchPartyPlayerSample? {
-        guard !didShutdown, let stamp = watchPartyPlayerStamp() else { return nil }
-        let controller = engine
-        let kind = activeEngineKind
-        let presented = currentLoadPresentationIsConfirmed(
-            engineKind: kind, generation: sessionCoordinator.loadGeneration
-        )
-        return WatchPartyPlayerSample(
-            stamp: stamp, positionMs: controller.positionMs, durationMs: controller.durationMs,
-            rate: controller.currentSpeed, paused: !controller.isTransportPlaying,
-            loading: !presented || controller.isPlayerLoading || isSwitchingSource
-                || isReloadingStream || isFailingOver || isAwaitingStreamStart
-                || isScrubbing || isHoldingSeek || pendingSeekDelta != 0,
-            coherent: controller.hasCoherentTimeSample && controller.currentErrorMessage.isEmpty
-                && !controller.isPlayerEnded && !isLiveStream,
-            seeking: kind == .mpv && playerController.isSeekingForWatchParty,
-            rendered: presented && hasRenderedFirstFrame,
-            failed: !controller.currentErrorMessage.isEmpty || sessionCoordinator.lastLoadError != nil
-        )
-    }
-
-    func attachWatchPartyControls(binding: WatchPartyPlaybackBinding,
-                                  isCurrent: @escaping @MainActor () -> Bool) throws {
-        guard watchPartyPlayerBridge != nil, watchPartyControls == nil else {
-            throw WatchPartyPlaybackBindingError.alreadyBound
-        }
-        binding.onNotice = { [weak self] notice in
-            self?.showPlayerToast(notice)
-        }
-        binding.onChatMessage = { [weak self] message in
-            self?.handleWatchPartyChatMessage(message)
-        }
-        watchPartyControls = WatchPartyControlRouter(isCurrent: isCurrent,
-            currentStamp: { [weak self] in self?.watchPartyPlayerStamp() },
-            canonicalRate: { [weak binding] in binding?.canonicalRate }, perform: { [weak self, weak binding] intent, applied in
-            guard let binding else { throw WatchPartyPlaybackBindingError.notReady }
-            try await binding.perform(intent, onApplied: applied,
-                refreshSample: { [weak self] in self?.watchPartySampleForCurrentState() })
-        }, suspend: { [weak binding] in binding?.setSuspended($0) }, onError: { [weak self] error in
-            self?.showPlayerToast((error as? WatchPartyPlaybackBindingError) == .busy
-                ? "Watch Party is synchronizing" : "Watch Party control unavailable")
-        }, onCompleted: { [weak self] intent in self?.completedWatchPartyControl(intent) })
-        bindWatchPartyRemoteControls()
-    }
-
-    private func bindWatchPartyRemoteControls() {
-        guard watchPartyPlayerBridge != nil else {
-            playerController.setWatchPartyRemoteIntent(nil)
-            aetherController?.setWatchPartyRemoteIntent(nil)
-            aetherController?.setWatchPartyPiPIntent(nil)
-            return
-        }
-        let mpv = playerController
-        mpv.setWatchPartyRemoteIntent { [weak self, weak mpv] intent in
-            guard let self, let mpv, ObjectIdentifier(self.engine) == ObjectIdentifier(mpv) else { return false }
-            return self.admitWatchPartyRemoteControl(intent)
-        }
-        if let aether = aetherController {
-            aether.setWatchPartyPiPIntent { [weak self, weak aether] intent, applied, completion in
-                guard let self, let aether, ObjectIdentifier(self.engine) == ObjectIdentifier(aether) else { completion(); return }
-                _ = self.admitWatchPartyRemoteControl(intent, completion: completion, onApplied: applied)
-            }
-            aether.setWatchPartyRemoteIntent { [weak self, weak aether] intent in
-                guard let self, let aether, ObjectIdentifier(self.engine) == ObjectIdentifier(aether) else { return false }
-                return self.admitWatchPartyRemoteControl(intent)
-            }
-        }
-        PictureInPictureManager.shared.refreshController(for: sessionCoordinator)
-    }
-
-    private func admitWatchPartyRemoteControl(_ intent: PlayerRemoteIntent, completion: (@MainActor () -> Void)? = nil,
-                                             onApplied: (@MainActor () -> Void)? = nil) -> Bool {
-        guard status != .ended else { completion?(); return false }
-        guard watchPartyPlayerBridge != nil, let watchPartyControls,
-              let local = intent.localIntent(positionMs: engine.positionMs, isPlaying: engine.isTransportPlaying) else { completion?(); return false }
-        return watchPartyControls.submit(local, completion: completion, onApplied: onApplied) == .accepted
-    }
-
-    /// Explicit root foreground hook; never called merely because a user presses Play.
-    func resumeWatchPartyAfterForeground() {
-        watchPartyLifecycle.enterForeground()
-        if watchPartyLifecycle.canResume { watchPartyControls?.setSuspended(false) }
-    }
-
-    func suspendWatchPartyForLifecycle(engineWillPark: Bool = false) {
-        guard watchPartyPlayerBridge != nil, !didShutdown else { return }
-        let pip = PictureInPictureManager.shared
-        if pip.activeCoordinator === sessionCoordinator,
-           pip.isPictureInPictureActive || pip.isPictureInPictureStarting || pip.isRestoringUIInProgress { return }
-        watchPartyLifecycle.suspend(engineWillPark: engineWillPark)
-        watchPartyControls?.setSuspended(true) // Revokes permits before any raw engine pause/vid parking.
-        if engineWillPark { hasRenderedFirstFrame = false }
-    }
-
-    private func watchPartyEngineDidRestore() {
-        guard watchPartyPlayerBridge != nil else { return }
-        watchPartyLifecycle.engineDidRestore()
-        if watchPartyLifecycle.canResume { watchPartyControls?.setSuspended(false) }
-    }
-    func catchUpWithWatchParty() { _ = routeWatchPartyControl(.catchUp) }
-
-    /// A mounted bridge without controls must fail closed rather than bypass room permissions.
-    private func routeWatchPartyControl(_ intent: WatchPartyLocalIntent) -> Bool {
-        guard watchPartyPlayerBridge != nil else { return false }
-        guard let watchPartyControls else {
-            showPlayerToast("Watch Party control unavailable")
-            return true
-        }
-        watchPartyControls.submit(intent)
-        return true
-    }
-
-    private func completedWatchPartyControl(_ intent: WatchPartyLocalIntent) {
-        guard let sample = watchPartyPlayerBridge?.sample else { return }
-        switch intent {
-        case .seek, .seekAndPlay:
-            recordCommittedSeek(to: Double(sample.positionMs) / 1000, previous: time.current,
-                                duration: Double(sample.durationMs) / 1000)
-        default: break
-        }
-        // UI effects happen after admission/completion, never through play()/pause() again.
-        if status == .paused {
-            cancelControlsHideTimer()
-            showControls = true
-            isTimelineFocused = true
-            schedulePauseOverlay()
-        } else if showControls { scheduleControlsHide() }
-    }
-
-    /// Reattach the same Party model without applying stale launch metadata or restarting load work.
-    /// AetherPlayerSurface still owns the PiP manager's fullscreenSurfaceDidRebind handshake.
-    @discardableResult
-    func rebindWatchPartyFullscreen() -> Bool {
-        guard hasLoaded, !didShutdown else { return false }
-        sessionCoordinator.prepareControllers()
-        aetherController?.rebindSurface()
-        if pollTimer == nil { startPolling() }
-        return true
-    }
-
-    /// Only the checked Party runtime's resource cleanup calls this entry point.
-    func shutdownForWatchParty() {
-        guard !didShutdown else { return }
-        clearWatchPartyTransitionCallbacks()
-        let sourceURL = sessionCoordinator.torrentStreamSourceURL
-        cancelStartupBenchmark()
-        shutdown(preservingPictureInPicture: false)
-        if let sourceURL {
-            // Server URLs carry unique session tokens; a delayed exit cannot stop a successor.
-            Task {
-                await UsenetEngineManager.shared.stopActiveStream(for: sourceURL)
-            }
-        }
-    }
-
     func shutdown() {
-        shutdown(preservingPictureInPicture: true)
-    }
-
-    private func shutdown(preservingPictureInPicture: Bool) {
         guard !didShutdown else { return }
-        if preservingPictureInPicture && PictureInPictureManager.shared.isPictureInPictureActive {
+        if PictureInPictureManager.shared.isPictureInPictureActive {
             // Keep playback and session alive for PiP
             pollTimer?.invalidate()
             pollTimer = nil
@@ -4967,7 +4298,6 @@ class PlayerViewModel: ObservableObject {
         trackingAddonReporter.stop(timingFor: trackingAddonItem, currentTime: time.current, duration: time.duration)
         PlexPlaybackSync.shared.report(.stopped, url: activeStreamURL, currentTime: time.current, duration: time.duration)
         rememberManualSourceIfReady(refreshTimestamp: true)
-        detachWatchPartyPlayerBridge()
         cancelPendingAdvanceResolution()
         didShutdown = true
         resetAudioSync()
@@ -5063,14 +4393,8 @@ class PlayerViewModel: ObservableObject {
     }
 
     func togglePlayPause() {
-        recordWatchPartyTransportIntent()
         if isScrubbing {
             commitScrub(andPlay: true)
-            return
-        }
-        if watchPartyPlayerBridge != nil {
-            // The transport may have changed since the last 250 ms sample (rapid remote taps).
-            _ = routeWatchPartyControl(engine.isTransportPlaying ? .pause : .play)
             return
         }
         let dir = PlaybackToggleDirection(isTransportPlaying: engine.isTransportPlaying)
@@ -5254,12 +4578,6 @@ class PlayerViewModel: ObservableObject {
 
     func seek(to seconds: Double, exact: Bool = false) {
         guard !isLiveStream, seconds.isFinite else { return }
-        recordWatchPartyTransportIntent()
-        if watchPartyPlayerBridge != nil {
-            guard let target = Self.watchPartySeekMilliseconds(seconds) else { return }
-            _ = routeWatchPartyControl(.seek(target))
-            return
-        }
         let duration = time.duration > 0 ? time.duration : clock.duration
         let target = duration > 0
             ? min(max(seconds, 0), max(duration - 0.25, 0))
@@ -5271,12 +4589,6 @@ class PlayerViewModel: ObservableObject {
         screensaverDebugLog("[ScreensaverDebug][PlayerVM] seek(to: \(seconds), exact: \(exact)) called: target=\(target), prevCurrent=\(time.current), duration=\(duration)")
         engine.seekToMs(Int64(target * 1000), exact: exact)
         recordCommittedSeek(to: target, previous: prevCurrent, duration: duration)
-    }
-
-    static func watchPartySeekMilliseconds(_ seconds: Double) -> Int64? {
-        let milliseconds = max(0, seconds) * 1000
-        guard seconds.isFinite, milliseconds.isFinite, milliseconds < Double(Int64.max) else { return nil }
-        return Int64(milliseconds.rounded(.towardZero))
     }
 
     private func recordCommittedSeek(to target: Double, previous: Double, duration: Double) {
@@ -5432,7 +4744,6 @@ class PlayerViewModel: ObservableObject {
             return
         }
         guard hasStartedPlayback, !isScrubbing, !showSettingsPanel, !showScenePanel, !isSceneDetailVisible else { return }
-        recordWatchPartyTransportIntent()
         hidePeek()
 
         stopRepeatingNudge(commit: false)
@@ -6036,7 +5347,6 @@ class PlayerViewModel: ObservableObject {
         guard !isHoldingSeek, pendingSeekDelta == 0 else { return }
         guard !isLiveStream, hasStartedPlayback, !showSettingsPanel, !showScenePanel, !isSceneDetailVisible else { return }
         guard status == .paused else { return }
-        recordWatchPartyTransportIntent()
         hidePeek()
         suspendCoarseThumbnailWork()
         commitPendingSeekIfNeeded()
@@ -6068,12 +5378,6 @@ class PlayerViewModel: ObservableObject {
     func commitScrub(andPlay: Bool = true) {
         guard let target = scrubValue else {
             resetScrubSession()
-            return
-        }
-        if watchPartyPlayerBridge != nil {
-            resetScrubSession()
-            guard let milliseconds = Self.watchPartySeekMilliseconds(target) else { return }
-            _ = routeWatchPartyControl(andPlay ? .seekAndPlay(milliseconds) : .seek(milliseconds))
             return
         }
         let shouldPlay = andPlay || status == .playing
@@ -6527,7 +5831,6 @@ class PlayerViewModel: ObservableObject {
         guard hasStartedPlayback, !isScrubbing, !showSettingsPanel, !showScenePanel, !isSceneDetailVisible else { return }
         // Discrete tap: do not interrupt an active hold-to-seek session
         guard !isHoldingSeek else { return }
-        recordWatchPartyTransportIntent()
         hidePeek()
 
         // A zero-to-nonzero transition starts a new seek interaction.
@@ -6629,8 +5932,6 @@ class PlayerViewModel: ObservableObject {
     func cancelMoveSeekTracking() {}
 
     func setSpeed(_ speed: PlaybackSpeed) {
-        if routeWatchPartyControl(.speed(speed.rawValue)) { return }
-        recordWatchPartyTransportIntent()
         playbackSpeed = speed
         sessionCoordinator.updatePlaybackRate(speed.rawValue)
         engine.setSpeed(speed.rawValue)
@@ -8273,12 +7574,7 @@ class PlayerViewModel: ObservableObject {
                 BingeGroupStore.save(seriesId: meta.id, stream: stream)
             }
             self.replaceStream(prepared: prepared, episode: nil, resumeFrom: resume)
-            if self.watchPartyPlayerBridge != nil {
-                await self.onWatchPartySourceChanged?()
-            }
-            self.showPlayerToast(self.watchPartyPlayerBridge == nil
-                ? "Source switched"
-                : "Source switched. Share it from the Watch Party panel if guests should use it.")
+            self.showPlayerToast("Source switched")
         }
     }
 
@@ -8342,18 +7638,6 @@ class PlayerViewModel: ObservableObject {
             }
             self.failedStreamURLs.removeAll()
             self.availableSources = []
-            if self.watchPartyPlayerBridge != nil {
-                guard let transition = self.onWatchPartyEpisodeResolved,
-                      await transition(episode, prepared) else {
-                    self.cancelStartupBenchmark(token: startupToken)
-                    self.isSwitchingSource = false
-                    self.isAwaitingStreamStart = false
-                    self.status = .paused
-                    self.showPlayerToast("Couldn't change the Watch Party episode")
-                    return
-                }
-                return
-            }
             self.replaceStream(prepared: prepared, episode: episode, resumeFrom: nil)
         }
     }
@@ -8933,8 +8217,6 @@ class PlayerViewModel: ObservableObject {
     }
 
     private func applyPendingResumeIfNeeded() {
-        // The accepted room timeline owns Party startup; local history is not a user seek.
-        guard watchPartyPlayerBridge == nil else { return }
         let minResumeThreshold = isTrailerPlaybackSession ? 0.5 : 5.0
         guard !didApplyResume,
               let pendingResumeSeconds,
@@ -8991,8 +8273,6 @@ class PlayerViewModel: ObservableObject {
         guard Date().timeIntervalSince(lastProgressSave) >= interval else { return }
         saveProgress(force: false, isPeriodicHeartbeat: true)
     }
-
-    func markWatchPartySharedSource() { usesWatchPartySharedSource = true }
 
     func saveProgress(
         force: Bool,
@@ -9099,7 +8379,6 @@ class PlayerViewModel: ObservableObject {
             }
             lastSavedProgressPosition = progressTime.current
             lastProgressSave = Date()
-            NuvioSyncManager.current?.flushPendingPushes()
             return
         }
 
@@ -9109,7 +8388,7 @@ class PlayerViewModel: ObservableObject {
         #if DEBUG
         print("[ContinueWatching][Player] completesPlayback=\(completesPlayback) (ep=\(epString))")
         #endif
-        if !completesPlayback && !usesWatchPartySharedSource {
+        if !completesPlayback {
             LastPlaybackStreamStore.save(
                 metaId: activeMeta.id,
                 url: activeStreamURL,
@@ -9202,10 +8481,6 @@ class PlayerViewModel: ObservableObject {
         // Ending start / 90% — checkmark without sitting through the credits.
         if completesPlayback {
             markWatchedIfNeeded()
-        }
-
-        if force || completesPlayback {
-            NuvioSyncManager.current?.flushPendingPushes()
         }
     }
 
@@ -9741,10 +9016,6 @@ class PlayerViewModel: ObservableObject {
     // MARK: - Picture in Picture Methods
 
     func startPictureInPicture() {
-        guard watchPartyPlayerBridge == nil || aetherController?.canUseWatchPartySoftwarePiP == true else {
-            showPlayerToast("Picture in Picture is unavailable for this Watch Party source")
-            return
-        }
         PictureInPictureManager.shared.startPictureInPicture()
     }
 

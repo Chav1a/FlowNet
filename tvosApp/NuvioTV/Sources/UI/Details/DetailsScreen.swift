@@ -44,8 +44,6 @@ struct DetailsScreen: View {
         _ isActionPlaybackSession: Bool
     ) -> Void
     let onBack: () -> Void
-    /// Host a room for the current title or a specific series episode.
-    var onCreateWatchParty: ((NuvioMeta, NuvioVideo?) -> Void)? = nil
     /// Open another title (More Like This / collection / production catalog).
     var onOpenTitle: ((String, String, DetailsFocusTarget?, [RelatedTitle]?, [TmdbPersonMetadata], [MetaCompany], SimklTitleRatings?, TmdbMovieCollection?) -> Void)? = nil
     /// Open a production company / network catalog.
@@ -61,9 +59,6 @@ struct DetailsScreen: View {
     let initialFocusTarget: DetailsFocusTarget?
     let onFocusRequestFinished: ((DetailsFocusTarget) -> Void)?
     let onInitialStreamPickerPresented: (() -> Void)?
-    var onWatchPartyMovieReady: ((NuvioMeta) -> Void)? = nil
-    var creatingWatchPartyRoom = false
-    var onWatchPartyMediaSelected: ((NuvioMeta, NuvioVideo?) -> Void)? = nil
 
     @StateObject private var viewModel: DetailsViewModel
     @State private var isStreamPickerPresented = false
@@ -216,9 +211,6 @@ struct DetailsScreen: View {
         initialStreamPickerResumePosition: Double? = nil,
         initialFocusEpisode: DetailsEpisodeFocus? = nil,
         onInitialStreamPickerPresented: (() -> Void)? = nil,
-        onWatchPartyMovieReady: ((NuvioMeta) -> Void)? = nil,
-        creatingWatchPartyRoom: Bool = false,
-        onWatchPartyMediaSelected: ((NuvioMeta, NuvioVideo?) -> Void)? = nil,
         onPlayClick: @escaping (
             _ streamUrl: String,
             _ httpHeaders: [String: String],
@@ -238,7 +230,6 @@ struct DetailsScreen: View {
             _ isActionPlaybackSession: Bool
         ) -> Void,
         onBack: @escaping () -> Void,
-        onCreateWatchParty: ((NuvioMeta, NuvioVideo?) -> Void)? = nil,
         onOpenTitle: ((String, String, DetailsFocusTarget?, [RelatedTitle]?, [TmdbPersonMetadata], [MetaCompany], SimklTitleRatings?, TmdbMovieCollection?) -> Void)? = nil,
         onOpenProduction: ((MetaCompany, DetailsFocusTarget?, [RelatedTitle]?, [TmdbPersonMetadata], [MetaCompany], SimklTitleRatings?) -> Void)? = nil,
         onOpenPerson: ((TmdbPersonMetadata, DetailsFocusTarget?, [RelatedTitle]?, [TmdbPersonMetadata], [MetaCompany], SimklTitleRatings?, Bool) -> Void)? = nil
@@ -253,7 +244,6 @@ struct DetailsScreen: View {
         self.onInitialPlaybackRequestConsumed = onInitialPlaybackRequestConsumed
         self.onPlayClick = onPlayClick
         self.onBack = onBack
-        self.onCreateWatchParty = onCreateWatchParty
         self.onOpenTitle = onOpenTitle
         self.onOpenProduction = onOpenProduction
         self.onOpenPerson = onOpenPerson
@@ -262,9 +252,6 @@ struct DetailsScreen: View {
         self.initialStreamPickerResumePosition = initialStreamPickerResumePosition
         self.initialFocusEpisode = initialFocusEpisode
         self.onInitialStreamPickerPresented = onInitialStreamPickerPresented
-        self.onWatchPartyMovieReady = onWatchPartyMovieReady
-        self.creatingWatchPartyRoom = creatingWatchPartyRoom
-        self.onWatchPartyMediaSelected = onWatchPartyMediaSelected
         _pendingStreamPickerResumePosition = State(initialValue: initialStreamPickerResumePosition)
         _isPreparingInitialPlayback = State(initialValue: initialPlaybackRequestID != nil)
         _playbackPrewarmer = State(initialValue: DetailsPlaybackPrewarmer.engineBacked())
@@ -325,20 +312,12 @@ struct DetailsScreen: View {
                         // Movie (or a series with no episode list): make sure streams
                         // are loaded for the canonical title id, then either auto-select
                         // or open the picker.
-                        if creatingWatchPartyRoom, let meta = viewModel.uiState.meta, !meta.isSeries {
-                            onWatchPartyMediaSelected?(meta, nil)
-                            return
-                        }
                         pendingEpisodeSubtitle = ""
                         pendingEpisode = nil
                         startStreamFlow(streamId: viewModel.uiState.meta?.streamId ?? id, type: viewModel.uiState.meta?.type ?? type, reload: viewModel.uiState.streams.isEmpty)
                     },
                     onPlayManually: {
                         // Hold-to-play-manually: always open the picker even when Auto Select is on.
-                        if creatingWatchPartyRoom, let meta = viewModel.uiState.meta, !meta.isSeries {
-                            onWatchPartyMediaSelected?(meta, nil)
-                            return
-                        }
                         pendingEpisodeSubtitle = ""
                         pendingEpisode = nil
                         startStreamFlow(
@@ -348,15 +327,7 @@ struct DetailsScreen: View {
                             forceManualPicker: true
                         )
                     },
-                    onHostWatchParty: onCreateWatchParty == nil ? nil : { episode in
-                        guard let meta = viewModel.uiState.meta else { return }
-                        onCreateWatchParty?(meta, episode)
-                    },
                     onEpisodeSelected: { video in
-                        if creatingWatchPartyRoom, let meta = viewModel.uiState.meta {
-                            onWatchPartyMediaSelected?(meta, video)
-                            return
-                        }
                         pendingEpisodeSubtitle = "S\(video.season) · E\(video.episode) · \(video.title)"
                         pendingEpisode = video
                         let streamId = canonicalEpisodeStreamId(for: video, meta: viewModel.uiState.meta)
@@ -364,10 +335,6 @@ struct DetailsScreen: View {
                         startStreamFlow(streamId: streamId, type: "series", reload: !isPreFetched)
                     },
                     onEpisodePlayManually: { video in
-                        if creatingWatchPartyRoom, let meta = viewModel.uiState.meta {
-                            onWatchPartyMediaSelected?(meta, video)
-                            return
-                        }
                         pendingEpisodeSubtitle = "S\(video.season) · E\(video.episode) · \(video.title)"
                         pendingEpisode = video
                         let streamId = canonicalEpisodeStreamId(for: video, meta: viewModel.uiState.meta)
@@ -547,15 +514,8 @@ struct DetailsScreen: View {
         }
         .onChange(of: viewModel.uiState.isLoading) { _, isLoading in
             if !isLoading {
-                if let meta = viewModel.uiState.meta, meta.matches(id: id), !meta.isSeries {
-                    onWatchPartyMovieReady?(meta)
-                }
                 presentInitialStreamPickerIfNeeded()
             }
-        }
-        .onChange(of: viewModel.uiState.meta?.id) { _, newID in
-            guard newID != nil, let meta = viewModel.uiState.meta, meta.matches(id: id), !meta.isSeries else { return }
-            onWatchPartyMovieReady?(meta)
         }
         .onChange(of: initialPlaybackRequestID) { oldRequestID, newRequestID in
             if let newRequestID {
@@ -598,9 +558,6 @@ struct DetailsScreen: View {
                 )
             } else {
                 if let meta = viewModel.uiState.meta {
-                    if !meta.isSeries {
-                        onWatchPartyMovieReady?(meta)
-                    }
                     if viewModel.prefetchedStreamId == nil, pendingEpisode == nil {
                         viewModel.triggerStreamPreFetch(for: meta)
                     }
@@ -4604,7 +4561,6 @@ struct TvDetailsContent: View {
     var onInitialPlayRequestConsumed: ((UInt) -> Void)? = nil
     let onPlayClick: () -> Void
     var onPlayManually: (() -> Void)? = nil
-    var onHostWatchParty: ((NuvioVideo?) -> Void)? = nil
     let onEpisodeSelected: (NuvioVideo) -> Void
     var onEpisodePlayManually: ((NuvioVideo) -> Void)? = nil
     var onEpisodeMenuPresented: ((Bool) -> Void)? = nil
@@ -4648,7 +4604,6 @@ struct TvDetailsContent: View {
     /// Details' scroll view and where each lower section starts in it, for moving to the section
     /// focus goes to (tvOS doesn't scroll Details).
     @State private var detailsSectionTops = TVScrollTops()
-    @State private var isChoosingWatchPartyEpisode = false
     /// Settings → Integrations → AniList: which AniList entry and episode the play target is.
     @State private var aniListTarget: AniListScrobbler.Target?
     @State private var showingAniListMenu = false
@@ -5119,9 +5074,6 @@ struct TvDetailsContent: View {
             } : nil,
             onShuffleClick: shuffleAction(meta: meta, episodes: episodes),
             isShuffleOn: shuffleRevision >= 0 && EpisodeShuffle.shared.isActive(seriesID: meta.id),
-            onHostWatchParty: onHostWatchParty == nil ? nil : {
-                beginWatchPartyEpisodeSelection(meta: meta, playTarget: playTarget)
-            },
             onWatchlistClick: {
                 cancelFocusRestoration()
                 // An AniList title also goes onto (or off) the viewer's AniList and MAL lists; a
@@ -5224,8 +5176,6 @@ struct TvDetailsContent: View {
                     presentationRevision: episodePresentation.revision,
                     seriesRating: meta.rating,
                     continueItem: continueItem,
-                    isChoosingWatchPartyEpisode: isChoosingWatchPartyEpisode,
-                    onCancelWatchPartySelection: { isChoosingWatchPartyEpisode = false },
                     onFocus: {
                         guard focusRestoreAttemptTarget == nil else { return }
                         cancelPendingFocusHandoff()
@@ -5236,12 +5186,7 @@ struct TvDetailsContent: View {
                     onSelect: { video in
                         cancelFocusRestoration()
                         stopBackgroundTrailer(manual: false)
-                        if isChoosingWatchPartyEpisode {
-                            isChoosingWatchPartyEpisode = false
-                            onHostWatchParty?(video)
-                        } else {
-                            onEpisodeSelected(video)
-                        }
+                        onEpisodeSelected(video)
                     },
                     onPlayManually: onEpisodePlayManually != nil ? { video in
                         cancelFocusRestoration()
@@ -5271,7 +5216,6 @@ struct TvDetailsContent: View {
                     meta: meta,
                     revision: episodePresentation.revision,
                     continueItem: continueItem,
-                    choosingWatchPartyEpisode: isChoosingWatchPartyEpisode,
                     restoreEpisodeKey: restoreEpisodeKey,
                     entryLocked: focusedDetailsSection != .episodes,
                     hasManualPlay: onEpisodePlayManually != nil,
@@ -5632,28 +5576,6 @@ struct TvDetailsContent: View {
             onPlayManually()
         } else {
             onPlayClick()
-        }
-    }
-
-    private func beginWatchPartyEpisodeSelection(
-        meta: NuvioMeta,
-        playTarget: TvDetailsPlayTarget
-    ) {
-        cancelFocusRestoration()
-        stopBackgroundTrailer(manual: false)
-        guard meta.isSeries else {
-            onHostWatchParty?(nil)
-            return
-        }
-        guard let episode = playTarget.episode else { return }
-
-        isChoosingWatchPartyEpisode = true
-        cancelPendingFocusHandoff()
-        focusedDetailsSection = .episodes
-        let target = TvEpisodeFocus.card(episode.id)
-        DispatchQueue.main.asyncAfter(deadline: .now() + TvDetailsScrollTiming.duration) {
-            guard isChoosingWatchPartyEpisode else { return }
-            setEpisodeFocus(target)
         }
     }
 
@@ -6947,7 +6869,6 @@ private struct TvDetailsEpisodesSnapshotKey: Equatable {
     let meta: NuvioMeta
     let revision: TvDetailsEpisodePresentationRevision
     let continueItem: ContinueWatchingItem?
-    let choosingWatchPartyEpisode: Bool
     let restoreEpisodeKey: String?
     let entryLocked: Bool
     let hasManualPlay: Bool
@@ -7305,7 +7226,7 @@ private struct TvDetailsLogo: View {
 /// (tvOS doesn't auto-focus the primary button when the details content swaps in
 /// after the async load — see `TvDetailsContent`).
 private enum DetailsActionFocus: Hashable {
-    case play, shuffle, party, watchlist, watched, rate, anilist, mal, kitsu, trailer
+    case play, shuffle, watchlist, watched, rate, anilist, mal, kitsu, trailer
 }
 
 private enum DetailsCastHeaderFocus: Hashable {
@@ -7323,7 +7244,6 @@ private struct TvDetailsActionRow: View {
     var onShuffleClick: (() -> Void)? = nil
     /// The series is playing in shuffle: the button turns it off.
     var isShuffleOn = false
-    var onHostWatchParty: (() -> Void)? = nil
     let onWatchlistClick: () -> Void
     let onWatchedClick: () -> Void
     var mdbListUserRating: Int? = nil
@@ -7387,21 +7307,6 @@ private struct TvDetailsActionRow: View {
                 .disabled(entryLocked)
             }
 
-            if let onHostWatchParty {
-                TvDetailsActionButton(
-                    title: L10n.string("nav_watch_party", fallback: "Watch Party"),
-                    systemName: "person.2.fill",
-                    accessibilityLabel: "Create Watch Party",
-                    accessibilityHint: "Host a private room for this title",
-                    isPrimary: false,
-                    focus: focus,
-                    tag: .party,
-                    action: onHostWatchParty,
-                    onFocus: onFocus,
-                    onBack: onBack
-                )
-                .disabled(entryLocked)
-            }
 
             TvDetailsActionButton(
                 title: isInWatchlist
@@ -9507,7 +9412,7 @@ struct AVPlayerFullscreenOverlay: View {
             .animation(.easeInOut(duration: 0.2), value: showLiveInfoPanel)
             .zIndex(3)
 
-            // 6. Live IPTV Info Menu (ScenePanelView with InSight & Watch Party disabled)
+            // 6. Live IPTV Info Menu (ScenePanelView with InSight disabled)
             if isLive && showLiveInfoPanel {
                 ScenePanelView(
                     viewModel: liveSceneViewModel,
@@ -10988,8 +10893,6 @@ private struct TvDetailsEpisodes: View {
     let presentationRevision: TvDetailsEpisodePresentationRevision
     let seriesRating: Double?
     let continueItem: ContinueWatchingItem?
-    let isChoosingWatchPartyEpisode: Bool
-    let onCancelWatchPartySelection: () -> Void
     let onFocus: () -> Void
     let onSelect: (NuvioVideo) -> Void
     var onPlayManually: ((NuvioVideo) -> Void)? = nil
@@ -11053,8 +10956,6 @@ private struct TvDetailsEpisodes: View {
         presentationRevision: TvDetailsEpisodePresentationRevision,
         seriesRating: Double?,
         continueItem: ContinueWatchingItem?,
-        isChoosingWatchPartyEpisode: Bool = false,
-        onCancelWatchPartySelection: @escaping () -> Void = {},
         onFocus: @escaping () -> Void,
         onSelect: @escaping (NuvioVideo) -> Void,
         onPlayManually: ((NuvioVideo) -> Void)? = nil,
@@ -11076,8 +10977,6 @@ private struct TvDetailsEpisodes: View {
         self.presentationRevision = presentationRevision
         self.seriesRating = seriesRating
         self.continueItem = continueItem
-        self.isChoosingWatchPartyEpisode = isChoosingWatchPartyEpisode
-        self.onCancelWatchPartySelection = onCancelWatchPartySelection
         self.onFocus = onFocus
         self.onSelect = onSelect
         self.onPlayManually = onPlayManually
@@ -11106,9 +11005,6 @@ private struct TvDetailsEpisodes: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
-            if isChoosingWatchPartyEpisode {
-                watchPartySelectionPrompt
-            }
             // Kept as they are while the strip moves (see `detailsSnapshot`): only the strip
             // follows the episode index.
             watchedProgressSummary
@@ -11126,11 +11022,7 @@ private struct TvDetailsEpisodes: View {
             refreshWatchedState()
         }
         .onExitCommand {
-            if isChoosingWatchPartyEpisode {
-                onCancelWatchPartySelection()
-            } else {
-                onBack?()
-            }
+            onBack?()
         }
         .onReceive(NotificationCenter.default.publisher(for: WatchedStore.changedNotification).receive(on: RunLoop.main)) { _ in
             refreshWatchedState()
@@ -11196,21 +11088,6 @@ private struct TvDetailsEpisodes: View {
     private func applyEpisodeFocusRequest(_ request: TvEpisodeFocusRequest?) {
         guard let key = request?.key, ownEpisodeFocus != key else { return }
         ownEpisodeFocus = key
-    }
-
-    private var watchPartySelectionPrompt: some View {
-        HStack(spacing: 18) {
-            Label("Choose an episode for your Watch Party", systemImage: "person.2.fill")
-                .font(.system(size: 23, weight: .semibold))
-                .foregroundStyle(.white)
-            Spacer()
-            Button("Cancel", action: onCancelWatchPartySelection)
-                .buttonStyle(PosterCardButtonStyle())
-                .focusEffectDisabledIfAvailable()
-        }
-        .padding(.horizontal, 30)
-        .padding(.vertical, 18)
-        .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func refreshEpisodeGuideState() {

@@ -2056,12 +2056,6 @@ final class MPVPlayerViewController: UIViewController, PlaybackEngineControlling
         seekToMs(ms, exact: false)
     }
 
-    /// Party completion is confirmed by a later coherent VM sample, not this command's return.
-    func beginWatchPartySeek(_ ms: Int64) throws {
-        guard mpv != nil else { throw WatchPartyPlayerBridgeError.notReady }
-        seekToMs(ms, exact: true)
-    }
-
     private(set) var isSeekingForWatchParty = false
 
     func seekToMs(_ ms: Int64, exact: Bool) {

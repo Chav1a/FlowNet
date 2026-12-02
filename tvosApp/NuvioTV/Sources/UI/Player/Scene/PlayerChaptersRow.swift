@@ -11,7 +11,7 @@ struct PlayerChaptersRow: View {
     /// Chapter stills as they load.
     @ObservedObject var thumbnails: ChapterThumbnailStore
     let focusedCardID: FocusState<String?>.Binding
-    let focusContext: ScenePanelWatchPartyFocusContext
+    let focusContext: ScenePanelContentFocusContext
     /// After a chapter was selected (the jump is already on its way).
     let onSelect: () -> Void
     let onDismiss: () -> Void

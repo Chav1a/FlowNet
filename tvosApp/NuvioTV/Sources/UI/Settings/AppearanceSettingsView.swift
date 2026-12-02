@@ -19,7 +19,6 @@ struct AppearanceSettingsView: View {
     @AppStorage(SettingsKey.doubleBackToExit) private var doubleBackToExit = false
     // Kept on this Apple TV, outside profiles and sync (`FlowNetBranding`).
     @AppStorage(FlowNetBranding.appIconKey, store: .standard) private var appIcon = NuvioAppIcon.original.rawValue
-    @AppStorage(SettingsKey.showWatchPartyTab) private var showWatchPartyTab = true
     @AppStorage(SettingsKey.nativeIPTVEnabled) private var nativeIPTVEnabled = false
     @AppStorage(SettingsKey.customPosterURLPattern) private var customPosterURLPattern = ""
     @AppStorage(SettingsKey.customPosterEnabledScreens) private var customPosterEnabledScreens = "all"
@@ -121,15 +120,6 @@ struct AppearanceSettingsView: View {
                         fallback: "Upcoming episodes and releases from your library"
                     ),
                     isOn: $showCalendarTab,
-                    accentColor: accentColor
-                )
-                SettingsToggleRow(
-                    title: L10n.string("nav_watch_party", fallback: "Watch Party"),
-                    subtitle: L10n.string(
-                        "settings_show_watch_party_tab_subtitle",
-                        fallback: "Show Watch Party in the sidebar"
-                    ),
-                    isOn: $showWatchPartyTab,
                     accentColor: accentColor
                 )
                 SettingsToggleRow(

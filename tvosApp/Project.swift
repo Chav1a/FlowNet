@@ -172,7 +172,6 @@ let appTarget: Target = .target(
         // used it). See FORK.md.
         .package(product: "MPVKit"),
         .package(product: "SwiftAssRenderer"),
-        .package(product: "Realtime"),
         .package(product: "SwiftSoup"),
     ],
     settings: .settings(
@@ -299,7 +298,6 @@ let project = Project(
         .local(path: "../Vendor/AetherEngine"),
         .local(path: "../MPVKit"),
         .package(url: "https://github.com/mihai8804858/swift-ass-renderer.git", from: "1.3.1"),
-        .package(url: "https://github.com/supabase/supabase-swift.git", .exact("2.55.4")),
         // HTML parsing for plugins' cheerio (jsoup on Android; SwiftSoup is its port).
         .package(url: "https://github.com/scinfu/SwiftSoup.git", .exact("2.14.3")),
     ],

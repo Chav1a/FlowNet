@@ -1,7 +1,7 @@
 import XCTest
 @testable import NuvioTV
 
-final class WatchPartyPiPStartTests: XCTestCase {
+final class PlayerPiPStartStateTests: XCTestCase {
     func testFailedStartNeverTransfersFullscreenOwnershipAndAllowsRetry() {
         var state = PlayerPiPStartState()
         XCTAssertTrue(state.begin())

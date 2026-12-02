@@ -21,32 +21,6 @@ extension PlayerView {
     var layersWithLifecycle: some View {
         animatedLayers
             .onAppear {
-                if let partyPlayback {
-                    // A changed root identity must mount a new StateObject for a new runtime.
-                    guard partyPlayback.viewModel === viewModel else { return }
-                    do {
-                        let attachment = try partyPlayback.attach()
-                        partySurface = attachment.surface
-                        if !attachment.startsLoad {
-                            guard viewModel.rebindWatchPartyFullscreen() else {
-                                partyPlayback.finish()
-                                return
-                            }
-                            viewModel.reloadCurrentStream = reloadCurrentStream
-                            viewModel.fetchPlaybackSources = fetchPlaybackSources
-                            viewModel.resolvePlaybackStream = resolvePlaybackStream
-                            viewModel.onWatchPartySourceChanged = onWatchPartySourceChanged
-                            configureEpisodeControls()
-                            PlaybackWakeLock.acquire(ownerID: viewModel.sessionCoordinator.wakeLockOwnerID)
-                            syncPlaybackWakeLock()
-                            focusRemoteInput()
-                            // Preserve active episode/source, subtitle task, resolver, benchmark and poller.
-                            return
-                        }
-                    } catch {
-                        return // Obsolete membership/context; never fall through to a fresh load.
-                    }
-                }
                 TVHomeDebugTrace.log("player.appear meta=\(meta.id)")
                 focusRemoteInput()
                 viewModel.adoptStartupBenchmarkToken(initialStartupBenchmarkToken)
@@ -54,7 +28,6 @@ extension PlayerView {
                 viewModel.reloadCurrentStream = reloadCurrentStream
                 viewModel.fetchPlaybackSources = fetchPlaybackSources
                 viewModel.resolvePlaybackStream = resolvePlaybackStream
-                viewModel.onWatchPartySourceChanged = onWatchPartySourceChanged
                 viewModel.load(
                     url: url,
                     meta: meta,
@@ -91,44 +64,7 @@ extension PlayerView {
                 }
                 configureEpisodeControls()
             }
-            .onChange(of: partyPlaybackIdentity) { oldIdentity, newIdentity in
-                if oldIdentity != nil, newIdentity == nil {
-                    viewModel.onWatchPartySourceChanged = nil
-                    configureEpisodeControls()
-                    return
-                }
-                // In-place room adoption keeps this PlayerView and its StateObject alive.
-                // Attach the runtime surface without repeating load() for the current source.
-                guard oldIdentity == nil, newIdentity != nil,
-                      let partyPlayback, partySurface == nil,
-                      partyPlayback.viewModel === viewModel else { return }
-                do {
-                    let attachment = try partyPlayback.attach()
-                    partySurface = attachment.surface
-                    viewModel.reloadCurrentStream = reloadCurrentStream
-                    viewModel.fetchPlaybackSources = fetchPlaybackSources
-                    viewModel.resolvePlaybackStream = resolvePlaybackStream
-                    viewModel.onWatchPartySourceChanged = onWatchPartySourceChanged
-                    guard viewModel.rebindWatchPartyFullscreen() else {
-                        partyPlayback.finish()
-                        return
-                    }
-                    configureEpisodeControls()
-                    PlaybackWakeLock.acquire(ownerID: viewModel.sessionCoordinator.wakeLockOwnerID)
-                    syncPlaybackWakeLock()
-                } catch {
-                    return
-                }
-            }
             .onDisappear {
-                if let partyPlayback {
-                    guard let surface = partySurface else { return }
-                    partySurface = nil
-                    // Only the current surface may close the owner; old callbacks are inert.
-                    // The runtime's resource cleanup handles progress, wake lock, PiP and torrent.
-                    partyPlayback.detach(surface)
-                    return
-                }
                 TVHomeDebugTrace.log("player.disappear meta=\(meta.id)")
                 let sourceURL = viewModel.sessionCoordinator.torrentStreamSourceURL
                 viewModel.cancelStartupBenchmark()
@@ -169,10 +105,6 @@ extension PlayerView {
     var layersObservingPlayback: some View {
         layersWithLifecycle
             .onChange(of: viewModel.isPictureInPictureActive) { _, isActive in
-                if let partyPlayback {
-                    guard partyPlayback.isCurrent,
-                          PictureInPictureManager.shared.activeCoordinator === viewModel.sessionCoordinator else { return }
-                }
                 if isActive {
                     onBack()
                 }
@@ -421,13 +353,10 @@ extension PlayerView {
         viewModel.configureNextEpisode(
             episodes: episodes,
             current: currentEpisode,
-            autoPlayEnabled: partyPlayback == nil && autoPlayNextEnabled,
+            autoPlayEnabled: autoPlayNextEnabled,
             autoPlayCountdownSeconds: autoPlayNextCountdownSeconds,
             resolver: resolveNextStream,
-            allowsManualEpisodeSelection: allowsManualEpisodeSelection,
-            isCurrentPlayerSurface: isCurrentPlayerSurface,
-            onWatchPartyEpisodeResolved: onWatchPartyEpisodeResolved,
-            onWatchPartyIncomingMediaResolved: onWatchPartyIncomingMediaResolved
+            allowsManualEpisodeSelection: allowsManualEpisodeSelection
         )
     }
 }

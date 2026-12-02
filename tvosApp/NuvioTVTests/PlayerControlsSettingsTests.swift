@@ -900,29 +900,6 @@ final class PlayerControlsSettingsTests: XCTestCase {
         XCTAssertTrue(viewModel.isTransportUpSuppressed)
     }
 
-    func testPlayerControlsSettingsSyncMappings() {
-        let localMappings = Dictionary(uniqueKeysWithValues: PlayerSettingsSyncMapper.localToRemoteKeyMappings)
-        XCTAssertEqual(localMappings[SettingsKey.playerShowPiP], "player_show_pip")
-        XCTAssertEqual(localMappings[SettingsKey.playerShowEpisodes], "player_show_episodes")
-        XCTAssertEqual(localMappings[SettingsKey.playerShowSources], "player_show_sources")
-        XCTAssertEqual(localMappings[SettingsKey.playerShowSubtitles], "player_show_subtitles")
-        XCTAssertEqual(localMappings[SettingsKey.playerShowAudio], "player_show_audio")
-        XCTAssertEqual(localMappings[SettingsKey.playerShowSpeed], "player_show_speed")
-        XCTAssertEqual(localMappings[SettingsKey.seekPreviewEnabled], "seek_preview_enabled")
-        XCTAssertEqual(localMappings[SettingsKey.showLoadingStatus], "show_player_loading_status")
-
-        let remoteMappings = Dictionary(uniqueKeysWithValues: PlayerSettingsSyncMapper.remoteToLocalKeyMappings)
-        XCTAssertEqual(remoteMappings["player_show_pip"], SettingsKey.playerShowPiP)
-        XCTAssertEqual(remoteMappings["player_show_episodes"], SettingsKey.playerShowEpisodes)
-        XCTAssertEqual(remoteMappings["player_show_sources"], SettingsKey.playerShowSources)
-        XCTAssertEqual(remoteMappings["player_show_subtitles"], SettingsKey.playerShowSubtitles)
-        XCTAssertEqual(remoteMappings["player_show_audio"], SettingsKey.playerShowAudio)
-        XCTAssertEqual(remoteMappings["player_show_speed"], SettingsKey.playerShowSpeed)
-        XCTAssertEqual(remoteMappings["seek_preview_enabled"], SettingsKey.seekPreviewEnabled)
-        XCTAssertEqual(remoteMappings["show_player_loading_status"], SettingsKey.showLoadingStatus)
-        XCTAssertEqual(remoteMappings["player_show_loading_status"], SettingsKey.showLoadingStatus)
-    }
-
     func testPlayerControlsButtonDefaults() {
         let defaults = UserDefaults(suiteName: "PlayerControlsSettingsTestsDefaults")!
         defaults.removePersistentDomain(forName: "PlayerControlsSettingsTestsDefaults")
@@ -1621,51 +1598,6 @@ final class PlayerControlsSettingsTests: XCTestCase {
         XCTAssertEqual(model.subtitles[0].name, "Batman.2022.Proper.WEBRip", "Loaded track name must be updated in-place")
     }
 
-    @MainActor
-    func testWatchPartyChatToastRespectsUserPreference() {
-        let coordinator = PlaybackSessionCoordinator(aetherControllerFactory: { nil })
-        let model = PlayerViewModel(
-            sessionCoordinator: coordinator,
-            scrubThumbnailProvider: nil
-        )
-
-        let chatMessage = WatchPartyChatMessage(
-            id: 42,
-            memberID: "friend-1",
-            name: "Bob",
-            avatarURL: "https://example.com/avatar.jpg",
-            avatarColor: "#00FF00",
-            body: "Great movie!"
-        )
-
-        // 1. By default (no setting stored), toasts are enabled
-        ProfileSettings.current.removeObject(forKey: SettingsKey.partyChatToastsEnabled)
-        defer {
-            ProfileSettings.current.removeObject(forKey: SettingsKey.partyChatToastsEnabled)
-        }
-
-        model.handleWatchPartyChatMessage(chatMessage)
-        XCTAssertNotNil(model.playerToast)
-        XCTAssertEqual(model.playerToast?.message, "Great movie!")
-        XCTAssertEqual(model.playerToast?.senderName, "Bob")
-        XCTAssertEqual(model.playerToast?.avatarColor, "#00FF00")
-        XCTAssertEqual(model.playerToast?.initials, "B")
-
-        // 2. When disabled in settings, chat messages do not trigger toast
-        model.playerToast = nil
-        ProfileSettings.current.set(false, forKey: SettingsKey.partyChatToastsEnabled)
-
-        model.handleWatchPartyChatMessage(chatMessage)
-        XCTAssertNil(model.playerToast)
-
-        // 3. When explicitly re-enabled, toast triggers again
-        ProfileSettings.current.set(true, forKey: SettingsKey.partyChatToastsEnabled)
-
-        model.handleWatchPartyChatMessage(chatMessage)
-        XCTAssertNotNil(model.playerToast)
-        XCTAssertEqual(model.playerToast?.message, "Great movie!")
-        XCTAssertEqual(model.playerToast?.senderName, "Bob")
-    }
 }
 @MainActor
 private final class ControlledScrubThumbnailProvider: ScrubThumbnailProviding {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct ScenePanelWatchPartyFocusContext {
+struct ScenePanelContentFocusContext {
     let entryLocked: Bool
     let entryFocusTarget: String
     let entryFallbackTarget: String
@@ -15,22 +15,17 @@ struct ScenePanelView: View {
     var isAdvancing: Bool = false
     let onDismiss: () -> Void
     let onPlayNextEpisode: (() -> Void)?
-    let watchPartyContent: ((
-        FocusState<String?>.Binding,
-        ScenePanelWatchPartyFocusContext
-    ) -> AnyView)?
-    let watchPartyFocusTarget: String
-    /// The Chapters tab's row, given the card focus and how to leave it (like Watch Party).
+    /// The Chapters tab's row, given the card focus and how to leave it.
     let chaptersContent: ((
         FocusState<String?>.Binding,
-        ScenePanelWatchPartyFocusContext
+        ScenePanelContentFocusContext
     ) -> AnyView)?
     /// The card the Chapters tab enters on: the playing chapter's.
     let chaptersFocusTarget: String
     /// The AutoSubSync tab: its buttons and diagnostics.
     let autoSyncContent: ((
         FocusState<String?>.Binding,
-        ScenePanelWatchPartyFocusContext
+        ScenePanelContentFocusContext
     ) -> AnyView)?
     let autoSyncFocusTarget: String
 
@@ -55,19 +50,14 @@ struct ScenePanelView: View {
         isAdvancing: Bool = false,
         onDismiss: @escaping () -> Void,
         onPlayNextEpisode: (() -> Void)? = nil,
-        watchPartyContent: ((
-            FocusState<String?>.Binding,
-            ScenePanelWatchPartyFocusContext
-        ) -> AnyView)? = nil,
-        watchPartyFocusTarget: String = "party.start",
         chaptersContent: ((
             FocusState<String?>.Binding,
-            ScenePanelWatchPartyFocusContext
+            ScenePanelContentFocusContext
         ) -> AnyView)? = nil,
         chaptersFocusTarget: String = "chapter-0",
         autoSyncContent: ((
             FocusState<String?>.Binding,
-            ScenePanelWatchPartyFocusContext
+            ScenePanelContentFocusContext
         ) -> AnyView)? = nil,
         autoSyncFocusTarget: String = "autosync.run"
     ) {
@@ -75,8 +65,6 @@ struct ScenePanelView: View {
         self.isAdvancing = isAdvancing
         self.onDismiss = onDismiss
         self.onPlayNextEpisode = onPlayNextEpisode
-        self.watchPartyContent = watchPartyContent
-        self.watchPartyFocusTarget = watchPartyFocusTarget
         self.chaptersContent = chaptersContent
         self.chaptersFocusTarget = chaptersFocusTarget
         self.autoSyncContent = autoSyncContent
@@ -234,9 +222,6 @@ struct ScenePanelView: View {
         .onChange(of: viewModel.nextEpisode?.id) { _, _ in
             reconcileActiveContentFocus()
         }
-        .onChange(of: watchPartyFocusTarget) { _, _ in
-            reconcileActiveContentFocus()
-        }
     }
     
     // MARK: - Tab Header Bar
@@ -296,13 +281,7 @@ struct ScenePanelView: View {
     }
 
     private var visibleTabs: [SceneTab] {
-        var runtimeTabs = viewModel.availableTabs.filter {
-            $0 != .watchParty && ($0 != .autoSync || autoSyncContent != nil)
-        }
-        if watchPartyContent != nil {
-            runtimeTabs.append(.watchParty)
-        }
-        let runtimeTabSet = Set(runtimeTabs)
+        let runtimeTabSet = Set(viewModel.availableTabs.filter { $0 != .autoSync || autoSyncContent != nil })
         return tabOrder.filter { runtimeTabSet.contains($0) && !disabledTabs.contains($0) }
     }
 
@@ -342,7 +321,7 @@ struct ScenePanelView: View {
             if let chaptersContent {
                 chaptersContent(
                     $focusedCardID,
-                    ScenePanelWatchPartyFocusContext(
+                    ScenePanelContentFocusContext(
                         entryLocked: viewModel.isDetailVisible
                             || activeFocusSection != .content
                             || pendingCardFocusTarget != nil,
@@ -362,7 +341,7 @@ struct ScenePanelView: View {
             if let autoSyncContent {
                 autoSyncContent(
                     $focusedCardID,
-                    ScenePanelWatchPartyFocusContext(
+                    ScenePanelContentFocusContext(
                         entryLocked: viewModel.isDetailVisible || activeFocusSection != .content,
                         entryFocusTarget: contentFocusAnchor(for: .autoSync) ?? autoSyncFocusTarget,
                         entryFallbackTarget: autoSyncFocusTarget,
@@ -381,23 +360,6 @@ struct ScenePanelView: View {
             infoTabContent
         case .upNext:
             upNextTabContent
-        case .watchParty:
-            if let watchPartyContent {
-                watchPartyContent(
-                    $focusedCardID,
-                    ScenePanelWatchPartyFocusContext(
-                        entryLocked: viewModel.isDetailVisible || activeFocusSection != .content,
-                        entryFocusTarget: contentFocusAnchor(for: .watchParty) ?? watchPartyFocusTarget,
-                        entryFallbackTarget: watchPartyFocusTarget,
-                        onFocusChanged: rememberWatchPartyFocus,
-                        onMoveUpFromContent: focusSelectedTabFromContent,
-                        focusTab: requestTabFocus,
-                        dismissPanel: onDismiss
-                    )
-                )
-            } else {
-                EmptyView()
-            }
         }
     }
     
@@ -931,8 +893,6 @@ struct ScenePanelView: View {
             anchors = []
         case .upNext:
             anchors = viewModel.nextEpisode == nil ? [] : ["upNext"]
-        case .watchParty:
-            anchors = [contentFocusAnchors[.watchParty] ?? watchPartyFocusTarget]
         }
         if let remembered = contentFocusAnchors[tab], anchors.contains(remembered) {
             return remembered
@@ -952,8 +912,6 @@ struct ScenePanelView: View {
             return false
         case .upNext:
             return id == "upNext" && viewModel.nextEpisode != nil
-        case .watchParty:
-            return id.hasPrefix("party.")
         }
     }
 
@@ -964,7 +922,7 @@ struct ScenePanelView: View {
         return actors + (song.map { [$0] } ?? [])
     }
 
-    /// The chapter cards report their focus, like Watch Party's controls.
+    /// The chapter cards report their focus.
     private func rememberChapterFocus(_ id: String?) {
         guard !viewModel.isDetailVisible else { return }
         if let pending = pendingTabFocusTarget {
@@ -976,7 +934,7 @@ struct ScenePanelView: View {
         activeFocusSection = .content
     }
 
-    /// The AutoSubSync buttons report their focus, like Watch Party's controls.
+    /// The AutoSubSync buttons report their focus.
     private func rememberAutoSyncFocus(_ id: String?) {
         guard !viewModel.isDetailVisible else { return }
         if let pending = pendingTabFocusTarget {
@@ -985,17 +943,6 @@ struct ScenePanelView: View {
         }
         guard let id, isValidContentAnchor(id, for: .autoSync) else { return }
         contentFocusAnchors[.autoSync] = id
-        activeFocusSection = .content
-    }
-
-    private func rememberWatchPartyFocus(_ id: String?) {
-        guard !viewModel.isDetailVisible else { return }
-        if let pending = pendingTabFocusTarget {
-            reassertPendingTabFocus(pending)
-            return
-        }
-        guard let id, isValidContentAnchor(id, for: .watchParty) else { return }
-        contentFocusAnchors[.watchParty] = id
         activeFocusSection = .content
     }
 

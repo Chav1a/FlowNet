@@ -2777,8 +2777,6 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
     }
 
     var onPlaybackSuspended: ((Int64, Int64) -> Void)?
-    var onWillSuspendPlayback: (() -> Void)?
-    var onDidRestorePlayback: (() -> Void)?
     /// Terminal load/runtime failures the coordinator may use for MPV fallback.
     var onTerminalError: ((String) -> Void)?
 
@@ -4441,11 +4439,6 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
             isTransportPlaying: isTransportPlaying,
             previousIntent: playbackWasPlayingBeforeBackground
         )
-        if !engine.pictureInPictureActive {
-            let mark = lifecycleReloadToken
-            onWillSuspendPlayback?()
-            guard lifecycleReloadToken == mark else { return }
-        }
         foregroundReloadActiveCancellationRetryCount = 0
         let pos = lastKnownPositionMs
         let dur = lastKnownDurationMs
@@ -4493,7 +4486,6 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
         }
 
         if !needsForegroundReload, foregroundReloadTask == nil {
-            onDidRestorePlayback?()
             return
         }
         startForegroundReloadIfNeeded()
@@ -4511,7 +4503,6 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
             needsPostWakePlaybackVerification = false
             pendingReloadSeekTarget = nil
             playbackWasPlayingBeforeBackground = false
-            onDidRestorePlayback?()
             return
         }
 
@@ -4625,7 +4616,7 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
             self.rebindSurface()
             let resumeAfterReload = shouldResume || self.playbackWasPlayingBeforeBackground
             screensaverDebugLog("[ScreensaverDebug][AetherController] reload completed, asserting post-reload state: resumeAfterReload=\(resumeAfterReload)")
-            if resumeAfterReload && !self.isWatchPartyControlled {
+            if resumeAfterReload {
                 self.engine.play()
             } else {
                 self.engine.pause()
@@ -4637,7 +4628,6 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
                 return
             }
             self.playbackWasPlayingBeforeBackground = false
-            self.onDidRestorePlayback?()
         }
     }
 
@@ -6077,37 +6067,6 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
     private var remoteCommandsAllowed = true
     private var remoteCommandCenter: MPRemoteCommandCenter?
     private let remoteCommandTargets = PlayerRemoteCommandTargets()
-    private var watchPartyRemoteIntent: (@MainActor (PlayerRemoteIntent) -> Bool)?
-    private var watchPartyPiPIntent: (@MainActor (PlayerRemoteIntent, @escaping @MainActor () -> Void, @escaping @MainActor () -> Void) -> Void)?
-    var isWatchPartyControlled: Bool { watchPartyRemoteIntent != nil }
-    var canUseWatchPartySoftwarePiP: Bool {
-        isWatchPartyControlled && watchPartyPiPIntent != nil && remoteCommandsAllowed
-            && engine.nativePlayerLayer == nil && engine.softwarePiPSource != nil
-    }
-
-    func setWatchPartyPiPIntent(_ handler: (@MainActor (PlayerRemoteIntent, @escaping @MainActor () -> Void, @escaping @MainActor () -> Void) -> Void)?) {
-        watchPartyPiPIntent = handler
-    }
-
-    func performWatchPartyPiPIntent(_ intent: PlayerRemoteIntent, onApplied: @escaping @MainActor () -> Void = {},
-                                   completion: @escaping @MainActor () -> Void) {
-        guard canUseWatchPartySoftwarePiP, let handler = watchPartyPiPIntent else { completion(); return }
-        handler(intent, onApplied, completion)
-    }
-
-    func setWatchPartyRemoteIntent(_ handler: (@MainActor (PlayerRemoteIntent) -> Bool)?) {
-        let rebind = didConfigureRemoteCommands
-        if rebind { teardownRemoteCommands() }
-        watchPartyRemoteIntent = handler
-        if rebind { configureRemoteCommandsIfNeeded() }
-    }
-
-    func stopWatchPartyRemoteCommands() {
-        watchPartyPiPIntent = nil
-        watchPartyRemoteIntent = { _ in false }
-        remoteCommandsAllowed = false
-        teardownRemoteCommands()
-    }
 
     private func configureRemoteCommandsIfNeeded() {
         guard remoteCommandsAllowed else { return }
@@ -6127,7 +6086,6 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
     private func installRemoteCommands(_ center: MPRemoteCommandCenter) {
         let action: @MainActor @Sendable (PlayerRemoteIntent) -> Void = { [weak self] intent in
             guard let self else { return }
-            if let handler = self.watchPartyRemoteIntent { _ = handler(intent); return }
             if case .toggle = intent {
                 switch self.engine.state {
                 case .loading, .playing, .paused, .seeking: break
@@ -6139,7 +6097,6 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
             case .play: self.playPlayback()
             case .pause: self.pausePlayback()
             case .seek(let position): self.seekToMs(position)
-            default: break
             }
         }
         center.playCommand.isEnabled = true

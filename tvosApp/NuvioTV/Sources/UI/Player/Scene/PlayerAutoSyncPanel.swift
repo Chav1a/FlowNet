@@ -8,7 +8,7 @@ import SwiftUI
 struct PlayerAutoSyncPanel: View {
     @ObservedObject var viewModel: PlayerViewModel
     let focusedControlID: FocusState<String?>.Binding
-    let focusContext: ScenePanelWatchPartyFocusContext
+    let focusContext: ScenePanelContentFocusContext
     let onDismiss: () -> Void
 
     static let runID = "autosync.run"

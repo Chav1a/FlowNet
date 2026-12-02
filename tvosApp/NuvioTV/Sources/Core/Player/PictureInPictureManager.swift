@@ -87,9 +87,7 @@ final class PictureInPictureManager: NSObject, ObservableObject {
     private var pendingRestoreResult: Bool?
     private var restoreSurfaceReady = false
     private weak var configuredSoftwareDisplayLayer: CALayer?
-    private let softwareSkipRequests = PlayerPiPRequests()
     private var sessionGeneration = UUID()
-    private var lastSoftwarePaused: Bool?
     private var pipStartState = PlayerPiPStartState()
 
     var isRestoringUIInProgress: Bool { isRestoringUI }
@@ -102,9 +100,6 @@ final class PictureInPictureManager: NSObject, ObservableObject {
 
     /// Invoked when PiP is closed by the user (via X button) without restoring full-screen UI.
     var onDidStopPiPWithoutRestoring: (() -> Void)?
-    /// Eligibility/layer loss can discard AVKit with its delegate already detached.
-    /// Root must close a retained Party model when no fullscreen surface remains.
-    var onDidLoseWatchPartyPiP: ((PlaybackSessionCoordinator) -> Void)?
 
     /// Invoked when the user clicks the expand / restore button on the system PiP window.
     var onRestoreUI: ((ActivePlaybackContext, @escaping (Bool) -> Void) -> Void)?
@@ -145,16 +140,6 @@ final class PictureInPictureManager: NSObject, ObservableObject {
         setupPipController(for: controller)
     }
 
-    func refreshWatchPartyTimebase(for coordinator: PlaybackSessionCoordinator) {
-        guard activeCoordinator === coordinator else { return }
-        softwareSkipRequests.tick()
-        guard activeCoordinator === coordinator, let controller = activeAetherController,
-              controller.isWatchPartyControlled, let pip = pipController,
-              let current = softwareController(for: pip) else { return }
-        let paused = current.engine.softwarePiPSource?.isPaused ?? true
-        if lastSoftwarePaused != paused { lastSoftwarePaused = paused; pip.invalidatePlaybackState() }
-    }
-
     private func clearController() {
         discardPipController(clearingSource: true)
     }
@@ -179,12 +164,10 @@ final class PictureInPictureManager: NSObject, ObservableObject {
         isPictureInPictureActive = false
         isPictureInPicturePossible = false
         configuredSoftwareDisplayLayer = nil
-        lastSoftwarePaused = nil
         pendingRestoreCompletion = nil
         pendingRestoreResult = nil
         isRestoringUI = false
         restoreSurfaceReady = false
-        softwareSkipRequests.cancelAll()
         completion?(false)
     }
 
@@ -223,20 +206,6 @@ final class PictureInPictureManager: NSObject, ObservableObject {
 
     private func rebuildPipControllerIfNeeded() {
         guard isPictureInPictureSupported, let controller = activeAetherController else { return }
-        let mark = sessionGeneration
-        if controller.isWatchPartyControlled, !controller.canUseWatchPartySoftwarePiP {
-            let lost = (isPictureInPictureActive || isRestoringUI) ? activeCoordinator : nil
-            discardPipController()
-            if let lost { onDidLoseWatchPartyPiP?(lost) }
-            return // Native Party PiP stays blocked; observe until an eligible software path exists.
-        }
-        if controller.isWatchPartyControlled, let layer = configuredSoftwareDisplayLayer,
-           controller.engine.softwarePiPSource?.layer !== layer {
-            let lost = (isPictureInPictureActive || isRestoringUI) ? activeCoordinator : nil
-            discardPipController()
-            if let lost { onDidLoseWatchPartyPiP?(lost) }
-            guard sessionGeneration == mark, activeAetherController === controller else { return }
-        }
         guard !pipStartState.isInProgress else { return } // Preserve the source during AVKit startup too.
 
         let engine = controller.engine
@@ -412,10 +381,6 @@ extension PictureInPictureManager: @preconcurrency AVPictureInPictureControllerD
         activeAetherController?.rebindSurface()
         guard sessionGeneration == failedGeneration, pipController === pictureInPictureController,
               activeCoordinator === failedCoordinator, activeAetherController === failedAetherController else { return }
-        if let failedCoordinator, failedAetherController?.isWatchPartyControlled == true,
-           UIApplication.shared.applicationState != .active {
-            onDidLoseWatchPartyPiP?(failedCoordinator)
-        }
         // No fullscreen dismissal or lease transfer occurred, so there is nothing to restore.
     }
 
@@ -429,7 +394,6 @@ extension PictureInPictureManager: @preconcurrency AVPictureInPictureControllerD
         let stoppedGeneration = sessionGeneration
         let stoppedCoordinator = activeCoordinator
         let stoppedAetherController = activeAetherController
-        let stoppedPendingPiP = pipStartState.isStarting
         let stoppedConfirmedPiP = pipStartState.stop()
         print("[PictureInPicture] didStopPictureInPicture (isRestoringUI=\(isRestoringUI))")
         isPictureInPictureActive = false
@@ -441,15 +405,8 @@ extension PictureInPictureManager: @preconcurrency AVPictureInPictureControllerD
         guard sessionGeneration == stoppedGeneration, pipController === pictureInPictureController,
               activeCoordinator === stoppedCoordinator,
               activeAetherController === stoppedAetherController else { return }
-        guard stoppedConfirmedPiP else {
-            // Cancellation may arrive as didStop instead of failedToStart, after
-            // the only background notification has already passed.
-            if stoppedPendingPiP, let stoppedCoordinator, stoppedAetherController?.isWatchPartyControlled == true,
-               UIApplication.shared.applicationState != .active {
-                onDidLoseWatchPartyPiP?(stoppedCoordinator)
-            }
-            return
-        }
+        // A cancelled start can arrive as didStop instead of failedToStart: nothing to restore.
+        guard stoppedConfirmedPiP else { return }
 
         if !isRestoringUI {
             onDidStopPiPWithoutRestoring?()
@@ -529,13 +486,7 @@ extension PictureInPictureManager: @preconcurrency AVPictureInPictureSampleBuffe
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool) {
-        guard let controller = softwareController(for: pictureInPictureController) else { return }
-        if controller.isWatchPartyControlled {
-            controller.performWatchPartyPiPIntent(playing ? .play : .pause, completion: { [weak self, weak pictureInPictureController] in
-                guard let self, let pip = pictureInPictureController, self.pipController === pip else { return }
-                pip.invalidatePlaybackState()
-            })
-        } else { controller.engine.softwarePiPSource?.setPlaying(playing) }
+        softwareController(for: pictureInPictureController)?.engine.softwarePiPSource?.setPlaying(playing)
     }
 
     func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
@@ -556,25 +507,7 @@ extension PictureInPictureManager: @preconcurrency AVPictureInPictureSampleBuffe
             completionHandler()
             return
         }
-        if controller.isWatchPartyControlled {
-            let generation = sessionGeneration
-            let request = softwareSkipRequests.begin({ [weak self, weak pictureInPictureController] in
-                if let self, let pip = pictureInPictureController, self.pipController === pip { pip.invalidatePlaybackState() }
-                completionHandler()
-            }, check: { [weak self, weak controller, weak pictureInPictureController] in
-                guard let self, let controller, let pip = pictureInPictureController,
-                      self.sessionGeneration == generation, self.softwareController(for: pip) === controller else { return nil }
-                guard let base = controller.engine.softwarePiPSource?.layer.controlTimebase else { return false }
-                let seconds = CMTimebaseGetTime(base).seconds
-                let rate = CMTimebaseGetRate(base)
-                let expected = controller.isTransportPlaying ? Double(controller.currentSpeed) : 0
-                return seconds.isFinite && rate.isFinite
-                    && abs(seconds - Double(controller.positionMs) / 1000) <= 0.5 && abs(rate - expected) <= 0.01
-            })
-            controller.performWatchPartyPiPIntent(.skip(skipInterval.seconds), onApplied: request.applied, completion: request.finished)
-        } else {
-            controller.engine.softwarePiPSource?.skip(by: skipInterval.seconds)
-            completionHandler() // Preserve the existing non-Party path; not a seek receipt.
-        }
+        controller.engine.softwarePiPSource?.skip(by: skipInterval.seconds)
+        completionHandler()
     }
 }

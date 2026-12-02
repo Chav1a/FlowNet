@@ -68,9 +68,6 @@ struct PlayerView: View {
         _ subtitleLine: String,
         _ startupToken: UUID?
     ) async -> PreparedNextStream?)? = nil
-    var onWatchPartyIncomingMediaResolved: WatchPartyIncomingEpisodePlan.Completion? = nil
-    var onWatchPartyEpisodeResolved: (@MainActor (NuvioVideo, PreparedNextStream) async -> Bool)? = nil
-    var onWatchPartySourceChanged: (@MainActor () async -> Void)? = nil
     var onEpisodeChanged: ((NuvioVideo) -> Void)? = nil
     var onRequestSources: ((NuvioVideo?) -> Void)? = nil
     var onFinished: (() -> Void)? = nil
@@ -79,15 +76,9 @@ struct PlayerView: View {
     var onOpenRecommendationDetails: ((_ meta: NuvioMeta) -> Void)? = nil
     var onBack: () -> Void
     var onRemoteBack: () -> Void
-    let partyPlayback: WatchPartyPlayerMount?
-    let partyPlaybackIdentity: UUID?
-    let watchPartyOwner: WatchPartyAppOwner?
-    let isCurrentPlayerSurface: @MainActor () -> Bool
-    let onOpenWatchPartyLobby: () -> Void
 
-    /// An explicit runtime can retain the same model across fullscreen / PiP surfaces.
-    /// Existing callers keep lazy StateObject creation. A checked Party mount supplies its
-    /// own model and lifecycle; a standalone viewModel argument supplies only the model.
+    /// Callers keep lazy StateObject creation; a viewModel argument (a PiP restore) supplies
+    /// the retained model.
     @MainActor
     init(
         url: URL,
@@ -118,9 +109,6 @@ struct PlayerView: View {
         reloadCurrentStream: ((NuvioVideo?, [String]) async -> PreparedNextStream?)? = nil,
         fetchPlaybackSources: ((String, String, StreamEpisodeTarget?) -> AsyncStream<[NuvioStream]>)? = nil,
         resolvePlaybackStream: ((NuvioStream, String, String, UUID?) async -> PreparedNextStream?)? = nil,
-        onWatchPartyIncomingMediaResolved: WatchPartyIncomingEpisodePlan.Completion? = nil,
-        onWatchPartyEpisodeResolved: (@MainActor (NuvioVideo, PreparedNextStream) async -> Bool)? = nil,
-        onWatchPartySourceChanged: (@MainActor () async -> Void)? = nil,
         onEpisodeChanged: ((NuvioVideo) -> Void)? = nil,
         onRequestSources: ((NuvioVideo?) -> Void)? = nil,
         onFinished: (() -> Void)? = nil,
@@ -128,20 +116,10 @@ struct PlayerView: View {
         onPlayRecommendation: ((NuvioMeta, Bool) -> Void)? = nil,
         onOpenRecommendationDetails: ((NuvioMeta) -> Void)? = nil,
         viewModel: PlayerViewModel? = nil,
-        partyPlayback: WatchPartyPlayerMount? = nil,
-        partyPlaybackIdentity: UUID? = nil,
-        watchPartyOwner: WatchPartyAppOwner? = nil,
-        isCurrentPlayerSurface: @escaping @MainActor () -> Bool = { true },
-        onOpenWatchPartyLobby: @escaping () -> Void = {},
         onBack: @escaping () -> Void,
         onRemoteBack: (() -> Void)? = nil
     ) {
-        _viewModel = StateObject(wrappedValue: partyPlayback?.viewModel ?? viewModel ?? PlayerViewModel())
-        self.partyPlayback = partyPlayback
-        self.partyPlaybackIdentity = partyPlaybackIdentity
-        self.watchPartyOwner = watchPartyOwner
-        self.isCurrentPlayerSurface = isCurrentPlayerSurface
-        self.onOpenWatchPartyLobby = onOpenWatchPartyLobby
+        _viewModel = StateObject(wrappedValue: viewModel ?? PlayerViewModel())
         self.url = url
         self.meta = meta
         self.subtitle = subtitle
@@ -170,9 +148,6 @@ struct PlayerView: View {
         self.reloadCurrentStream = reloadCurrentStream
         self.fetchPlaybackSources = fetchPlaybackSources
         self.resolvePlaybackStream = resolvePlaybackStream
-        self.onWatchPartyIncomingMediaResolved = onWatchPartyIncomingMediaResolved
-        self.onWatchPartyEpisodeResolved = onWatchPartyEpisodeResolved
-        self.onWatchPartySourceChanged = onWatchPartySourceChanged
         self.onEpisodeChanged = onEpisodeChanged
         self.onRequestSources = onRequestSources
         self.onFinished = onFinished
@@ -184,7 +159,6 @@ struct PlayerView: View {
     }
 
     @State var didHandleFinished = false
-    @State var partySurface: WatchPartyPlayerRuntime.Surface?
     @State var didReportPlaybackStarted = false
     @State var lastBecameActiveAt: Date = Date()
     @State var requestedControlFocus: PlayerControlFocus? = nil
