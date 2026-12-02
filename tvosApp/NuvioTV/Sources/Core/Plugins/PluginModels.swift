@@ -470,7 +470,7 @@ enum PluginJSON {
     /// `text(value)` trimmed, for display; nil when empty or a stringified
     /// object ("[object Object]"), which Android ignores too.
     static func displayText(_ value: Any?) -> String? {
-        guard let value, let text = text(value) else { return nil }
+        guard let value, let text = Self.text(value) else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty || trimmed.contains("[object") ? nil : trimmed
     }
