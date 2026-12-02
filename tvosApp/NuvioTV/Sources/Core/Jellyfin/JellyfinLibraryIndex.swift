@@ -304,7 +304,8 @@ final class JellyfinLibraryIndex: ObservableObject {
         NotificationCenter.default.post(name: Self.changedNotification, object: nil)
     }
 
-    private static let storageDirectoryName = "jellyfinLibraryIndex"
+    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's files.
+    nonisolated static let storageDirectoryName = "jellyfinLibraryIndex"
     private static var storageKey: String {
         let profileId = ProfileSettings.activeProfileID ?? "default"
         return "jellyfinLibraryIndex.\(profileId)"

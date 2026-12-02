@@ -145,6 +145,71 @@ final class FlowNetProfileTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.object(forKey: continueWatchingKey))
     }
 
+    func testDeletingAProfileRemovesItsCredentialsAndFilesAndNoOtherProfiles() throws {
+        let (manager, viewModel) = try makeViewModel()
+        let kids = try createProfile("Kids", in: manager)
+        let guest = try createProfile("Guest", in: manager)
+        viewModel.loadProfiles()
+        let server = "server-\(UUID().uuidString)"
+        // Every per-profile service, for both profiles; a server entry need not exist any more.
+        for service in ProfileDataEraser.profileKeychainServices {
+            for id in [kids.id, guest.id] {
+                XCTAssertTrue(Self.addKeychainItem(service: service, account: "\(server).\(id)"), service)
+            }
+        }
+        // Written the way the stores write them.
+        XCTAssertTrue(UsenetCredentialStore.save("usenet-secret", forServerID: server, profileScope: kids.id))
+        PlexCredentialStore.saveAccountToken("plex-secret", profileScope: kids.id)
+        PlexCredentialStore.save("plex-server-secret", forServerID: server, profileScope: kids.id)
+        // Files of every per-profile folder, keyed the way the stores key them.
+        for directory in ProfileDataEraser.profilePayloadDirectories {
+            for id in [kids.id, guest.id] {
+                XCTAssertTrue(LargePayloadStore.write(Data("{}".utf8), key: "\(directory).\(id)", directory: directory))
+            }
+        }
+        defer {
+            ProfileDataEraser.removeKeychainItems(profileID: kids.id)
+            ProfileDataEraser.removeKeychainItems(profileID: guest.id)
+            ProfileDataEraser.removePayloads(profileID: kids.id)
+            ProfileDataEraser.removePayloads(profileID: guest.id)
+            PlexCredentialStore.forgetCachedValues()
+        }
+
+        XCTAssertTrue(viewModel.deleteProfile(id: kids.id))
+
+        for service in ProfileDataEraser.profileKeychainServices {
+            XCTAssertFalse(Self.keychainItemExists(service: service, account: "\(server).\(kids.id)"), service)
+            XCTAssertTrue(Self.keychainItemExists(service: service, account: "\(server).\(guest.id)"), service)
+        }
+        XCTAssertEqual(UsenetCredentialStore.password(forServerID: server, profileScope: kids.id), "")
+        XCTAssertEqual(PlexCredentialStore.accountToken(profileScope: kids.id), "")
+        XCTAssertEqual(PlexCredentialStore.token(forServerID: server, profileScope: kids.id), "")
+        for directory in ProfileDataEraser.profilePayloadDirectories {
+            XCTAssertNil(LargePayloadStore.read(key: "\(directory).\(kids.id)", directory: directory), directory)
+            XCTAssertNotNil(LargePayloadStore.read(key: "\(directory).\(guest.id)", directory: directory), directory)
+        }
+    }
+
+    private static func addKeychainItem(service: String, account: String) -> Bool {
+        let item: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecValueData as String: Data("secret".utf8),
+        ]
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+
+    private static func keychainItemExists(service: String, account: String) -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
+    }
+
     // Ported from the removed AuthReauthFlowTests (2026-12-02); ids are now unique per profile.
     func testProfileLimitEnforcedInProfileManager() throws {
         let manager = try ProfileManager(baseDir: tempDir.path)

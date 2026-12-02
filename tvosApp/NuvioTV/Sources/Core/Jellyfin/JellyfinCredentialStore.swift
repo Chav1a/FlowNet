@@ -49,7 +49,8 @@ protocol JellyfinCredentialStorage: AnyObject {
 
 /// Production Jellyfin credentials stay in the device-only Keychain.
 final class JellyfinKeychainCredentialStorage: JellyfinCredentialStorage {
-    private static let service = "com.nuvio.tv.jellyfin"
+    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's items.
+    static let service = "com.nuvio.tv.jellyfin"
 
     func token(forServerID serverID: String, profileScope: String) -> String? {
         var query = Self.keychainQuery(for: serverID, profileScope: profileScope)

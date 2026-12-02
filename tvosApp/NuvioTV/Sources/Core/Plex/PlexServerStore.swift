@@ -166,7 +166,8 @@ final class PlexServerStore: ObservableObject {
 /// Device-local Plex tokens per profile, kept in Keychain like Jellyfin's and
 /// never included in profile copies, sync payloads, or bug reports.
 enum PlexCredentialStore {
-    private static let service = "com.nuvio.tv.plex"
+    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's items.
+    static let service = "com.nuvio.tv.plex"
     private static let accountKey = "account"
     private static let lock = NSLock()
     private static var cachedValues: [String: String] = [:]

@@ -171,11 +171,4 @@ enum CollectionPlaybackOriginStore {
         NotificationCenter.default.post(name: changedNotification, object: nil)
     }
 
-    static func eraseAllProfiles(defaults: UserDefaults = .standard) {
-        lock.lock()
-        defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(prefix) }
-            .forEach { defaults.removeObject(forKey: $0) }
-        lock.unlock()
-        NotificationCenter.default.post(name: changedNotification, object: nil)
-    }
 }

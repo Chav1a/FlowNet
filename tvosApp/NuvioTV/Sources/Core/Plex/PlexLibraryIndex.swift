@@ -588,7 +588,8 @@ final class PlexLibraryIndex: ObservableObject {
         NotificationCenter.default.post(name: Self.changedNotification, object: nil)
     }
 
-    nonisolated private static let storageDirectoryName = "plexLibraryIndex"
+    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's files.
+    nonisolated static let storageDirectoryName = "plexLibraryIndex"
     /// Where every server's titles were saved as one file, before each
     /// library got its own.
     static var legacyStorageKey: String {

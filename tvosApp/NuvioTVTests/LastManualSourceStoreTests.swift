@@ -114,48 +114,4 @@ final class LastManualSourceStoreTests: XCTestCase {
             XCTAssertFalse(raw.contains("example.test"))
         }
     }
-
-    func testEraseAllPreventsHistoryLeakWhenAccountReusesProfileID() {
-        withStore { store in
-            let profileID = "1"
-            let titleID = "movie-42"
-            let sourceID = "hash:account-a"
-            let unrelatedPreference = "test.unrelatedPreference"
-            store.set("keep", forKey: unrelatedPreference)
-
-            LastManualSourceStore.remember(
-                sourceID: sourceID,
-                profileID: profileID,
-                metaID: titleID,
-                type: "movie",
-                season: nil,
-                episode: nil,
-                store: store
-            )
-            XCTAssertTrue(LastManualSourceStore.hasRememberedSource(
-                profileID: profileID, metaID: titleID, type: "movie", season: nil, episode: nil,
-                store: store
-            ))
-
-            LastManualSourceStore.eraseAll(store: store)
-            store.set(true, forKey: SettingsKey.rememberLastSourceFocus) // Account B enables the setting.
-
-            XCTAssertFalse(LastManualSourceStore.hasRememberedSource(
-                profileID: profileID, metaID: titleID, type: "movie", season: nil, episode: nil,
-                store: store
-            ))
-            XCTAssertNil(LastManualSourceStore.matchingID(
-                in: [sourceID], profileID: profileID, metaID: titleID, type: "movie",
-                season: nil, episode: nil, store: store
-            ))
-
-            LastManualSourceStore.eraseAll(store: store)
-            XCTAssertTrue(store.bool(forKey: SettingsKey.rememberLastSourceFocus))
-            XCTAssertEqual(store.string(forKey: unrelatedPreference), "keep")
-            XCTAssertFalse(LastManualSourceStore.hasRememberedSource(
-                profileID: profileID, metaID: titleID, type: "movie", season: nil, episode: nil,
-                store: store
-            ))
-        }
-    }
 }

@@ -91,7 +91,8 @@ final class SMBLibraryIndex: ObservableObject {
         persist()
     }
 
-    private static let storageDirectoryName = "smbLibraryIndex"
+    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's files.
+    nonisolated static let storageDirectoryName = "smbLibraryIndex"
     private static var storageKey: String {
         let profileId = ProfileSettings.activeProfileID ?? "default"
         return "smbLibraryIndex.\(profileId)"

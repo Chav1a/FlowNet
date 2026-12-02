@@ -33,7 +33,8 @@ struct BingeGroupRecord: Codable, Equatable {
 
 enum BingeGroupStore {
     private static let prefix = "nuvio.tv.bingeGroup."
-    private static let storageDirectoryName = "bingeGroups"
+    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's files.
+    static let storageDirectoryName = "bingeGroups"
     private static let maxEntries = 200
     private static let lock = NSLock()
 

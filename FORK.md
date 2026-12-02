@@ -36,8 +36,10 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
     can't be deleted; every other profile gets a new UUID, so an id is never reused. A new profile
     starts empty: nothing is copied from Main or from settings outside the profile. Deleting a
     profile removes its settings, library, watch history, Continue Watching, collections, calendar
-    follows, IPTV sources, built-in Usenet configuration, AniList and MyAnimeList sign-ins and PIN
-    (`ProfileDataEraser`), and `ProfileContextGeneration` invalidates work still running for it.
+    follows, IPTV sources, built-in Usenet configuration, PIN, tracker and media-server sign-ins,
+    Usenet and SMB passwords and AI keys (`ProfileDataEraser`; per-profile Keychain items are found
+    by their profile id, so none is left behind), and `ProfileContextGeneration` invalidates work
+    still running for it.
     Avatars are monograms in a choice of eight colours, drawn on the Apple TV.
   - **Fresh start** (`Core/Accounts/FlowNetFreshStart.swift`): the first launch of this build on
     an Apple TV that ran an earlier one removes, once and before any profile is read, what the

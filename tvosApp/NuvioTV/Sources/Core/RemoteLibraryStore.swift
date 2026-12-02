@@ -322,16 +322,6 @@ enum RemoteLibraryStore {
         UserDefaults.standard.removeObject(forKey: trackedProfileKey)
     }
 
-    static func clearAll() {
-        lock.lock()
-        for key in Array(revisions.keys) {
-            advanceRevision(for: key)
-        }
-        memoryCache.removeAll()
-        LargePayloadStore.removeDirectory(storageDirectoryName)
-        lock.unlock()
-    }
-
     private static func normalizedProfileId(_ profileId: String?) -> String {
         (profileId?.isEmpty == false) ? profileId! : "default"
     }

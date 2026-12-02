@@ -467,24 +467,11 @@ enum WatchProgressLedger {
         _ = persist(seeded)
     }
 
-    /// One-time recovery for movie progress the backend silently discarded.
-    ///
-    /// Scoped counterpart to ``eraseAllProfiles()`` — see
-    /// ``WatchedStore/eraseProfile(_:)``.
+    /// Deletes one profile's progress ledger, leaving every other profile alone.
     static func eraseProfile(_ profileId: String) {
         let key = profileId.isEmpty ? baseKey : "\(baseKey).\(profileId)"
         UserDefaults.standard.removeObject(forKey: key)
         LargePayloadStore.remove(key: key, directory: storageDirectoryName)
-        invalidateCache()
-        postChangedNotification()
-    }
-
-    static func eraseAllProfiles() {
-        let defaults = UserDefaults.standard
-        defaults.dictionaryRepresentation().keys
-            .filter { $0.hasPrefix(baseKey) }
-            .forEach { defaults.removeObject(forKey: $0) }
-        LargePayloadStore.removeDirectory(storageDirectoryName)
         invalidateCache()
         postChangedNotification()
     }

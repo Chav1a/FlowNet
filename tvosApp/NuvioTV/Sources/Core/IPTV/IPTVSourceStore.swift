@@ -130,21 +130,6 @@ struct IPTVSourceStore {
         }
     }
 
-    /// Mark every retired slot before attempting the full wipe. A failed wipe
-    /// leaves those slots unreadable and eligible for the normal retry path.
-    static func removeAllSources(profileIDs: [String], removeAll: () throws -> Void = IPTVKeychainStorage.removeAll) {
-        let ids = Set(profileIDs.filter { !$0.isEmpty })
-        profileGenerations.invalidate(ids) {
-            for id in ids { pendingRemovals.insert(id) }
-            do {
-                try removeAll()
-                pendingRemovals.removeAll()
-            } catch {
-                print("Failed to clear IPTV sources from Keychain; retrying later")
-            }
-        }
-    }
-
     private static func retryRemoval(_ profileID: String, storage: any IPTVSourceStorage) {
         profileGenerations.exclusive {
             // Another call may have finished it, or a new profile saved meanwhile.
@@ -272,14 +257,6 @@ struct IPTVKeychainStorage: IPTVSourceStorage {
 
     func remove(profileID: String) throws {
         let status = SecItemDelete(baseQuery(profileID: profileID) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw IPTVSourceStoreError.keychain(status) }
-    }
-
-    /// Called during a full sign-out to remove sources for retired profiles too.
-    static func removeAll() throws {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                    kSecAttrService as String: service]
-        let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw IPTVSourceStoreError.keychain(status) }
     }
 

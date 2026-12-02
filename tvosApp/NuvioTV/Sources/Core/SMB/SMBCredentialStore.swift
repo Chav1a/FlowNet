@@ -8,7 +8,8 @@ import Security
 /// Keychain and is never included in a profile copy, a sync payload, or a
 /// bug-report export.
 enum SMBCredentialStore {
-    private static let service = "com.nuvio.tv.smb"
+    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's items.
+    static let service = "com.nuvio.tv.smb"
 
     static func password(
         forServerID serverID: String,

@@ -16,10 +16,6 @@ enum LastManualSourceStore {
         meta.isSeries ? "series" : "movie"
     }
 
-    static func eraseAll(store: UserDefaults = .standard) {
-        store.removeObject(forKey: storageKey)
-    }
-
     private struct Entry: Codable {
         let sourceDigest: String
         let updatedAt: Date

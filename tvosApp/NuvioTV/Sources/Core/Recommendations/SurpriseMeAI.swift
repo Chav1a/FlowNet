@@ -61,7 +61,8 @@ enum SurpriseMeAIProvider: String, CaseIterable, Identifiable {
 /// Keys stay in this Apple TV's Keychain, per profile, and never sync. Gemini
 /// and OpenRouter fall back to the key already saved for AI Subtitles.
 enum SurpriseMeAIKeyStore {
-    private static let service = "com.nuvio.tv.surprise-me-ai"
+    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's items.
+    static let service = "com.nuvio.tv.surprise-me-ai"
 
     static func apiKey(for provider: SurpriseMeAIProvider) -> String {
         guard provider != .off else { return "" }

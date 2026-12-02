@@ -417,7 +417,8 @@ struct StreamQualityTags: Equatable, Codable, Sendable {
 /// Keys live in the active profile's `UserDefaults` suite via `ProfileSettings`.
 enum LastStreamQualityStore {
     private static let prefix = "nuvio.tv.lastStreamQuality."
-    private static let storageDirectoryName = "lastStreamQuality"
+    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's files.
+    static let storageDirectoryName = "lastStreamQuality"
     private static let maxEntries = 200
     private static let lock = NSLock()
 
@@ -569,7 +570,8 @@ enum LastStreamQualityStore {
 /// so this stays separate from their authoritative resume position.
 enum LastPlaybackStreamStore {
     private static let prefix = "nuvio.tv.lastPlaybackStream."
-    private static let storageDirectoryName = "lastPlaybackStream"
+    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's files.
+    static let storageDirectoryName = "lastPlaybackStream"
     private static let maxEntries = 300
     private static let lock = NSLock()
     /// Maximum time-to-live (2 hours) for cached remote/debrid stream URLs.

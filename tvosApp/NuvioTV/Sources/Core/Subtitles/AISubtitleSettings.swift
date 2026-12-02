@@ -60,7 +60,8 @@ enum AISubtitleProvider: String, CaseIterable, Identifiable {
 /// Device-local AI subtitle credentials. The non-secret enable/model
 /// preferences remain per-profile in UserDefaults, while keys stay in Keychain.
 enum AISubtitleKeyStore {
-    private static let service = "com.nuvio.tv.ai-subtitles"
+    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's items.
+    static let service = "com.nuvio.tv.ai-subtitles"
     private static let lock = NSLock()
     private static var cachedValues: [String: String] = [:]
     private static var missingAccounts: Set<String> = []

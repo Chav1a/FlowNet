@@ -13,23 +13,6 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(SearchHistoryStore.load(defaults: second), [])
     }
 
-    func testSignOutErasesLegacySharedRecentSearches() {
-        let previousProfileID = ProfileSettings.activeProfileID
-        let previousIsPrimary = ProfileSettings.isPrimaryProfileStore(ProfileSettings.current)
-        defer {
-            if let previousProfileID {
-                ProfileSettings.setActiveProfile(previousProfileID, isPrimary: previousIsPrimary)
-            } else {
-                ProfileSettings.clearActiveProfile()
-            }
-        }
-        UserDefaults.standard.set(["previous account search"], forKey: SearchHistoryStore.storageKey)
-
-        ProfileSettings.eraseAll(profileIds: ["search-history-\(UUID().uuidString)"])
-
-        XCTAssertNil(UserDefaults.standard.stringArray(forKey: SearchHistoryStore.storageKey))
-    }
-
     func testSanitizeDiscardsShortAndEmptyQueries() {
         let input = ["", " ", "S", "a", "  b  "]
         let output = SearchHistoryStore.sanitize(input)

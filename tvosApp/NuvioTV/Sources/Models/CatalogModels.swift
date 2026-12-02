@@ -4845,8 +4845,6 @@ enum ContinueWatchingStore {
     }
 
     /// Deletes one profile's resume state, leaving every other profile alone.
-    /// Use this rather than ``eraseAllProfiles()`` for anything that is only
-    /// cleaning up after itself — see ``WatchedStore/eraseProfile(_:)``.
     static func eraseProfile(_ profileId: String) {
         invalidateCache()
         WatchProgressLedger.eraseProfile(profileId)
@@ -4858,27 +4856,6 @@ enum ContinueWatchingStore {
             if let url = storageURL(for: key) {
                 try? FileManager.default.removeItem(at: url)
             }
-        }
-        NotificationCenter.default.post(name: changedNotification, object: nil)
-    }
-
-    /// Deletes every profile's watch history (and the legacy shared list).
-    /// Called on sign-out so the next user starts with no resume state.
-    static func eraseAllProfiles() {
-        invalidateCache()
-        WatchProgressLedger.eraseAllProfiles()
-        ContinueWatchingDismissStore.eraseAllProfiles()
-        CollectionPlaybackOriginStore.eraseAllProfiles()
-        LargePayloadStore.removeDirectory(episodeResumeDirectoryName)
-        let defaults = UserDefaults.standard
-        defaults.dictionaryRepresentation().keys
-            .filter { $0.hasPrefix(baseKey) }
-            .forEach { defaults.removeObject(forKey: $0) }
-        if let directory = storageDirectoryURL {
-            try? FileManager.default.removeItem(at: directory)
-        }
-        for legacyDirectory in legacyStorageDirectoryURLs {
-            try? FileManager.default.removeItem(at: legacyDirectory)
         }
         NotificationCenter.default.post(name: changedNotification, object: nil)
     }
@@ -5138,8 +5115,7 @@ enum ContinueWatchingDismissStore {
         return key.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Scoped counterpart to ``eraseAllProfiles()`` — see
-    /// ``WatchedStore/eraseProfile(_:)``.
+    /// Deletes one profile's dismissals, leaving every other profile alone.
     static func eraseProfile(_ profileId: String) {
         let key = storageKey(for: profileId)
         cacheLock.lock()
@@ -5256,17 +5232,6 @@ enum ContinueWatchingDismissStore {
         }
     }
 
-    /// Deletes every profile's removals (and the legacy shared set).
-    static func eraseAllProfiles() {
-        cacheLock.lock()
-        cache.removeAll()
-        let defaults = UserDefaults.standard
-        defaults.dictionaryRepresentation().keys
-            .filter { $0.hasPrefix(baseKey) }
-            .forEach { defaults.removeObject(forKey: $0) }
-        cacheLock.unlock()
-        postChangedNotification()
-    }
 }
 
 struct LibraryStoreItem: Identifiable, Codable, Equatable, Sendable {
@@ -5517,20 +5482,6 @@ enum LibraryStore {
         if shouldNotify { postChangedNotification() }
     }
 
-    /// Deletes every profile's library (and the legacy shared one).
-    static func eraseAllProfiles() {
-        cacheLock.lock()
-        cachedItems = nil
-        cachedKey = nil
-        cachedItemKeys = nil
-        let defaults = UserDefaults.standard
-        defaults.dictionaryRepresentation().keys
-            .filter { $0.hasPrefix(baseKey) }
-            .forEach { defaults.removeObject(forKey: $0) }
-        LargePayloadStore.removeDirectory(storageDirectoryName)
-        cacheLock.unlock()
-        postChangedNotification()
-    }
 }
 
 // MARK: - Collections (in the Nuvio collection JSON format, for import and export)
@@ -6990,19 +6941,6 @@ enum CollectionsStore {
         postChangedNotification()
     }
 
-    /// Deletes every profile's collections.
-    static func eraseAllProfiles() {
-        cacheLock.lock()
-        cachedRaw.removeAll()
-        cachedCollections.removeAll()
-        cacheLock.unlock()
-        let defaults = UserDefaults.standard
-        defaults.dictionaryRepresentation().keys
-            .filter { $0.hasPrefix(baseKey) }
-            .forEach { defaults.removeObject(forKey: $0) }
-        LargePayloadStore.removeDirectory(storageDirectoryName)
-        postChangedNotification()
-    }
 }
 
 struct WatchedPlaybackCompletionUpload: Codable, Equatable, Sendable, Identifiable {
@@ -12687,11 +12625,6 @@ enum WatchedStore {
 
     /// Deletes one profile's watched marks and tombstones, leaving every other
     /// profile untouched.
-    ///
-    /// ``eraseAllProfiles()`` is a sign-out operation — it removes the whole
-    /// storage directory. Anything that only needs to clean up after itself
-    /// (tests, in particular, which run inside the app's own container and so
-    /// share these files with a real install) must use this instead.
     static func eraseProfile(_ profileId: String) {
         invalidateCache()
         let keys = [
@@ -12707,23 +12640,6 @@ enum WatchedStore {
             if let url = fallbackStorageURL(forKey: key) {
                 try? FileManager.default.removeItem(at: url)
             }
-        }
-        NotificationCenter.default.post(name: changedNotification, object: nil)
-    }
-
-    /// Deletes every profile's watched marks and tombstones (the tombstone keys
-    /// share `baseKey` as their prefix) on sign-out.
-    static func eraseAllProfiles() {
-        invalidateCache()
-        let defaults = UserDefaults.standard
-        defaults.dictionaryRepresentation().keys
-            .filter { $0.hasPrefix(baseKey) }
-            .forEach { defaults.removeObject(forKey: $0) }
-        if let directory = storageDirectoryURL {
-            try? FileManager.default.removeItem(at: directory)
-        }
-        if let directory = fallbackStorageDirectoryURL {
-            try? FileManager.default.removeItem(at: directory)
         }
         NotificationCenter.default.post(name: changedNotification, object: nil)
     }
@@ -13043,17 +12959,7 @@ enum ProfileSettings {
     private static let storesLock = NSLock()
     nonisolated(unsafe) private static var stores: [String: UserDefaults] = [:]
 
-    /// Fork (FlowNet TV): drops the cached suites after the Local Account archive rewrote them, so the
-    /// next read opens them again. `current` is reassigned by the next `setActiveProfile`.
-    static func forgetCachedStores() {
-        storesLock.lock()
-        stores.removeAll()
-        storesLock.unlock()
-    }
-
     /// Point reads/writes at a profile. Called on launch and on every switch.
-    /// Seeds the profile from the pre-profile global settings the first time it
-    /// is used so existing installs keep their preferences.
     static func setActiveProfile(_ profileId: String?, isPrimary: Bool? = nil) {
         guard let id = profileId, !id.isEmpty else { return }
         let suite = store(for: id)
@@ -13175,14 +13081,8 @@ enum ProfileSettings {
         isPrimaryProfileStore(store(for: profileScope))
     }
 
-    /// Deletes the given profiles' settings suites and the pre-profile copies
-    /// in `.standard`, so sign-out leaves no add-ons, API keys, or preferences
-    /// behind. Points `current` back at `.standard` first so nothing keeps
-    /// writing into a removed suite.
-    /// Fork (FlowNet TV): erases one deleted Local Account profile's settings and sign-ins, leaving
-    /// every other profile and the active profile alone. Profile ids are reused, so a profile
-    /// created later with the same id starts clean. `eraseAll(profileIds:)` is the sign-out reset
-    /// and also clears what all profiles share, so it can't be used for a single profile.
+    /// Fork (FlowNet TV): erases one deleted profile's settings suite and the sign-ins and keys kept
+    /// for it, leaving every other profile and the active profile alone (`ProfileDataEraser`).
     static func eraseProfile(_ id: String) {
         guard !id.isEmpty, id != activeProfileID else { return }
         let profileDefaults = store(for: id)
@@ -13212,86 +13112,6 @@ enum ProfileSettings {
         storesLock.lock()
         stores[id] = nil
         storesLock.unlock()
-    }
-
-    static func eraseAll(profileIds: [String]) {
-        current = .standard
-        activeProfileID = nil
-        IPTVSourceStore.removeAllSources(profileIDs: profileIds)
-        let simklTokenStorage = SimklKeychainTokenStorage()
-        let wetrakrTokenStorage = WeTrakrKeychainTokenStorage()
-        let mdbListTokenStorage = MdbListKeychainTokenStorage()
-        for id in Set(profileIds) where !id.isEmpty {
-            let profileDefaults = store(for: id)
-            _ = ProviderCredentialStore.removeAll(in: profileDefaults, profileScope: id)
-            HomeCatalogPayloadStore.removeAll(in: profileDefaults, profileID: id)
-            SimklAuthStore.clearAuth(
-                profileScope: id,
-                store: profileDefaults,
-                tokenStorage: simklTokenStorage
-            )
-            WeTrakrAuthStore.clearAuth(
-                profileScope: id,
-                store: profileDefaults,
-                tokenStorage: wetrakrTokenStorage
-            )
-            MdbListAuthStore.clearAuth(
-                profileScope: id,
-                store: store(for: id),
-                tokenStorage: mdbListTokenStorage
-            )
-            AISubtitleKeyStore.remove(profileScope: id)
-            Task { await AISubtitleTranslationCache.shared.removeAll(profileScope: id) }
-            StreamBadgeSettingsStore.removeRules(for: id)
-            AniListAccount.removeLogin(for: id)
-            MALKeychain.remove(for: id)
-            UserDefaults.standard.removePersistentDomain(forName: "\(suitePrefix).\(id)")
-        }
-        HomeCatalogPayloadStore.removeAll(in: .standard)
-        AISubtitleKeyStore.remove(profileScope: "default")
-        // Keychain logins outlive the removed suites. Profile ids 1-6 and
-        // "guest" are reused by the next account, and Trakt falls back across
-        // "guest", "1" and "default", so the previous user's sessions would be
-        // restored without these.
-        TraktKeychainStorage.shared.clearAll()
-        AniListAccount.removeLogin(for: "default")
-        AniListAccount.clearStates()
-        MALKeychain.remove(for: "default")
-        Task { await MALAccount.lists.forget() }
-        Task { await AISubtitleTranslationCache.shared.removeAll(profileScope: "default") }
-        StreamBadgeSettingsStore.removeRules(for: "default")
-        SimklAuthStore.clearAuth(
-            profileScope: "default",
-            store: .standard,
-            tokenStorage: simklTokenStorage
-        )
-        WeTrakrAuthStore.clearAuth(
-            profileScope: "default",
-            store: .standard,
-            tokenStorage: wetrakrTokenStorage
-        )
-        MdbListAuthStore.clearAuth(
-            profileScope: "default",
-            store: .standard,
-            tokenStorage: mdbListTokenStorage
-        )
-        mdbListTokenStorage.removeAll()
-        // Removing the suites no longer takes the sync caches with them — they
-        // are files now, and would otherwise be inherited by the next account.
-        SimklSyncCache.eraseAll()
-        // Interrupted Jellyfin syncs keep the server's library listing in checkpoint pages.
-        JellyfinSyncCheckpoints.eraseAll()
-        LargePayloadStore.purgeLegacyOversizedPreferences(in: .standard)
-        _ = ProviderCredentialStore.removeAll(in: .standard, profileScope: "default")
-        if let primaryProfileId = Set(profileIds).first(where: { isPrimaryCredentialScope($0) }) {
-            _ = ProviderCredentialStore.removeAll(in: .standard, profileScope: primaryProfileId)
-        }
-        for key in SettingsKey.all {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
-        // Recent searches were kept in `.standard` for every profile before they moved into
-        // each profile's suite (removed above with the suites).
-        UserDefaults.standard.removeObject(forKey: SearchHistoryStore.storageKey)
     }
 
     /// One-time cleanup for profiles created before Trakt credentials and the

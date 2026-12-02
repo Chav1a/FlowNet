@@ -168,7 +168,8 @@ extension Notification.Name {
 /// Device-local Usenet passwords, one per server per profile (same pattern as
 /// `SMBCredentialStore`).
 enum UsenetCredentialStore {
-    private static let service = "com.nuvio.tv.usenet"
+    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's items.
+    static let service = "com.nuvio.tv.usenet"
 
     static func password(forServerID id: String, profileScope: String = ProfileSettings.activeProfileScope) -> String {
         var query = keychainQuery(id, profileScope)

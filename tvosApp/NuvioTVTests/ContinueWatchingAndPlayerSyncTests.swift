@@ -153,30 +153,6 @@ final class ContinueWatchingAndPlayerSyncTests: XCTestCase {
 
     // MARK: - Continue Watching Sync Tests
 
-    func testEraseAllProfilesRemovesResumeMarkersAndRestoresOtherStoredProfiles() {
-        let defaults = UserDefaults.standard
-        let relevantPrefixes = [
-            "nuvio.tv.continueWatching.dismissedKeys",
-            "nuvio.tv.continueWatching.pendingDismissedKeys",
-            "nuvio.tv.continueWatching.resumedContentIDs"
-        ]
-        let previousValues = defaults.dictionaryRepresentation().filter { key, _ in
-            relevantPrefixes.contains(where: key.hasPrefix)
-        }
-        defer {
-            defaults.dictionaryRepresentation().keys
-                .filter { key in relevantPrefixes.contains(where: key.hasPrefix) }
-                .forEach { defaults.removeObject(forKey: $0) }
-            previousValues.forEach { defaults.set($0.value, forKey: $0.key) }
-        }
-
-        let markerStorageKey = "nuvio.tv.continueWatching.resumedContentIDs.\(dismissalTestProfileId)"
-        defaults.set(["tt-erase-all-marker"], forKey: markerStorageKey)
-        ContinueWatchingDismissStore.eraseAllProfiles()
-
-        XCTAssertNil(defaults.object(forKey: markerStorageKey))
-    }
-
     func testClearRemovesEveryDismissalOfATitleAndKeepsOtherTitles() {
         ContinueWatchingDismissStore.dismiss(contentId: "tt-cleared")
         ContinueWatchingDismissStore.dismiss(contentId: "tt-kept")

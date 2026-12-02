@@ -272,13 +272,6 @@ final class JellyfinSyncCheckpointStore: @unchecked Sendable {
         removeLegacyPages()
     }
 
-    /// Sign-out: every profile's checkpoints and pages.
-    static func eraseAll() {
-        lock.lock()
-        defer { lock.unlock() }
-        LargePayloadStore.removeDirectory(directory)
-    }
-
     static func checkpointKey(profileID: String, serverID: String) -> String {
         "jellyfinSyncCheckpoint.v1.\(shortHash("\(profileID)|\(serverID)"))"
     }
@@ -331,10 +324,6 @@ final class JellyfinSyncCheckpointStore: @unchecked Sendable {
 enum JellyfinSyncCheckpoints {
     static func remove(profileID: String, serverID: String) {
         JellyfinSyncCheckpointStore.remove(profileID: profileID, serverID: serverID)
-    }
-
-    static func eraseAll() {
-        JellyfinSyncCheckpointStore.eraseAll()
     }
 
     // For tests: how checkpoint and page files are named.
