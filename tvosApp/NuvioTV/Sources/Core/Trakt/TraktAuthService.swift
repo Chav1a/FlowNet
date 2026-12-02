@@ -1,5 +1,5 @@
+import Combine
 import Foundation
-import SwiftUI
 import Security
 
 struct TraktStoredSession: Codable, Equatable {
@@ -1318,39 +1318,12 @@ enum TraktPollResult {
     case failed(String)
 }
 
-/// One Trakt token refresh per client and profile at a time. Home's rows, Details and sync each
-/// build their own `TraktAuthService`; without this, an expired token is refreshed several times
-/// in parallel with the same refresh token, and a late rejection of a used token could clear the
-/// session that the first refresh just renewed.
-private actor TraktRefreshCoordinator {
-    static let shared = TraktRefreshCoordinator()
-
-    private struct Entry {
-        let generation: Int
-        let task: Task<Bool, Never>
-    }
-
-    private var nextGeneration = 0
-    private var entries: [String: Entry] = [:]
-
-    func refresh(key: String, operation: @escaping () async -> Bool) async -> Bool {
-        if let existing = entries[key] {
-            return await existing.task.value
-        }
-        nextGeneration &+= 1
-        let generation = nextGeneration
-        let task = Task { await operation() }
-        entries[key] = Entry(generation: generation, task: task)
-
-        let result = await task.value
-        if entries[key]?.generation == generation {
-            entries.removeValue(forKey: key)
-        }
-        return result
-    }
-}
-
 final class TraktAuthService {
+    /// Fork (FlowNet TV): the shared single-flight refresh (it was a private copy here). Home rows,
+    /// Details and sync each build their own service; a late rejection of a reused refresh token
+    /// must not clear the session another refresh just renewed.
+    private static let refreshCoordinator = TokenRefreshCoordinator()
+
     private let session: URLSession
     private let store: UserDefaults
     private let decoder = JSONDecoder()
@@ -1495,11 +1468,11 @@ final class TraktAuthService {
     @MainActor
     func refreshTokenIfNeeded(force: Bool = false) async -> Bool {
         let sessionKey = session === URLSession.shared ? "shared" : "\(ObjectIdentifier(session))"
-        return await TraktRefreshCoordinator.shared.refresh(
+        return await Self.refreshCoordinator.refresh(
             key: "\(sessionKey):\(clientID):\(TraktConfig.profileScope(in: store))"
         ) { [self] in
             await self.refreshTokenIfNeededUncoordinated(force: force)
-        }
+        }.succeeded
     }
 
     private func refreshTokenIfNeededUncoordinated(force: Bool) async -> Bool {
@@ -3065,7 +3038,7 @@ struct TraktProgressService {
 
     private static func playbackSeed(from item: TraktPlaybackDTO, type: String) -> TraktProgressSeed? {
         let media = type == "movie" ? item.movie : item.show
-        guard let media, let contentID = contentID(from: media.ids) else { return nil }
+        guard let media, let contentID = media.ids?.contentID else { return nil }
         guard let progress = normalizedProgress(item.progress),
               progress > 0,
               progress < completionPercent else { return nil }
@@ -3089,7 +3062,7 @@ struct TraktProgressService {
         from item: TraktWatchedShowDTO,
         preferFurthestEpisode: Bool
     ) -> TraktProgressSeed? {
-        guard let show = item.show, let contentID = contentID(from: show.ids) else { return nil }
+        guard let show = item.show, let contentID = show.ids?.contentID else { return nil }
         let watched = item.seasons.orEmpty.flatMap { season -> [TraktWatchedEpisodeSeed] in
             guard let seasonNumber = season.number, seasonNumber > 0 else { return [] }
             return season.episodes.orEmpty.compactMap { episode in
@@ -3140,7 +3113,7 @@ struct TraktProgressService {
               let number = episode.number,
               season > 0,
               number > 0,
-              let contentID = contentID(from: show.ids) else { return nil }
+              let contentID = show.ids?.contentID else { return nil }
 
         return TraktProgressSeed(
             contentID: contentID,
@@ -3276,15 +3249,6 @@ struct TraktProgressService {
             country: nil,
             released: nil
         )
-    }
-
-    private static func contentID(from ids: TraktProgressIDsDTO?) -> String? {
-        if let imdb = ids?.imdb?.trimmingCharacters(in: .whitespacesAndNewlines), !imdb.isEmpty {
-            return imdb
-        }
-        if let tmdb = ids?.tmdb { return "tmdb:\(tmdb)" }
-        if let trakt = ids?.trakt { return "trakt:\(trakt)" }
-        return nil
     }
 
     private static func normalizedProgress(_ value: Double?) -> Double? {
@@ -3820,18 +3784,27 @@ struct TraktHistoryService {
             episodes: pending.episode.map { [$0] } ?? [],
             watchedAt: pending.isWatched ? minuteISO8601(pending.changedAt) : nil
         ) else { return false }
+        return await postHistoryWrite(request, isWatched: pending.isWatched, using: service)
+    }
+
+    /// Fork (FlowNet TV): sends one queued history write and reads Trakt's answer (manual marks
+    /// and library writes had two copies). A mark counts when Trakt added it and found every
+    /// item; a removal counts when Trakt deleted it or no longer has it.
+    private static func postHistoryWrite(
+        _ request: TraktHistoryMutation,
+        isWatched: Bool,
+        using service: TraktAuthService
+    ) async -> Bool {
         do {
             let result: TraktHistoryWriteResponseDTO = try await service.authorizedPost(
-                path: pending.isWatched ? "sync/history" : "sync/history/remove",
+                path: isWatched ? "sync/history" : "sync/history/remove",
                 body: request
             )
             guard result.itemErrors.orEmpty.isEmpty else { return false }
-            if pending.isWatched {
-                guard result.added != nil,
-                      (result.notFound?.total ?? 0) == 0 else { return false }
-                // A zero added count with no item errors is an idempotent
-                // success for an already-watched manual marker.
-                return true
+            if isWatched {
+                // A zero added count with no item errors is an idempotent success
+                // for an already-watched marker.
+                return result.added != nil && (result.notFound?.total ?? 0) == 0
             }
             // A reset is satisfied if Trakt deleted the row or confirms there
             // was no matching history item to remove.
@@ -3854,19 +3827,7 @@ struct TraktHistoryService {
             episodes: episodes,
             watchedAt: pending.isWatched ? minuteISO8601(pending.changedAt) : nil
         ) else { return false }
-        do {
-            let result: TraktHistoryWriteResponseDTO = try await service.authorizedPost(
-                path: pending.isWatched ? "sync/history" : "sync/history/remove",
-                body: request
-            )
-            guard result.itemErrors.orEmpty.isEmpty else { return false }
-            if pending.isWatched {
-                return result.added != nil && (result.notFound?.total ?? 0) == 0
-            }
-            return result.deleted != nil || (result.notFound?.total ?? 0) > 0
-        } catch {
-            return false
-        }
+        return await postHistoryWrite(request, isWatched: pending.isWatched, using: service)
     }
 
     @MainActor
@@ -3939,7 +3900,7 @@ struct TraktHistoryService {
 
         if completion.meta.isSeries {
             guard let season = completion.season, let episode = completion.episode else { return .uncertain }
-            guard let rows: [TraktEpisodeHistoryDTO] = await fetchCompletionHistoryPages(
+            guard let rows: [TraktEpisodeHistoryDTO] = await fetchWatchedPages(
                 using: service,
                 path: { page in
                     "users/me/history/episodes?start_at=\(start)&end_at=\(end)&page=\(page)&limit=\(TraktWatchedHistoryPagination.pageLimit)"
@@ -3963,7 +3924,7 @@ struct TraktHistoryService {
             hasUnidentifiedMatch = unidentified
         } else {
             guard completion.season == nil, completion.episode == nil else { return .uncertain }
-            guard let rows: [TraktMovieHistoryDTO] = await fetchCompletionHistoryPages(
+            guard let rows: [TraktMovieHistoryDTO] = await fetchWatchedPages(
                 using: service,
                 path: { page in
                     "users/me/history/movies?start_at=\(start)&end_at=\(end)&page=\(page)&limit=\(TraktWatchedHistoryPagination.pageLimit)"
@@ -4000,31 +3961,9 @@ struct TraktHistoryService {
             if let tmdb = ids.tmdb, tmdb == remote.tmdb { return true }
             if let trakt = ids.trakt, trakt == remote.trakt { return true }
         }
-        guard let contentID = historyContentID(from: show.ids) else { return false }
+        guard let contentID = show.ids?.contentID else { return false }
         let remote = historyMeta(from: show, contentID: contentID, type: expected.isSeries ? "series" : "movie")
         return WatchedStore.sameContent(remote, expected)
-    }
-
-    private static func fetchCompletionHistoryPages<T: Decodable>(
-        using service: TraktAuthService,
-        path: (Int) -> String
-    ) async -> [T]? {
-        var items: [T] = []
-        var page = 1
-        while page <= TraktWatchedHistoryPagination.maxPages {
-            guard let response: HTTPResult<[T]> = try? await service.authorizedGetResult(path: path(page)),
-                  (200..<300).contains(response.statusCode),
-                  let rows = response.value else { return nil }
-            if rows.isEmpty { return items }
-            items.append(contentsOf: rows)
-            guard TraktWatchedHistoryPagination.shouldFetchNextPage(
-                page: page,
-                itemCount: rows.count,
-                pageCount: TraktWatchedHistoryPagination.pageCount(from: response.headers)
-            ) else { return items }
-            page += 1
-        }
-        return nil
     }
 
     private static func normalizedUTCMinute(_ date: Date) -> Date {
@@ -4203,6 +4142,8 @@ struct TraktHistoryService {
         )
     }
 
+    /// Every page of a Trakt list (nil when any page fails). Fork (FlowNet TV): the completion
+    /// lookup had a second copy of this.
     private static func fetchWatchedPages<T: Decodable>(
         using service: TraktAuthService,
         path: (Int) -> String
@@ -4365,7 +4306,7 @@ struct TraktHistoryService {
 
     static func watchedMovie(_ item: TraktWatchedMovieDTO) -> WatchedStoreItem? {
         guard let movie = item.movie,
-              let contentID = historyContentID(from: movie.ids) else { return nil }
+              let contentID = movie.ids?.contentID else { return nil }
         return WatchedStoreItem(
             meta: historyMeta(from: movie, contentID: contentID, type: "movie"),
             watchedAt: historyDate(item.lastWatchedAt) ?? .distantPast,
@@ -4375,7 +4316,7 @@ struct TraktHistoryService {
 
     static func watchedEpisodes(_ item: TraktWatchedShowDTO) -> [WatchedStoreItem]? {
         guard let show = item.show,
-              let contentID = historyContentID(from: show.ids),
+              let contentID = show.ids?.contentID,
               let seasons = item.seasons,
               !seasons.isEmpty else { return nil }
         let meta = historyMeta(from: show, contentID: contentID, type: "series")
@@ -4475,7 +4416,7 @@ struct TraktHistoryService {
               let watchedAt = historyDate(item.watchedAt),
               seasonNumber >= 0,
               episodeNumber > 0,
-              let contentID = historyContentID(from: show.ids) else { return nil }
+              let contentID = show.ids?.contentID else { return nil }
         return WatchedStoreItem(
             meta: historyMeta(from: show, contentID: contentID, type: "series"),
             watchedAt: watchedAt,
@@ -4511,15 +4452,6 @@ struct TraktHistoryService {
             country: nil,
             released: nil
         ).persistenceSnapshot
-    }
-
-    private static func historyContentID(from ids: TraktProgressIDsDTO?) -> String? {
-        if let imdb = ids?.imdb?.trimmingCharacters(in: .whitespacesAndNewlines), !imdb.isEmpty {
-            return imdb
-        }
-        if let tmdb = ids?.tmdb { return "tmdb:\(tmdb)" }
-        if let trakt = ids?.trakt { return "trakt:\(trakt)" }
-        return nil
     }
 
     private static func historyDate(_ value: String?) -> Date? {
@@ -4727,6 +4659,19 @@ struct TraktProgressIDsDTO: Decodable {
     let tmdb: Int?
 }
 
+extension TraktProgressIDsDTO {
+    /// Fork (FlowNet TV): the id a Trakt item gets in Nuvio: its IMDb id, else `tmdb:`, else
+    /// `trakt:`. Progress, history and library each had a copy of this.
+    var contentID: String? {
+        if let imdb = imdb?.trimmingCharacters(in: .whitespacesAndNewlines), !imdb.isEmpty {
+            return imdb
+        }
+        if let tmdb { return "tmdb:\(tmdb)" }
+        if let trakt { return "trakt:\(trakt)" }
+        return nil
+    }
+}
+
 private struct TraktDroppedShowDTO: Decodable {
     let show: TraktProgressMediaDTO?
 }
@@ -4814,13 +4759,7 @@ struct TraktLibraryService {
     /// Mirrors Android TV's default Library action: when the user selected
     /// Trakt as the library source, add/remove the title from Trakt's watchlist
     /// instead of writing only to the hidden local library.
-    static func setWatchlist(_ meta: NuvioMeta, isInWatchlist: Bool) async -> Bool {
-        guard let context = await MainActor.run(body: { TraktLibraryMutationContext() }) else {
-            return false
-        }
-        return await setWatchlist(meta, isInWatchlist: isInWatchlist, context: context)
-    }
-
+    ///
     /// Writes to the account `context` captured, and only while it is still
     /// current (checked on the main actor right before the request), so a
     /// change started on one profile or account never writes to another.
@@ -4992,7 +4931,7 @@ struct TraktLibraryService {
 
     private static func seed(from item: TraktLibraryItemDTO, type: String) -> TraktLibrarySeed? {
         let media = type == "movie" ? item.movie : item.show
-        guard let media, let contentID = contentID(from: media.ids) else { return nil }
+        guard let media, let contentID = media.ids?.contentID else { return nil }
         return TraktLibrarySeed(
             contentID: contentID,
             type: type,
@@ -5050,15 +4989,6 @@ struct TraktLibraryService {
             country: nil,
             released: nil
         )
-    }
-
-    private static func contentID(from ids: TraktProgressIDsDTO?) -> String? {
-        if let imdb = ids?.imdb?.trimmingCharacters(in: .whitespacesAndNewlines), !imdb.isEmpty {
-            return imdb
-        }
-        if let tmdb = ids?.tmdb { return "tmdb:\(tmdb)" }
-        if let trakt = ids?.trakt { return "trakt:\(trakt)" }
-        return nil
     }
 
     private static func listIdentifier(from ids: TraktPersonalListIDsDTO?) -> String? {
