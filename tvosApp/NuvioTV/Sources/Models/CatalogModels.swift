@@ -5325,8 +5325,8 @@ enum LibraryStore {
     }
 
     @discardableResult
-    private static func writeData(_ data: Data, forKey key: String) -> Bool {
-        let written = LargePayloadStore.write(data, key: key, directory: storageDirectoryName)
+    private static func writeData(_ data: Data, forKey key: String, owner: String? = nil) -> Bool {
+        let written = LargePayloadStore.write(data, key: key, directory: storageDirectoryName, owner: owner)
         if written {
             UserDefaults.standard.removeObject(forKey: key)
         }
@@ -5423,7 +5423,7 @@ enum LibraryStore {
     private static func persistItemsLocked(_ items: [LibraryStoreItem], forProfileId profileId: String?) -> Bool {
         let normalized = sortedUnique(items)
         guard let data = try? JSONEncoder().encode(Stored(items: normalized)),
-              writeData(data, forKey: storageKey(for: profileId)) else { return false }
+              writeData(data, forKey: storageKey(for: profileId), owner: profileId) else { return false }
         cacheItemsLocked(normalized, forProfileId: profileId)
         return true
     }
@@ -7321,8 +7321,19 @@ enum LargePayloadStore {
 
     /// Returns whether the payload reached durable storage. Callers that also
     /// hold a legacy `UserDefaults` copy should clear it only on `true`.
+    /// Fork (FlowNet TV): `owner` is the profile the payload belongs to when it was fixed before
+    /// this call (a captured id, a queued save); a deleted profile's payload is refused or undone
+    /// (`ProfileRetirement`).
     @discardableResult
-    static func write(_ data: Data, key: String, directory: String) -> Bool {
+    static func write(_ data: Data, key: String, directory: String, owner: String? = nil) -> Bool {
+        ProfileRetirement.commit(
+            owner: owner,
+            write: { writeNow(data, key: key, directory: directory) },
+            undo: { remove(key: key, directory: directory) }
+        )
+    }
+
+    private static func writeNow(_ data: Data, key: String, directory: String) -> Bool {
         for url in urls(key: key, directory: directory) {
             do {
                 try FileManager.default.createDirectory(
@@ -12553,7 +12564,12 @@ enum WatchedStore {
             return false
         }
 
-        let saved = writeData(data, forKey: key)
+        // Fork (FlowNet TV): a deleted profile's watched marks are refused or undone.
+        let saved = ProfileRetirement.commit(
+            owner: profileId,
+            write: { writeData(data, forKey: key) },
+            undo: { removeFiles(forKey: key) }
+        )
         guard saved else {
             persistenceDiagnostic = "write failed"
             return false
@@ -12634,14 +12650,15 @@ enum WatchedStore {
         ]
         for key in keys {
             UserDefaults.standard.removeObject(forKey: key)
-            if let url = storageURL(forKey: key) {
-                try? FileManager.default.removeItem(at: url)
-            }
-            if let url = fallbackStorageURL(forKey: key) {
-                try? FileManager.default.removeItem(at: url)
-            }
+            removeFiles(forKey: key)
         }
         NotificationCenter.default.post(name: changedNotification, object: nil)
+    }
+
+    private static func removeFiles(forKey key: String) {
+        for url in [storageURL(forKey: key), fallbackStorageURL(forKey: key)].compactMap({ $0 }) {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     // MARK: - Durable file storage (Application Support + Caches)

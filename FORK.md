@@ -37,9 +37,17 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
     starts empty: nothing is copied from Main or from settings outside the profile. Deleting a
     profile removes its settings, library, watch history, Continue Watching, collections, calendar
     follows, IPTV sources, built-in Usenet configuration, PIN, tracker and media-server sign-ins,
-    Usenet and SMB passwords and AI keys (`ProfileDataEraser`; per-profile Keychain items are found
-    by their profile id, so none is left behind), and `ProfileContextGeneration` invalidates work
-    still running for it.
+    Usenet and SMB passwords and AI keys (`ProfileDataEraser`; per-profile Keychain items and files
+    are matched by their exact key format and profile id), and `ProfileContextGeneration`
+    invalidates work still running for it.
+  - **Deleted profiles stay deleted** (`Core/Accounts/ProfileRetirement.swift`): deletion retires
+    the id before erasing. Saves that captured the id earlier (queued Plex index writes, Jellyfin
+    sync checkpoints, library, watched, progress, calendar, remote-library and stream stores) write
+    through `LargePayloadStore.write(owner:)` or `ProfileRetirement.commit`, which refuses a retired
+    owner and undoes a write that the deletion overtook; Continue Watching commits under its own
+    lock. Plex, Jellyfin and SMB syncs and sign-ins check, before saving, that the profile they
+    started in is still active. At the next launch, retired profiles are erased once more and
+    stay pending until nothing they owned remains (`ProfileDataEraser.sweepRetiredProfiles`).
     Avatars are monograms in a choice of eight colours, drawn on the Apple TV.
   - **Fresh start** (`Core/Accounts/FlowNetFreshStart.swift`): the first launch of this build on
     an Apple TV that ran an earlier one removes, once and before any profile is read, what the

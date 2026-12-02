@@ -334,9 +334,10 @@ final class PlexLibraryIndex: ObservableObject {
         watchStatesByServerID = updated
         PlexWatched.rebuild(titles: titlesByServerID, states: updated)
         let watchStateKey = Self.watchStateKey
+        let owner = ProfileSettings.activeProfileID
         Self.writeQueue.async {
             if let data = try? JSONEncoder().encode(updated) {
-                _ = LargePayloadStore.write(data, key: watchStateKey, directory: Self.storageDirectoryName)
+                _ = LargePayloadStore.write(data, key: watchStateKey, directory: Self.storageDirectoryName, owner: owner)
             }
         }
         NotificationCenter.default.post(name: Self.watchStateChangedNotification, object: nil)
@@ -531,13 +532,14 @@ final class PlexLibraryIndex: ObservableObject {
         let existingTitles = titlesByServerID[serverID] ?? []
         let onDisk = savedLibraryIDs[serverID] ?? []
         let prefix = Self.storagePrefix
+        let owner = ProfileSettings.activeProfileID
         let removal = removals[serverID, default: 0]
         let (saved, order) = await Self.onWriteQueue {
             let previous = Dictionary(grouping: existingTitles, by: \.libraryID)
             let libraries = Self.groupedByLibrary(titles)
             let changed = libraries.filter { !onDisk.contains($0.libraryID) || previous[$0.libraryID] != $0.titles }
             let order = libraries.map(\.libraryID)
-            let saved = Self.writeServer(serverID, changed: changed, order: order, prefix: prefix)
+            let saved = Self.writeServer(serverID, changed: changed, order: order, prefix: prefix, owner: owner)
             return (saved, order)
         }
         // The server was removed or the profile changed while this was
@@ -580,7 +582,8 @@ final class PlexLibraryIndex: ObservableObject {
         removals[serverID, default: 0] += 1
         savedLibraryIDs[serverID] = nil
         let prefix = Self.storagePrefix
-        Self.writeQueue.async { _ = Self.writeServer(serverID, changed: [], order: [], prefix: prefix) }
+        let owner = ProfileSettings.activeProfileID
+        Self.writeQueue.async { _ = Self.writeServer(serverID, changed: [], order: [], prefix: prefix, owner: owner) }
         var updated = titlesByServerID
         guard updated.removeValue(forKey: serverID) != nil else { return }
         titlesByServerID = updated
@@ -643,20 +646,21 @@ final class PlexLibraryIndex: ObservableObject {
         _ serverID: String,
         changed: [(libraryID: String, titles: [PlexIndexedTitle])],
         order: [String],
-        prefix: String
+        prefix: String,
+        owner: String?
     ) -> Bool {
         let encoder = JSONEncoder()
         for library in changed {
             // One library's data at a time: it's released before the next.
             guard let data = try? encoder.encode(library.titles),
-                  LargePayloadStore.write(data, key: libraryKey(prefix: prefix, serverID: serverID, libraryID: library.libraryID), directory: storageDirectoryName)
+                  LargePayloadStore.write(data, key: libraryKey(prefix: prefix, serverID: serverID, libraryID: library.libraryID), directory: storageDirectoryName, owner: owner)
             else { return false }
         }
         var manifest = readManifest(prefix: prefix) ?? [:]
         let previous = manifest[serverID] ?? []
         manifest[serverID] = order.isEmpty ? nil : order
         guard let data = try? encoder.encode(manifest),
-              LargePayloadStore.write(data, key: manifestKey(prefix: prefix), directory: storageDirectoryName) else { return false }
+              LargePayloadStore.write(data, key: manifestKey(prefix: prefix), directory: storageDirectoryName, owner: owner) else { return false }
         for libraryID in previous where !order.contains(libraryID) {
             LargePayloadStore.remove(key: libraryKey(prefix: prefix, serverID: serverID, libraryID: libraryID), directory: storageDirectoryName)
         }
@@ -705,17 +709,18 @@ final class PlexLibraryIndex: ObservableObject {
         // Every library first, then one manifest: until all of them are on
         // disk, the legacy file stays the one that is read.
         let servers = decoded.mapValues(groupedByLibrary)
+        let owner = ProfileSettings.activeProfileID
         writeQueue.async {
             let encoder = JSONEncoder()
             for (serverID, libraries) in servers {
                 for library in libraries {
                     guard let data = try? encoder.encode(library.titles),
-                          LargePayloadStore.write(data, key: libraryKey(prefix: prefix, serverID: serverID, libraryID: library.libraryID), directory: storageDirectoryName)
+                          LargePayloadStore.write(data, key: libraryKey(prefix: prefix, serverID: serverID, libraryID: library.libraryID), directory: storageDirectoryName, owner: owner)
                     else { return }
                 }
             }
             guard let manifest = try? encoder.encode(servers.mapValues { $0.map(\.libraryID) }),
-                  LargePayloadStore.write(manifest, key: manifestKey(prefix: prefix), directory: storageDirectoryName) else { return }
+                  LargePayloadStore.write(manifest, key: manifestKey(prefix: prefix), directory: storageDirectoryName, owner: owner) else { return }
             LargePayloadStore.remove(key: legacyKey, directory: storageDirectoryName)
         }
         // Not marked saved: a sync before the migration finishes writes them too.

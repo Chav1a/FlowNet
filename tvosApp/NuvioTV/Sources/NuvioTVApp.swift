@@ -24,6 +24,9 @@ struct NuvioTVApp: App {
         if NSClassFromString("XCTestCase") == nil, let environment = FlowNetFreshStart.appEnvironment() {
             FlowNetFreshStart.runIfNeeded(environment)
         }
+        // Fork (FlowNet TV): profiles deleted in an earlier session are erased once more, before a
+        // profile is opened, so nothing written for them after their deletion survives.
+        ProfileDataEraser.sweepRetiredProfiles()
         TVHomeDebugTrace.enabled = ProcessInfo.processInfo.arguments.contains("-TVHomeDebugTrace")
         let totalRam = ProcessInfo.processInfo.physicalMemory
         let isLegacyDevice = totalRam <= 2_500_000_000 // <= 2.5 GB (Apple TV HD)

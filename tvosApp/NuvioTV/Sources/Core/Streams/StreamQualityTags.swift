@@ -553,7 +553,7 @@ enum LastStreamQualityStore {
         }
         let bounded = Dictionary(uniqueKeysWithValues: records.prefix(maxEntries).map { ($0.key, $0.value) })
         guard let data = try? JSONEncoder().encode(bounded) else { return }
-        LargePayloadStore.write(data, key: key, directory: storageDirectoryName)
+        LargePayloadStore.write(data, key: key, directory: storageDirectoryName, owner: profileId)
     }
 
     private static func defaults(for profileId: String?) -> UserDefaults {
@@ -845,7 +845,7 @@ enum LastPlaybackStreamStore {
         }
         let bounded = Dictionary(uniqueKeysWithValues: records.prefix(maxEntries).map { ($0.key, $0.value) })
         guard let data = try? JSONEncoder().encode(bounded) else { return }
-        LargePayloadStore.write(data, key: key, directory: storageDirectoryName)
+        LargePayloadStore.write(data, key: key, directory: storageDirectoryName, owner: profileId)
     }
 
     private static func defaults(for profileId: String?) -> UserDefaults {

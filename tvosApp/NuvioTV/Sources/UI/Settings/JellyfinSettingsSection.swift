@@ -354,6 +354,8 @@ private struct JellyfinServerEditSheet: View {
         let selectedAPIKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let selectedUsername = username
         let selectedPassword = password
+        // Fork (FlowNet TV): the server and its token belong to the profile the sign-in started in.
+        let profileID = ProfileSettings.activeProfileID
 
         saveTask = Task { @MainActor in
             defer {
@@ -376,7 +378,8 @@ private struct JellyfinServerEditSheet: View {
                     userId = result.userId
                 }
 
-                guard !Task.isCancelled, generation == saveGeneration else { return }
+                guard !Task.isCancelled, generation == saveGeneration,
+                      ProfileSettings.activeProfileID == profileID else { return }
 
                 let config = JellyfinServerConfig(
                     id: id,

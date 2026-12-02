@@ -494,7 +494,7 @@ enum WatchProgressLedger {
         )
         guard let data = try? JSONEncoder().encode(trimmed) else { return false }
         let key = storageKey(for: profileId)
-        guard LargePayloadStore.write(data, key: key, directory: storageDirectoryName) else {
+        guard LargePayloadStore.write(data, key: key, directory: storageDirectoryName, owner: profileId) else {
             // No preferences fallback: the ledger shares its budget with every
             // other key in the plist, and an oversized write aborts the process.
             // Callers treat `false` as "not persisted" and keep the row pending.

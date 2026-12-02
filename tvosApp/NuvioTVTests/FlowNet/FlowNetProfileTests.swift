@@ -116,6 +116,24 @@ final class FlowNetProfileTests: XCTestCase {
         // Nothing is copied from Main (or any other profile).
         XCTAssertNil(ProfileSettings.store(for: created.id).string(forKey: marker))
         XCTAssertEqual(try manager.getProfiles().count, 2)
+
+        // Nor are Main's provider keys: a new profile's own scope reads none, with no fallback.
+        let keychain = InMemoryProviderCredentialKeychain()
+        let main = ProfileSettings.store(for: Profile.mainID)
+        for key in ProviderCredentialStore.keys {
+            XCTAssertTrue(ProviderCredentialStore.set("main-\(key)", forKey: key, in: main, profileScope: Profile.mainID,
+                                                      keychain: keychain, notifyChange: false), key)
+        }
+        defer {
+            for key in ProviderCredentialStore.keys {
+                ProviderCredentialStore.set(nil, forKey: key, in: main, profileScope: Profile.mainID, keychain: keychain, notifyChange: false)
+            }
+            ProviderCredentialStore.forgetCachedValues()
+        }
+        let fresh = ProfileSettings.store(for: created.id)
+        for key in ProviderCredentialStore.keys {
+            XCTAssertNil(ProviderCredentialStore.string(forKey: key, in: fresh, profileScope: created.id, keychain: keychain), key)
+        }
     }
 
     func testDeletingAProfileErasesWhatItKeptAndHandsOverToMain() throws {
@@ -198,17 +216,20 @@ final class FlowNetProfileTests: XCTestCase {
         XCTAssertTrue(items.contains("\(unrelatedService)|server-1.\(kids)"))
     }
 
-    /// The stores' own writes, removed from the system Keychain by deleting the profile. The CI
-    /// simulator's test host has no usable Keychain; the matching itself is covered above.
+    /// The stores' own writes, removed from the system Keychain by deleting the profile. Skipped
+    /// only when the host itself refuses Keychain access (CI's simulator test host: see
+    /// `keychainEnvironmentFailure`); the matching runs everywhere in the test above.
     func testDeletingAProfileRemovesTheCredentialsTheStoresWrote() throws {
+        if let status = Self.keychainEnvironmentFailure() {
+            throw XCTSkip("The test host has no usable Keychain: SecItemAdd returned \(status).")
+        }
         let (manager, viewModel) = try makeViewModel()
         let kids = try createProfile("Kids", in: manager)
         let guest = try createProfile("Guest", in: manager)
         viewModel.loadProfiles()
         let server = "server-\(UUID().uuidString)"
-        guard UsenetCredentialStore.save("usenet-secret", forServerID: server, profileScope: kids.id) else {
-            throw XCTSkip("The test host cannot write Keychain items.")
-        }
+        // The host has a Keychain: from here on, every failure is FlowNet's.
+        XCTAssertTrue(UsenetCredentialStore.save("usenet-secret", forServerID: server, profileScope: kids.id))
         defer {
             ProfileDataEraser.removeKeychainItems(profileID: kids.id)
             ProfileDataEraser.removeKeychainItems(profileID: guest.id)
@@ -226,6 +247,26 @@ final class FlowNetProfileTests: XCTestCase {
         XCTAssertEqual(PlexCredentialStore.accountToken(profileScope: kids.id), "")
         XCTAssertEqual(PlexCredentialStore.token(forServerID: server, profileScope: kids.id), "")
         XCTAssertEqual(UsenetCredentialStore.password(forServerID: server, profileScope: guest.id), "usenet-secret")
+    }
+
+    /// Writes and deletes a throwaway item of a test-only service. Returns its status when the
+    /// host refuses Keychain access for environmental reasons: a missing entitlement (-34018), no
+    /// Keychain (-25291) or no user interaction (-25308). Any other result is nil, and the test
+    /// runs: a failure after that is FlowNet's, never a reason to skip.
+    static func keychainEnvironmentFailure() -> OSStatus? {
+        let item: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "flownet.tests.keychainProbe",
+            kSecAttrAccount as String: UUID().uuidString,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecValueData as String: Data("probe".utf8),
+        ]
+        let status = SecItemAdd(item as CFDictionary, nil)
+        if status == errSecSuccess {
+            SecItemDelete(item.filter { $0.key != kSecValueData as String } as CFDictionary)
+            return nil
+        }
+        return [errSecMissingEntitlement, errSecNotAvailable, errSecInteractionNotAllowed].contains(status) ? status : nil
     }
 
     // Ported from the removed AuthReauthFlowTests (2026-12-02); ids are now unique per profile.

@@ -247,7 +247,7 @@ enum CalendarManualFollowStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(Payload(version: payloadVersion, items: items)) else { return false }
-        return LargePayloadStore.write(data, key: key, directory: storageDirectory)
+        return LargePayloadStore.write(data, key: key, directory: storageDirectory, owner: profileID)
     }
 
     nonisolated private static func storageKey(_ profileID: String) -> String {

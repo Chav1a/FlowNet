@@ -218,7 +218,7 @@ enum BingeGroupStore {
             return true
         }
         guard let data = try? JSONEncoder().encode(bounded) else { return false }
-        return LargePayloadStore.write(data, key: key, directory: storageDirectoryName)
+        return LargePayloadStore.write(data, key: key, directory: storageDirectoryName, owner: profileId)
     }
 
     private static func defaults(for profileId: String?) -> UserDefaults {

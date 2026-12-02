@@ -40,6 +40,8 @@ REQUIRED_SUITES = [
     # FlowNet: independent local profiles (Main protected, unique ids, full deletion), the one-time
     # clean slate, App Style.
     "FlowNetProfileTests",
+    # FlowNet: a deleted profile's data can't come back (retired ids, guarded writes, launch sweep).
+    "FlowNetProfileRetirementTests",
     "FlowNetFreshStartTests",
     "FlowNetBrandingTests",
     "FlowNetBuiltInUsenetDiscoveryTests",

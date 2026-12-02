@@ -352,7 +352,7 @@ enum RemoteLibraryStore {
         revisionKey: RevisionKey,
         incrementsRevision: Bool
     ) -> Bool {
-        guard LargePayloadStore.write(data, key: key, directory: storageDirectoryName) else { return false }
+        guard LargePayloadStore.write(data, key: key, directory: storageDirectoryName, owner: profileId) else { return false }
         if incrementsRevision {
             advanceRevision(for: revisionKey)
         }

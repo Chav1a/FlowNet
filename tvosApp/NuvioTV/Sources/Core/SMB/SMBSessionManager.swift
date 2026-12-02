@@ -176,6 +176,8 @@ final class SMBSessionManager: ObservableObject {
         guard let browser = browsers[server.id] else { return }
         scanTasks[server.id]?.cancel()
         scanStates[server.id] = .scanning(found: 0, currentPath: "")
+        // Fork (FlowNet TV): the titles and the scan date belong to the profile the scan started in.
+        let profileID = ProfileSettings.activeProfileID
 
         scanTasks[server.id] = Task { [weak self] in
             guard let self else { return }
@@ -192,6 +194,10 @@ final class SMBSessionManager: ObservableObject {
 
                 let resolution = await SMBLibraryResolver.resolve(scanResult.files, serverID: server.id)
                 try Task.checkCancellation()
+                guard ProfileSettings.activeProfileID == profileID else {
+                    self.scanStates[server.id] = .idle
+                    return
+                }
 
                 SMBLibraryIndex.shared.replace(titles: resolution.titles, forServerID: server.id)
 

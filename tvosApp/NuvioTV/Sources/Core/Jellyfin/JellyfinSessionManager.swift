@@ -103,10 +103,13 @@ final class JellyfinSyncCheckpointStore: @unchecked Sendable {
     private static let directory = "jellyfinSyncCheckpoints"
     private static let lock = NSRecursiveLock()
     private let key: String
+    /// Fork (FlowNet TV): the profile the sync runs for; nothing is saved once it is deleted.
+    private let owner: String
     private var checkpoint: JellyfinSyncCheckpoint
 
     init(identity: JellyfinSyncCheckpoint.Identity) throws {
         key = Self.checkpointKey(profileID: identity.profileID, serverID: identity.serverID)
+        owner = identity.profileID
         Self.lock.lock()
         defer { Self.lock.unlock() }
         Self.removeLegacyPages()
@@ -153,7 +156,7 @@ final class JellyfinSyncCheckpointStore: @unchecked Sendable {
 
         let pageKey = Self.pageKey(key: key, runID: checkpoint.runID, entity: entity, startIndex: page.startIndex)
         let pageData = try JSONEncoder().encode(page.items)
-        guard LargePayloadStore.write(pageData, key: pageKey, directory: Self.directory) else {
+        guard LargePayloadStore.write(pageData, key: pageKey, directory: Self.directory, owner: owner) else {
             throw StoreError.persistenceFailed
         }
 
@@ -243,7 +246,7 @@ final class JellyfinSyncCheckpointStore: @unchecked Sendable {
 
     private func persist(_ value: JellyfinSyncCheckpoint) throws {
         let data = try JSONEncoder().encode(value)
-        guard LargePayloadStore.write(data, key: key, directory: Self.directory) else {
+        guard LargePayloadStore.write(data, key: key, directory: Self.directory, owner: owner) else {
             throw StoreError.persistenceFailed
         }
     }

@@ -144,7 +144,10 @@ final class PlexSessionManager: ObservableObject {
     func refreshServers() async throws {
         let token = PlexCredentialStore.accountToken()
         guard !token.isEmpty else { return }
+        // Fork (FlowNet TV): the servers and their tokens belong to the profile that asked.
+        let profileID = activeProfileID
         let resources = try await servers(accountToken: token)
+        guard activeProfileID == profileID else { return }
         PlexServerStore.shared.merge(resources)
     }
 
@@ -178,7 +181,10 @@ final class PlexSessionManager: ObservableObject {
     /// Acts as another member of the Plex Home from now on: their library
     /// access, their watch state, and their resume positions.
     func switchHomeUser(_ user: PlexClient.HomeUser, pin: String?) async throws {
+        let profileID = activeProfileID
         let token = try await PlexClient.switchHomeUser(user, pin: pin, accountToken: PlexCredentialStore.ownerToken())
+        // Fork (FlowNet TV): the new user belongs to the profile that chose it.
+        guard activeProfileID == profileID else { throw CancellationError() }
         let store = PlexServerStore.shared
         for server in store.servers {
             disconnect(server)
@@ -226,7 +232,9 @@ final class PlexSessionManager: ObservableObject {
     /// switch, then a background sync for servers that are due.
     func connectAll(autoSync: Bool = true) async {
         guard PlexServerStore.shared.isSignedIn else { return }
+        let profileID = activeProfileID
         let resources = try? await servers(accountToken: PlexCredentialStore.accountToken())
+        guard activeProfileID == profileID else { return }
         if let resources { PlexServerStore.shared.merge(resources) }
         await withTaskGroup(of: Void.self) { group in
             for server in PlexServerStore.shared.servers {
