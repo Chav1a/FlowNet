@@ -504,54 +504,37 @@ final class SceneCoordinator: ObservableObject {
         // Capture shares the same single-flight owner as recognition. This prevents concurrent
         // AVPlayerItemVideoOutput probes while the native provider is waiting for a displayed frame.
         analysisTask = Task { @MainActor [weak self, context, requestedTime, gen, isPaused, analysisID, candidates, currentSubtitle, providerWasSupported, frameProvider, actorRecognition, resultCache, sourceTime] in
+            // Whether this is still the analysis the open panel wants.
+            func isCurrent() -> Bool {
+                self?.frameAnalysisIsCurrent(
+                    id: analysisID,
+                    generation: gen,
+                    context: context,
+                    providerWasSupported: providerWasSupported
+                ) == true
+            }
             defer {
                 Task { @MainActor [weak self] in
                     self?.finishFrameAnalysis(id: analysisID)
                 }
             }
-            guard self?.frameAnalysisIsCurrent(
-                id: analysisID,
-                generation: gen,
-                context: context,
-                providerWasSupported: providerWasSupported
-            ) == true else { return }
+            guard isCurrent() else { return }
 
             let frame = await frameProvider.captureCurrentFrame(maxWidth: 960, context: context)
-            guard self?.frameAnalysisIsCurrent(
-                id: analysisID,
-                generation: gen,
-                context: context,
-                providerWasSupported: providerWasSupported
-            ) == true else { return }
+            guard isCurrent() else { return }
 
             guard let frame else {
                 print("[Scene] ⚠️ Frame capture returned nil (isSupported=\(frameProvider.isSupported), message=\(frameProvider.capabilityMessage ?? "none"))")
                 if !providerWasSupported {
-                    guard let self,
-                          self.frameAnalysisIsCurrent(
-                            id: analysisID,
-                            generation: gen,
-                            context: context,
-                            providerWasSupported: providerWasSupported
-                          ) else { return }
+                    guard let self, isCurrent() else { return }
                     let msg = frameProvider.capabilityMessage ?? "Frame capture unsupported"
                     self.updateActorStatus(.unavailable(reason: msg))
                 }
                 guard let timelineMatch = await resultCache.findTimelineInterval(
                     for: context,
                     sourceTime: requestedTime
-                ), self?.frameAnalysisIsCurrent(
-                    id: analysisID,
-                    generation: gen,
-                    context: context,
-                    providerWasSupported: providerWasSupported
-                ) == true else {
-                    if let self, self.frameAnalysisIsCurrent(
-                        id: analysisID,
-                        generation: gen,
-                        context: context,
-                        providerWasSupported: providerWasSupported
-                    ) {
+                ), isCurrent() else {
+                    if let self, isCurrent() {
                         let activeTracked = await self.actorRecognition.currentTrackedActors(at: requestedTime)
                         if !activeTracked.isEmpty {
                             self.updateActorStatus(.recognized(activeTracked))
@@ -562,21 +545,10 @@ final class SceneCoordinator: ObservableObject {
                     return
                 }
                 for actor in timelineMatch.actors {
-                    guard self?.frameAnalysisIsCurrent(
-                        id: analysisID,
-                        generation: gen,
-                        context: context,
-                        providerWasSupported: providerWasSupported
-                    ) == true else { return }
+                    guard isCurrent() else { return }
                     await actorRecognition.recordConfirmedActor(actor, at: requestedTime)
                 }
-                guard let self,
-                      self.frameAnalysisIsCurrent(
-                    id: analysisID,
-                    generation: gen,
-                    context: context,
-                    providerWasSupported: providerWasSupported
-                      ) else { return }
+                guard let self, isCurrent() else { return }
                 self.updateActorStatus(.recognized(timelineMatch.actors))
                 return
             }
@@ -588,12 +560,7 @@ final class SceneCoordinator: ObservableObject {
                abs(time - previousTime) < 0.01 {
                 return
             }
-            guard self?.frameAnalysisIsCurrent(
-                id: analysisID,
-                generation: gen,
-                context: context,
-                providerWasSupported: providerWasSupported
-            ) == true else { return }
+            guard isCurrent() else { return }
             self?.lastAnalyzedFrameSourceTime = time
             let captureDetails = frame.captureDiagnostics.map { " capture={\($0)}" } ?? ""
             print("[Scene] Captured frame (\(frame.pixelSize.width)x\(frame.pixelSize.height)) at \(time)s (candidates: \(candidates.count))\(captureDetails)")
@@ -605,67 +572,32 @@ final class SceneCoordinator: ObservableObject {
                 isPaused: isPaused,
                 activeSubtitleText: currentSubtitle
             )
-            guard self?.frameAnalysisIsCurrent(
-                id: analysisID,
-                generation: gen,
-                context: context,
-                providerWasSupported: providerWasSupported
-            ) == true else { return }
+            guard isCurrent() else { return }
             // Fall back to or augment with verified timeline interval
             var resolvedStatus = status
             if case .noMatch = status {
                 if let timelineMatch = await resultCache.findTimelineInterval(for: context, sourceTime: time) {
-                    guard self?.frameAnalysisIsCurrent(
-                        id: analysisID,
-                        generation: gen,
-                        context: context,
-                        providerWasSupported: providerWasSupported
-                    ) == true else { return }
+                    guard isCurrent() else { return }
                     for actor in timelineMatch.actors {
-                        guard self?.frameAnalysisIsCurrent(
-                            id: analysisID,
-                            generation: gen,
-                            context: context,
-                            providerWasSupported: providerWasSupported
-                        ) == true else { return }
+                        guard isCurrent() else { return }
                         await actorRecognition.recordConfirmedActor(actor, at: time)
                     }
                     resolvedStatus = .recognized(timelineMatch.actors)
                 }
             } else if case .unavailable = status {
                 if let timelineMatch = await resultCache.findTimelineInterval(for: context, sourceTime: time) {
-                    guard self?.frameAnalysisIsCurrent(
-                        id: analysisID,
-                        generation: gen,
-                        context: context,
-                        providerWasSupported: providerWasSupported
-                    ) == true else { return }
+                    guard isCurrent() else { return }
                     for actor in timelineMatch.actors {
-                        guard self?.frameAnalysisIsCurrent(
-                            id: analysisID,
-                            generation: gen,
-                            context: context,
-                            providerWasSupported: providerWasSupported
-                        ) == true else { return }
+                        guard isCurrent() else { return }
                         await actorRecognition.recordConfirmedActor(actor, at: time)
                     }
                     resolvedStatus = .recognized(timelineMatch.actors)
                 }
             } else if case .recognized(let visualActors) = status {
                 if let timelineMatch = await resultCache.findTimelineInterval(for: context, sourceTime: time) {
-                    guard self?.frameAnalysisIsCurrent(
-                        id: analysisID,
-                        generation: gen,
-                        context: context,
-                        providerWasSupported: providerWasSupported
-                    ) == true else { return }
+                    guard isCurrent() else { return }
                     for actor in timelineMatch.actors {
-                        guard self?.frameAnalysisIsCurrent(
-                            id: analysisID,
-                            generation: gen,
-                            context: context,
-                            providerWasSupported: providerWasSupported
-                        ) == true else { return }
+                        guard isCurrent() else { return }
                         await actorRecognition.recordConfirmedActor(actor, at: time)
                     }
                     var combinedActors = visualActors
@@ -679,13 +611,7 @@ final class SceneCoordinator: ObservableObject {
             }
 
             let finalStatus = resolvedStatus
-            guard let self,
-                  self.frameAnalysisIsCurrent(
-                id: analysisID,
-                generation: gen,
-                context: context,
-                providerWasSupported: providerWasSupported
-                  ), abs(sourceTime() - time) <= 15.0 else { return }
+            guard let self, isCurrent(), abs(sourceTime() - time) <= 15.0 else { return }
 
             // Do not clobber recognized actors during transient analyzing frames
             if case .analyzing = finalStatus, !self.currentSnapshot.actors.isEmpty {
