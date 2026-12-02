@@ -191,7 +191,7 @@ final class PluginHTTPServerCore: @unchecked Sendable {
         queue.async {
             self.onState = onState
             self.onActivity = onActivity
-            guard let host = fixedHost ?? Self.localIPv4Address() else {
+            guard let host = fixedHost ?? LocalNetworkAddress.ipv4() else {
                 self.finish(.failed("The Apple TV has no local network address. Is it connected to Wi-Fi or Ethernet?"))
                 return
             }
@@ -429,29 +429,6 @@ final class PluginHTTPServerCore: @unchecked Sendable {
         case 504: return "Gateway Timeout"
         default: return status < 400 ? "OK" : "Error"
         }
-    }
-
-    static func localIPv4Address() -> String? {
-        var interfaces: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&interfaces) == 0 else { return nil }
-        defer { freeifaddrs(interfaces) }
-        var next = interfaces
-        while let item = next {
-            defer { next = item.pointee.ifa_next }
-            let info = item.pointee
-            guard let address = info.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
-                  info.ifa_flags & UInt32(IFF_UP) != 0,
-                  info.ifa_flags & UInt32(IFF_LOOPBACK) == 0,
-                  String(cString: info.ifa_name).hasPrefix("en") else { continue }
-            let result: String? = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { pointer in
-                var ip = pointer.pointee.sin_addr
-                var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-                guard inet_ntop(AF_INET, &ip, &buffer, socklen_t(buffer.count)) != nil else { return nil }
-                return String(cString: buffer)
-            }
-            if let result { return result }
-        }
-        return nil
     }
 }
 

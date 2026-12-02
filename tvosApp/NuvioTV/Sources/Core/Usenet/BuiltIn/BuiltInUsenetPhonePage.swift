@@ -77,7 +77,7 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
             self.backend = .live(profileScope: profileScope)
             self.contextGeneration = FlowNetAccountContext.generation
             changed(.starting)
-            guard let host = Self.localIPv4Address() else { return changed(.failed) }
+            guard let host = LocalNetworkAddress.ipv4() else { return changed(.failed) }
             let parameters = NWParameters.tcp
             parameters.allowLocalEndpointReuse = true
             let listener = (try? NWListener(using: parameters, on: NWEndpoint.Port(rawValue: Self.preferredPort)!))
@@ -262,27 +262,5 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
         }
         let reply = await BuiltInUsenetPhoneAPI.handle(method: request.method, path: request.path, body: request.body, backend: backend)
         return (reply.status, reply.status == 404 ? "text/plain" : "application/json; charset=utf-8", reply.body)
-    }
-
-    private static func localIPv4Address() -> String? {
-        var interfaces: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&interfaces) == 0 else { return nil }
-        defer { freeifaddrs(interfaces) }
-        var next = interfaces
-        while let item = next {
-            defer { next = item.pointee.ifa_next }
-            let info = item.pointee
-            guard let address = info.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
-                  info.ifa_flags & UInt32(IFF_UP) != 0, info.ifa_flags & UInt32(IFF_LOOPBACK) == 0,
-                  String(cString: info.ifa_name).hasPrefix("en") else { continue }
-            let result: String? = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { pointer in
-                var ip = pointer.pointee.sin_addr
-                var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-                guard inet_ntop(AF_INET, &ip, &buffer, socklen_t(buffer.count)) != nil else { return nil }
-                return String(cString: buffer)
-            }
-            if let result { return result }
-        }
-        return nil
     }
 }
