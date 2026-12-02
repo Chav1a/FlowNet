@@ -51,9 +51,9 @@ projects' authorship, licensing and contributions.
 - **Per-profile settings** for indexers and sorting.
 - **Inherited from NuvioTVOS:** the AetherEngine player with MPVKit fallback; Stremio-compatible
   add-ons and plugins; Plex, Jellyfin, SMB and IPTV; TMDB and anime metadata; Trakt, Simkl,
-  MDBList, WeTrakr, AniList and MyAnimeList; Nuvio Account sync, Watch Party and Top Shelf.
-- **Your choice of account:** sign in to a Nuvio Account to sync across your devices, or use a
-  Local Account, with every feature and multiple profiles, without signing in.
+  MDBList, WeTrakr, AniList and MyAnimeList; and Top Shelf.
+- **Local profiles, no account:** a protected Main profile and further profiles, each with its own
+  settings, library and history. Nothing to sign in to.
 
 Set it up in **Settings → Integrations → Usenet**.
 
@@ -75,10 +75,9 @@ when they fit.
 
 The IPA (`FlowNet-tvOS-X.Y.Z-unsigned.ipa`) is unsigned. Since 1.0.1 FlowNet has its own bundle
 identifier (`chav1a.flownet`), so it installs as a separate app beside NuvioTVOS and FlowNet TV
-1.0.0. The Top Shelf needs the App Group `group.chav1a.flownet` in your signing profile. On first
-launch, choose a Nuvio Account or a Local Account. Coming from 1.0.0, sign in to your Nuvio
-Account to bring back your synced profiles, add-ons and library; see the 1.0.1 release notes for
-what to set up again.
+1.0.0. The Top Shelf needs the App Group `group.chav1a.flownet` in your signing profile. The first
+launch after an earlier FlowNet build starts fresh: what the app kept on the Apple TV is removed
+once, and nothing is imported from a Nuvio Account or a Local Account.
 
 ## Acknowledgments
 

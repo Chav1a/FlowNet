@@ -23,31 +23,37 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
   and the `flownet` URL scheme (Top Shelf cards and external-player callbacks). FlowNet installs
   beside NuvioTVOS and FlowNet TV 1.0.0 (`com.pyksel.nuviotvos`) and doesn't claim NuvioTVOS's
   `nuvio-tv` scheme; it still opens Nuvio's and Stremio's add-on links (`nuvio`,
-  `com.nuvio.app.tv`, `stremio`). Settings keys, sync formats and Keychain service names are
-  unchanged, so Nuvio Account sync works as before.
+  `com.nuvio.app.tv`, `stremio`). Settings keys and Keychain service names are upstream's.
 - **Branding:** display name "FlowNet" (`Info.plist`), app icon, Top Shelf images and splash
-  (generated from `.github/fork/branding/`). FlowNet always uses its own splash, welcome and profile
-  loading screens; the Nuvio sign-in keeps the Nuvio name because it signs in to that service.
-- **Account choice (since 1.0.1):** after the splash, the welcome screen
-  (`UI/Auth/FlowNetWelcomeView.swift`) offers **Nuvio Account** (the existing Nuvio sign-in and
-  sync, unchanged) or **Local Account** (upstream's "continue without account", with a primary
-  profile, Main). The mode (`Core/Accounts/FlowNetAccountMode.swift`) follows the session: existing
-  sessions stay Nuvio Accounts. With Local Account, Nuvio sync and iCloud settings sync don't run
-  (guards in `NuvioSyncService` and `ICloudSettingsSyncManager`, not only in the interface),
-  Continue Watching and Library sources read "Local", and Settings → Account can delete a
-  non-primary profile with its data. Choosing Nuvio Account sets the Local Account aside
-  (`Core/Accounts/LocalAccountArchive.swift`): its settings are copied to separate archive domains,
-  the contents of its data folders move to an archive folder (folders the app can't write to, such
-  as Application Support and Documents on a physical Apple TV, can't hold its data and stay as
-  they are) and its Keychain items move under an archive service name, then the sign-out reset clears the live storage. Only one account is ever live, so profile
-  ids can't collide, nothing is merged or uploaded, and sync, iCloud and the sign-out reset never
-  see the archive. Choosing Local Account again (after a sign-out, or Back on the sign-in) brings
-  it back as it was. Each step is recorded; an interrupted switch is finished or undone at launch.
+  (generated from `.github/fork/branding/`). FlowNet always uses its own splash and profile screens.
+- **Independence (2026-12-02):** FlowNet has no account and no backend of its own or Nuvio's.
+  - **Removed:** Nuvio Account (sign-in, QR sign-in, self-hosted servers, session refresh and
+    re-authentication), Nuvio Sync of profiles, settings, add-ons, plugins, library, collections,
+    watch progress and Usenet servers, Nuvio-hosted avatars and profile backgrounds, the welcome
+    screen with its Nuvio Account / Local Account choice and the Local Account archive, Watch
+    Party, and supabase-swift (only Nuvio Sync's realtime updates used it).
+  - **Profiles** (`DomainModels.swift`, `UI/Profile/`) are local. Main (id `1`) always exists and
+    can't be deleted; every other profile gets a new UUID, so an id is never reused. A new profile
+    starts empty: nothing is copied from Main or from settings outside the profile. Deleting a
+    profile removes its settings, library, watch history, Continue Watching, collections, calendar
+    follows, IPTV sources, built-in Usenet configuration, AniList and MyAnimeList sign-ins and PIN
+    (`ProfileDataEraser`), and `ProfileContextGeneration` invalidates work still running for it.
+    Avatars are monograms in a choice of eight colours, drawn on the Apple TV.
+  - **Fresh start** (`Core/Accounts/FlowNetFreshStart.swift`): the first launch of this build on
+    an Apple TV that ran an earlier one removes, once and before any profile is read, what the
+    app kept on the device: its preferences, its files and the App Group's, and its device-only
+    Keychain items. Nothing from a Nuvio Account or a Local Account is imported. iCloud Keychain
+    items and iCloud key-value data are left alone.
+  - **iCloud Settings Sync** runs only for Main (`ICloudSettingsSyncManager.isActive`) and never
+    carries another profile's settings. Built-in Usenet's Newznab configuration, API keys
+    included, is never in its payload (`NewznabCloudSync`, one iCloud Keychain item); until it is
+    bound to Main, nothing sets its identity, so it stays idle.
+  - The Newznab phone page serves only the home network and stops when the app leaves the
+    foreground or the profile changes.
 - **App Style:** Settings → Appearance → App Style holds only the App Icon picker: the FlowNet logo
   in six colourways (`make-icon-variants.ps1`). Upstream's Nuvio Android TV Styling (Nuvio Icon
   Sidebar, Continue Watching Perish Animation and Nuvio Branding, with its banner, sign-in and
-  loading screens) is removed; values earlier builds stored are ignored, and the account settings
-  payload never contained them.
+  loading screens) is removed.
 - **About:** without the "Engine Core: Pure Swift" row.
 - **Announcements:** read from this repository's `announcements.json` (ANNOUNCEMENTS.md).
 - **Removed integrations:** native torrent playback (LibTorrentEngine), Real-Debrid, TorBox,
@@ -58,31 +64,19 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
   - **What stays is needed for compatibility:**
     - add-on torrent and debrid streams are still recognised, shown as unplayable and skipped,
       through `TorrentSourceParser`, `NuvioStream.isDebridResolvable` and `isTorrentStream`;
-    - `DebridProviderKind` and `DebridCredentials` read stored debrid values so the Nuvio account
-      sync carries them through unchanged;
-    - the account's `tvos_aio_settings` feature is pulled and pushed back as it was;
+    - `DebridProviderKind` and `DebridCredentials` read stored debrid values (kept for the Nuvio
+      account sync, which is removed; they go with generic add-on playback);
     - `AIOStreamsHost.isAIOAddon` makes the stream list skip a leftover local AIOStreams address;
     - `PluginScraperRecord.throughAIO` keeps stored plugin records intact;
     - saved P2P settings are left untouched.
   - **The debrid Cloud Library is removed** too (2026-11-30): its screen, the Library tab, its
-    playback origin, service, models and tests. The account's `cloud_library_enabled` debrid value
-    still round-trips through the Nuvio sync (`SettingsKey.cloudLibraryEnabled`).
+    playback origin, service, models and tests.
   - **Shared helpers kept:** the torrent folder still holds what Usenet streaming and the playback
     cache server use (`NetworkIO`, `OnceGate`, `TorrentStreamServer.mimeType`,
     `TorrentEngineError`). Usenet releases use `DebridVideo`.
   - **Still working:** external add-ons, including hosted AIOStreams.
   - **Home still reloads plugin catalogs** when the plugins are turned on or off
     (`PluginStore.catalogsChangedNotification`).
-- **Account ownership (1.0.1):** only one account's data is ever live. Change Account works both
-  ways: the Local Account and the Nuvio Account (session included, never revoked) each have an
-  archive slot (`LocalAccountArchive.shared`, `.nuvio`); Sign Out still deletes the session and the
-  account's live data. On the first launch after a reinstall, Keychain items a previous install left
-  (which outlive the app, and which a new profile reusing an id such as Main would otherwise read)
-  are quarantined under `flownet.orphaned|`, kept but read by nothing. iCloud Settings Sync runs
-  only in a Nuvio Account; built-in Usenet's Newznab configuration, API keys included, syncs
-  through it as one iCloud Keychain item per Nuvio account (hashed) and profile number
-  (`NewznabCloudSync`), never in the iCloud settings payload. The Newznab phone page serves only
-  the home network and stops when the app leaves the foreground or the profile or account changes.
 - **Built-in Usenet readiness:** Settings and stream discovery share one answer
   (`BuiltInUsenetReadiness`): the Built-in Usenet switch, an enabled server and an enabled indexer.
   Built-in Usenet never needs a stream add-on; when it is set up but can't search, the stream list
@@ -108,8 +102,7 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
   - 1,223 localization keys that nothing looks up, removed from all 38 languages. Keys are
     looked up by exact name, and every key built at runtime was traced and kept.
 
-  All of it stays in Git history, for example at `v1.0.1`. Watch Party itself is a working
-  feature and stays.
+  All of it stays in Git history, for example at `v1.0.1`.
 
 Changed upstream files are marked `Fork (FlowNet TV)` or `Fork (Chav1a/NuvioTVOS)`. The main ones
 are the Settings screens (`UI/Settings/`, one `SettingsView.swift` until 2026-12), `DetailsScreen.swift`, `StreamsRepository.swift`, `UsenetSettings.swift`,

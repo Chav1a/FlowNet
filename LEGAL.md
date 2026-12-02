@@ -14,8 +14,7 @@ independent of FlowNet. While you watch, media is buffered temporarily on the Ap
 and a Usenet read-ahead cache deleted when the stream ends). FlowNet has no torrent client.
 
 Use FlowNet only for content you own or are otherwise authorized to access, and follow the
-laws and the terms of the services you use. You are responsible for the sources you add and for
-what you share in a Watch Party, whose members receive the link of the source you play.
+laws and the terms of the services you use. You are responsible for the sources you add.
 
 ## No warranty
 
