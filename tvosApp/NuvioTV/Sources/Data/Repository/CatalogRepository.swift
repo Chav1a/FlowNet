@@ -1945,16 +1945,9 @@ final class CinemetaCatalogRepository: CatalogRepository {
                     }
 
                     let meta = await TmdbDetailsService.localizedMetadata(for: rawMeta)
-                    var resolvedResult = meta
-                    if resolvedResult.imdbId == nil {
-                        resolvedResult = resolvedResult.withImdbId(resolvedCanonicalImdbID)
-                    }
-                    if resolvedResult.tmdbId == nil, id.hasPrefix("tmdb:"), let tmdbNum = Int(id.dropFirst(5)) {
-                        resolvedResult = resolvedResult.withTmdbId(tmdbNum)
-                    }
-                    if let imdb = resolvedResult.imdbId, imdb.hasPrefix("tt"), id.hasPrefix("tmdb:"), let tmdbNum = Int(id.dropFirst(5)) {
-                        Self.cacheImdb(imdb, forTmdbId: tmdbNum, type: metaType)
-                    }
+                    let resolvedResult = Self.carryingRequestedIDs(
+                        meta, requestedID: id, canonicalImdbID: resolvedCanonicalImdbID, metaType: metaType
+                    )
                     cacheMetadata(resolvedResult, requestedID: id, context: metadataContext)
                     return resolvedResult
                 } catch {
@@ -1965,16 +1958,10 @@ final class CinemetaCatalogRepository: CatalogRepository {
 
         // If no /meta endpoint returned a response, check if the item was already cached from a catalog
         if let cached = cachedMetadata(for: id) ?? cachedMetadata(for: resolvedId) {
-            var localized = await TmdbDetailsService.localizedMetadata(for: cached)
-            if localized.imdbId == nil, let resolvedCanonicalImdbID {
-                localized = localized.withImdbId(resolvedCanonicalImdbID)
-            }
-            if localized.tmdbId == nil, id.hasPrefix("tmdb:"), let tmdbNum = Int(id.dropFirst(5)) {
-                localized = localized.withTmdbId(tmdbNum)
-            }
-            if let imdb = localized.imdbId, imdb.hasPrefix("tt"), id.hasPrefix("tmdb:"), let tmdbNum = Int(id.dropFirst(5)) {
-                Self.cacheImdb(imdb, forTmdbId: tmdbNum, type: metaType)
-            }
+            let localized = Self.carryingRequestedIDs(
+                await TmdbDetailsService.localizedMetadata(for: cached),
+                requestedID: id, canonicalImdbID: resolvedCanonicalImdbID, metaType: metaType
+            )
             cacheMetadata(localized, requestedID: id, context: metadataContext)
             return localized
         }
@@ -2015,6 +2002,29 @@ final class CinemetaCatalogRepository: CatalogRepository {
         }
 
         throw lastError ?? URLError(.badServerResponse)
+    }
+
+    /// Fork (FlowNet TV): the ids a loaded title must keep from the request (both metadata paths
+    /// wrote this out): the resolved IMDb id when it has none, the TMDB id of a `tmdb:` request,
+    /// and the TMDB → IMDb pair remembered for later requests.
+    private static func carryingRequestedIDs(
+        _ meta: NuvioMeta,
+        requestedID id: String,
+        canonicalImdbID: String?,
+        metaType: String
+    ) -> NuvioMeta {
+        var result = meta
+        if result.imdbId == nil, let canonicalImdbID {
+            result = result.withImdbId(canonicalImdbID)
+        }
+        let requestedTmdbID = id.hasPrefix("tmdb:") ? Int(id.dropFirst(5)) : nil
+        if result.tmdbId == nil, let requestedTmdbID {
+            result = result.withTmdbId(requestedTmdbID)
+        }
+        if let imdb = result.imdbId, imdb.hasPrefix("tt"), let requestedTmdbID {
+            cacheImdb(imdb, forTmdbId: requestedTmdbID, type: metaType)
+        }
+        return result
     }
 
     static func cinemetaMetadataTypesToTry(primaryType: String, canonicalImdbID: String?) -> [String] {
