@@ -206,6 +206,7 @@ final class PictureInPictureManager: NSObject, ObservableObject {
 
     private func rebuildPipControllerIfNeeded() {
         guard isPictureInPictureSupported, let controller = activeAetherController else { return }
+        let mark = sessionGeneration
         guard !pipStartState.isInProgress else { return } // Preserve the source during AVKit startup too.
 
         let engine = controller.engine

@@ -4352,18 +4352,9 @@ class PlayerViewModel: ObservableObject {
         playerController.pausePlayback()
         saveProgress(force: true, eventAction: .pause)
         isAwaitingStreamStart = false
-        if preservingPictureInPicture {
-            // Preserve the existing non-Party teardown path.
-            playerController.destroyPlayer()
-            aetherController?.destroyPlayer()
-            PictureInPictureManager.shared.invalidateSession()
-        } else if PictureInPictureManager.shared.activeCoordinator === sessionCoordinator {
-            // Progress was saved above, before invalidation stops the owned coordinator.
-            PictureInPictureManager.shared.invalidateSession()
-        } else {
-            // Never invalidate another playback's PiP. Also releases this coordinator's cache/wake lock.
-            sessionCoordinator.stopAll()
-        }
+        playerController.destroyPlayer()
+        aetherController?.destroyPlayer()
+        PictureInPictureManager.shared.invalidateSession()
         postPlayController.stop()
         sceneCoordinator.resetSession()
         status = .idle
