@@ -4682,13 +4682,22 @@ enum ContinueWatchingStore {
                     return
                 }
 
+                // Fork (FlowNet TV): the file is written beside its destination and moved into
+                // place only while this write is still current, under the lock. Written straight
+                // to `url`, a write that an eviction or erase had overtaken put the file back
+                // until it noticed and deleted it, and a reader in between cached the stale row.
+                // Deleting `url` on noticing could also take a newer write's file with it.
+                let staged = url.appendingPathExtension("pending-\(generation)")
                 do {
-                    try writeAndVerify(data, to: url)
+                    try writeAndVerify(data, to: staged)
 
-                    let isStillCurrent = cacheLock.withLock { () -> Bool in
+                    let isStillCurrent = try cacheLock.withLock { () throws -> Bool in
                         guard writeGeneration == generation, cachedKey == key else {
-                            try? FileManager.default.removeItem(at: url)
+                            try? FileManager.default.removeItem(at: staged)
                             return false
+                        }
+                        guard rename(staged.path, url.path) == 0 else {
+                            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
                         }
                         cachedData = data
                         persistenceDiagnostic = "Caches: \(storedItems.count) item(s), \(data.count) bytes"
@@ -4710,6 +4719,7 @@ enum ContinueWatchingStore {
 
                     writeTopShelfFeed()
                 } catch {
+                    try? FileManager.default.removeItem(at: staged)
                     invalidateCache()
                     persistenceDiagnostic = "save failed: \(diagnosticText(for: error))"
                 }
@@ -5021,8 +5031,8 @@ enum ContinueWatchingStore {
     /// the ledger untouched. Exists so the recovery path is actually covered.
     ///
     /// The cache is invalidated before the file is removed. A save still
-    /// writing in the background then sees a stale generation after its write
-    /// and deletes its own file. In the other order, a save could write the file
+    /// writing in the background then finds its generation stale and never
+    /// moves its file into place. In the other order, a save could put the file
     /// back after it was removed and still pass that check.
     static func simulateStorageEvictionForTesting() {
         invalidateCache()
