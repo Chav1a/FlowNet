@@ -62,11 +62,9 @@ Resolved by the build; exact revisions in the release's `Package.resolved`.
 | Package | Used for | License |
 |---|---|---|
 | swift-ass-renderer, with swift-libass 1.4.0 (libass, FreeType, FriBidi, HarfBuzz, Fontconfig, libpng) and combine-schedulers | ASS/SSA subtitles | MIT; libass ISC; FreeType License; FriBidi LGPL-2.1; HarfBuzz MIT; Fontconfig permissive license; PNG Reference Library License |
-| swift-http-types, swift-clocks, swift-concurrency-extras, xctest-dynamic-overlay and swift-issue-reporting | Resolved with the package graph after supabase-swift (Nuvio Sync) was removed; pruned once the build shows them unused | MIT; Apache-2.0 (swift-http-types) |
+| swift-concurrency-extras and swift-issue-reporting | Required by combine-schedulers (swift-ass-renderer) | MIT |
 | SwiftSoup | HTML parsing for plugins | MIT |
 | SMBClient, LibDovi, LibTrueHD | see the playback table | |
-
-The build also resolves swift-crypto and swift-asn1 for other products in the package graph.
 
 ## Other bundled material
 
