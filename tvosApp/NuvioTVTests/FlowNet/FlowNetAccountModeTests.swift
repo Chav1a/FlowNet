@@ -1,7 +1,7 @@
 import XCTest
 @testable import NuvioTV
 
-/// Fork (FlowNet): the welcome screen's account choice. Nuvio Account keeps the existing sign-in
+/// Fork (FlowNet TV): the welcome screen's account choice. Nuvio Account keeps the existing sign-in
 /// and sync; Local Account uses every feature from this Apple TV's own storage, with its own
 /// profiles (Main first), Local Continue Watching and Library sources, and no Nuvio or iCloud sync.
 final class FlowNetAccountModeTests: XCTestCase {
@@ -181,7 +181,7 @@ final class FlowNetAccountModeTests: XCTestCase {
     }
 }
 
-/// Fork (FlowNet): Local Account profiles, on the existing profile storage.
+/// Fork (FlowNet TV): Local Account profiles, on the existing profile storage.
 @MainActor
 final class FlowNetLocalProfileTests: XCTestCase {
     private static let standardKeys = [

@@ -4,7 +4,7 @@ import os
 
 private let archiveLog = Logger(subsystem: "chav1a.flownet", category: "localAccountArchive")
 
-/// Fork (FlowNet): keeps a Local Account on this Apple TV while a Nuvio Account is in use, and
+/// Fork (FlowNet TV): keeps a Local Account on this Apple TV while a Nuvio Account is in use, and
 /// brings it back when Local Account is chosen again.
 ///
 /// Only one account's data is ever live. Choosing Nuvio Account sets the Local Account aside, and
@@ -217,7 +217,7 @@ final class LocalAccountArchive {
         }
     }
 
-    /// Fork (FlowNet): the first launch after a reinstall. Deleting an app keeps its Keychain items
+    /// Fork (FlowNet TV): the first launch after a reinstall. Deleting an app keeps its Keychain items
     /// but not its settings, so items a previous install left (profile-scoped sign-ins and keys, a
     /// Nuvio profile's Newznab indexers, set-aside accounts) belong to no account of this install:
     /// a new profile reusing an id, such as Local Account's Main, would otherwise read them. They are
@@ -409,7 +409,7 @@ extension LocalAccountArchive {
                                              keptServices: [SystemLocalAccountKeychain.sessionService])
     ))
 
-    /// Fork (FlowNet): the Nuvio Account's slot, for Change Account. Its session's Keychain item goes
+    /// Fork (FlowNet TV): the Nuvio Account's slot, for Change Account. Its session's Keychain item goes
     /// with it, still valid and never revoked, so choosing Nuvio Account again brings the account
     /// back without signing in; Sign Out deletes the session as before.
     static let nuvio = LocalAccountArchive(configuration: appConfiguration(

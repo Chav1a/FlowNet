@@ -289,7 +289,7 @@ struct IntegrationSettingsView: View {
 
             if watchProgressSource != .nuvioSync {
                 SettingsToggleRow(
-                    // Fork (FlowNet): the local ledger, synced only with a Nuvio Account.
+                    // Fork (FlowNet TV): the local ledger, synced only with a Nuvio Account.
                     title: FlowNetAccountMode.isLocal
                         ? FlowNetAccountMode.localSourceLabel
                         : L10n.string("tvos_settings_nuvio_sync_scrobble", fallback: "Nuvio Sync"),

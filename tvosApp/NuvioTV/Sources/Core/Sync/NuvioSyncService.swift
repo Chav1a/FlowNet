@@ -255,7 +255,7 @@ final class NuvioSyncManager: ObservableObject {
             }
             return try await self.verifyRemoteProfilePin(profileId: profileId, pin: pin)
         }
-        // Fork (FlowNet): built-in Usenet's Newznab sync asks who is active: a signed-in Nuvio
+        // Fork (FlowNet TV): built-in Usenet's Newznab sync asks who is active: a signed-in Nuvio
         // Account's profile, by its number in the account.
         NewznabCloudSync.identityProvider = { [weak self] in self?.newznabSyncIdentity() }
         NewznabCloudSync.startObserving()
@@ -600,7 +600,7 @@ final class NuvioSyncManager: ObservableObject {
         schedulePull(force: true)
     }
 
-    /// Fork (FlowNet): the signed-in Nuvio Account and its active profile's number (1–6), for
+    /// Fork (FlowNet TV): the signed-in Nuvio Account and its active profile's number (1–6), for
     /// `NewznabCloudSync`. Nil in a Local Account, without a session, or mid profile switch.
     func newznabSyncIdentity() -> NewznabCloudSync.Identity? {
         guard FlowNetAccountMode.current == .nuvio,
@@ -617,7 +617,7 @@ final class NuvioSyncManager: ObservableObject {
         observedActiveProfileId = profileId
         lastKnownSettingsSnapshot = snapshotSettingsKeys(for: profileId)
         guard profile != nil, !isApplyingRemoteProfiles else { return }
-        // Fork (FlowNet): this profile's Newznab configuration from iCloud, when allowed.
+        // Fork (FlowNet TV): this profile's Newznab configuration from iCloud, when allowed.
         NewznabCloudSync.syncActiveProfile()
         ContinueWatchingBuilder.cancelScheduledRebuild()
         // A delayed snapshot captured the previous profile and must not resume
@@ -1255,7 +1255,7 @@ final class NuvioSyncManager: ObservableObject {
     private func ensureStillSyncing(profileId: String? = nil, accountId: String? = nil) throws {
         try Task.checkCancellation()
         guard authManager?.isAuthenticated == true else { throw CancellationError() }
-        // Fork (FlowNet): Local Account never talks to a Nuvio Account, whatever is stored.
+        // Fork (FlowNet TV): Local Account never talks to a Nuvio Account, whatever is stored.
         guard !FlowNetAccountMode.isLocal else { throw CancellationError() }
         if let accountId {
             guard let authManager,
@@ -3228,7 +3228,7 @@ final class NuvioAPIClient {
     /// Shared with Android TV's ThemeSettingsStorage.
     private static let themeSettingsFeature = "theme_settings"
     /// The built-in AIOStreams' account feature (upstream's `AIOSettingsSync.featureKey`), kept
-    /// unchanged for the user's other Nuvio apps. Fork (FlowNet): see FORK.md.
+    /// unchanged for the user's other Nuvio apps. Fork (FlowNet TV): see FORK.md.
     private static let aioSettingsFeature = "tvos_aio_settings"
 
     private let session: URLSession
@@ -3810,7 +3810,7 @@ final class NuvioAPIClient {
         let themeFeature = (mobileFeatures[Self.themeSettingsFeature] as? [String: Any])
             ?? (features[Self.themeSettingsFeature] as? [String: Any])
         let usenetFeature = features[UsenetSettingsSync.featureKey] as? [String: Any]
-        // Fork (FlowNet): the built-in AIOStreams is removed; its feature is never applied, but it still
+        // Fork (FlowNet TV): the built-in AIOStreams is removed; its feature is never applied, but it still
         // counts as a settings feature (FORK.md, "Removed integrations").
         let aioFeature = features[Self.aioSettingsFeature] as? [String: Any]
         let pluginSettingsFeature = features[PluginSettingsSync.featureKey] as? [String: Any]
@@ -4009,7 +4009,7 @@ final class NuvioAPIClient {
             state: PluginStore.loadState(scope: localProfileId),
             settings: { PluginSettingsVault.settings(scraperID: $0, profileScope: localProfileId) }
         )
-        // Fork (FlowNet): the account's AIOStreams feature goes back as pulled, for the user's other
+        // Fork (FlowNet TV): the account's AIOStreams feature goes back as pulled, for the user's other
         // Nuvio apps (as upstream's export did with nothing chosen here).
         features[Self.aioSettingsFeature] = features[Self.aioSettingsFeature] as? [String: Any]
 

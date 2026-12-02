@@ -20,7 +20,7 @@ final class AnnouncementService: ObservableObject {
     static let lastAttemptKey = "announcementsLastAttempt"
     static let cachedFeedKey = "announcementsCachedFeed"
     static let skippedIDsKey = "announcementSkippedIDs"
-    // Fork (FlowNet): FlowNet's own feed, the root announcements.json of its repository.
+    // Fork (FlowNet TV): FlowNet's own feed, the root announcements.json of its repository.
     static let feedEndpoint = URL(string: "https://raw.githubusercontent.com/\(FlowNetRelease.repository)/main/announcements.json")!
 
     private static let throttleInterval: TimeInterval = 60 * 60

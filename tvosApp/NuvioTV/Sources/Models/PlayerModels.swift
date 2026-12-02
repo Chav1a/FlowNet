@@ -356,7 +356,7 @@ enum ExternalPlayer: String, CaseIterable, Identifiable {
     static var settingsOptions: [String] { allCases.map(\.rawValue) }
 
     /// The player's app icon in Images.xcassets. The built-in player shows
-    /// the app's Home Screen icon: Fork (FlowNet) the chosen FlowNet icon.
+    /// the app's Home Screen icon: Fork (FlowNet TV) the chosen FlowNet icon.
     var iconAssetName: String {
         switch self {
         case .builtIn:
@@ -705,7 +705,7 @@ enum ExternalPlayer: String, CaseIterable, Identifiable {
 /// The return link an external player (Infuse, SenPlayer, Native Player)
 /// opens when its player closes after a handoff.
 struct ExternalPlaybackCallback: Equatable {
-    /// Fork (FlowNet): FlowNet's own URL scheme, so a player returns to FlowNet, not NuvioTVOS.
+    /// Fork (FlowNet TV): FlowNet's own URL scheme, so a player returns to FlowNet, not NuvioTVOS.
     static let scheme = "flownet"
 
     let id: String

@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import NuvioTV
 
-// Fork (FlowNet): FlowNet's own identity (since 1.0.1), read from the built app. It installs
+// Fork (FlowNet TV): FlowNet's own identity (since 1.0.1), read from the built app. It installs
 // beside NuvioTVOS and FlowNet TV 1.0.0, and its own links never open NuvioTVOS.
 final class FlowNetIdentityTests: XCTestCase {
     private func info(_ key: String) -> Any? { Bundle.main.object(forInfoDictionaryKey: key) }

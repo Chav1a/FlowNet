@@ -326,7 +326,7 @@ public class ProfileManager {
         let stored = Self.sanitizedProfiles(profiles).map { StoredProfile(from: $0) }
         let data = try JSONEncoder().encode(stored)
         if let profilesURL {
-            // Fork (FlowNet): the folder may have been set aside with a Local Account.
+            // Fork (FlowNet TV): the folder may have been set aside with a Local Account.
             try FileManager.default.createDirectory(
                 at: profilesURL.deletingLastPathComponent(), withIntermediateDirectories: true
             )
@@ -1160,7 +1160,7 @@ public class ProfileViewModel: ObservableObject {
         CollectionsStore.setActiveProfile(guest.id)
     }
 
-    // MARK: - Fork (FlowNet): Local Account
+    // MARK: - Fork (FlowNet TV): Local Account
 
     /// The primary profile a Local Account starts with.
     static let localMainProfileID = "1"
@@ -1172,7 +1172,7 @@ public class ProfileViewModel: ObservableObject {
         profiles.contains { $0.id != "guest" }
     }
 
-    /// Fork (FlowNet): a Local Account starts with one primary profile, Main. Existing profiles
+    /// Fork (FlowNet TV): a Local Account starts with one primary profile, Main. Existing profiles
     /// stay as they are; only the placeholder a fresh install or a sign-out leaves is replaced.
     public func setUpLocalAccount() {
         loadProfiles()
@@ -1201,7 +1201,7 @@ public class ProfileViewModel: ObservableObject {
         loadActiveProfile()
     }
 
-    /// Fork (FlowNet): deletes a Local Account profile and what this Apple TV keeps for it: its
+    /// Fork (FlowNet TV): deletes a Local Account profile and what this Apple TV keeps for it: its
     /// settings, library, Continue Watching, watch history, collections, PIN and sign-ins. The
     /// primary profile can't be deleted. A deleted active profile first hands over to the primary
     /// one, so no store is left pointing at it. A Nuvio Account manages its profiles on the account.

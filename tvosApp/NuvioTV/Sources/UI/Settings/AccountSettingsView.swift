@@ -15,10 +15,10 @@ struct AccountSettingsView: View {
     let onSignOut: (() -> Void)?
     let onSwitchProfile: (() -> Void)?
     let onPresentPin: (ProfilePinSheetMode) -> Void
-    /// Fork (FlowNet): deletes the active profile of a Local Account (a Nuvio Account manages its
+    /// Fork (FlowNet TV): deletes the active profile of a Local Account (a Nuvio Account manages its
     /// profiles on the account).
     var onDeleteProfile: ((String) -> Void)? = nil
-    /// Fork (FlowNet): Change Account in a Nuvio Account, without signing out.
+    /// Fork (FlowNet TV): Change Account in a Nuvio Account, without signing out.
     var onChangeAccount: (() -> Void)? = nil
 
     @AppStorage(SettingsKey.profileName) private var profileName = "Nuvio User"
@@ -34,7 +34,7 @@ struct AccountSettingsView: View {
     @State private var confirmingSignOut = false
     @State private var confirmingProfileDeletion = false
 
-    /// Fork (FlowNet): Local Account, chosen on the welcome screen.
+    /// Fork (FlowNet TV): Local Account, chosen on the welcome screen.
     private var isLocalAccount: Bool { !isAuthenticated && FlowNetAccountMode.isLocal }
 
     /// A Local Account profile other than the primary one can be deleted here.
@@ -216,7 +216,7 @@ struct AccountSettingsView: View {
                     fallback: "Account and sync status"
                 )
             ) {
-                // Fork (FlowNet): Nuvio Account or Local Account, as chosen on the welcome screen.
+                // Fork (FlowNet TV): Nuvio Account or Local Account, as chosen on the welcome screen.
                 if isAuthenticated || isLocalAccount {
                     SettingsInfoRow(
                         title: L10n.string("settings_account", fallback: "Account"),
@@ -241,7 +241,7 @@ struct AccountSettingsView: View {
                     )
                 }
 
-                // Fork (FlowNet): Local Account syncs nothing; its data stays on this Apple TV.
+                // Fork (FlowNet TV): Local Account syncs nothing; its data stays on this Apple TV.
                 if !isLocalAccount {
                 SettingsToggleRow(
                     title: L10n.string(
@@ -309,7 +309,7 @@ struct AccountSettingsView: View {
                         .disabled(onSignIn == nil)
                     }
 
-                    // Fork (FlowNet): switch to Local Account and back without signing out; the Nuvio
+                    // Fork (FlowNet TV): switch to Local Account and back without signing out; the Nuvio
                     // Account, session included, is kept on this Apple TV meanwhile.
                     if let onChangeAccount {
                         SettingsActionRow(
@@ -339,7 +339,7 @@ struct AccountSettingsView: View {
                     .opacity(onSignOut != nil ? 1 : 0.46)
                     .disabled(onSignOut == nil)
                 } else {
-                    // Fork (FlowNet): back to the welcome screen, to choose a Nuvio Account or
+                    // Fork (FlowNet TV): back to the welcome screen, to choose a Nuvio Account or
                     // keep the Local Account.
                     SettingsActionRow(
                         title: L10n.string("flownet_account_change", fallback: "Change Account"),
@@ -358,7 +358,7 @@ struct AccountSettingsView: View {
             }
         }
         .onAppear { refreshEditableName() }
-        // Fork (FlowNet): the profile's data goes too, so it is confirmed first.
+        // Fork (FlowNet TV): the profile's data goes too, so it is confirmed first.
         .alert(
             L10n.string("flownet_profile_delete_confirm_title", fallback: "Delete this profile?"),
             isPresented: $confirmingProfileDeletion

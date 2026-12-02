@@ -30,7 +30,7 @@ final class TraktKeychainStorage {
     private static var sessionCache: [String: TraktStoredSession] = [:]
     private static var negativeCache: Set<String> = []
 
-    /// Fork (FlowNet): forgets what was read from the Keychain, after Local Account items moved.
+    /// Fork (FlowNet TV): forgets what was read from the Keychain, after Local Account items moved.
     static func forgetCachedValues() {
         lock.lock()
         stringCache.removeAll(); missingStrings.removeAll(); sessionCache.removeAll(); negativeCache.removeAll()
@@ -388,7 +388,7 @@ enum TraktWatchProgressSource: String, CaseIterable, Codable, Hashable, Sendable
         case .simkl: return "Simkl"
         case .mdblist: return "MDBList"
         case .wetrakr: return "WeTrakr"
-        // Fork (FlowNet): the same local ledger, which only a Nuvio Account syncs.
+        // Fork (FlowNet TV): the same local ledger, which only a Nuvio Account syncs.
         case .nuvioSync: return FlowNetAccountMode.isLocal ? FlowNetAccountMode.localSourceLabel : "Nuvio Sync"
         }
     }
@@ -407,7 +407,7 @@ enum TraktLibrarySourceMode: String, CaseIterable, Hashable, Sendable {
         case .simkl: return "Simkl"
         case .mdblist: return "MDBList"
         case .wetrakr: return "WeTrakr"
-        // Fork (FlowNet): the same local library, which only a Nuvio Account syncs.
+        // Fork (FlowNet TV): the same local library, which only a Nuvio Account syncs.
         case .local: return FlowNetAccountMode.isLocal ? FlowNetAccountMode.localSourceLabel : "Nuvio Library"
         }
     }

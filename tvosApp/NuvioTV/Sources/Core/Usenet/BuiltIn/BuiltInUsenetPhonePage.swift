@@ -26,7 +26,7 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
     /// Requests with a wrong key; past [maxBadRequests] the page stops (no guessing the key).
     private var badRequests = 0
     private static let maxBadRequests = 20
-    /// Fork (FlowNet): the account context the page was started in (`FlowNetAccountContext`). Once
+    /// Fork (FlowNet TV): the account context the page was started in (`FlowNetAccountContext`). Once
     /// the profile or the account changes, the page stops: the same profile id may now belong to
     /// another profile or account.
     private var contextGeneration: UInt64 = 0
@@ -129,7 +129,7 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
     // MARK: HTTP
 
     private func accept(_ connection: NWConnection) {
-        // Fork (FlowNet): only the home network. Another address never gets a reply.
+        // Fork (FlowNet TV): only the home network. Another address never gets a reply.
         guard case let .hostPort(host, _) = connection.endpoint, Self.isLocalNetworkPeer(host) else {
             return connection.cancel()
         }
@@ -211,7 +211,7 @@ final class BuiltInUsenetPhonePage: @unchecked Sendable {
         }
     }
 
-    /// Fork (FlowNet): whether a peer is on the home network: a private IPv4 address (10/8,
+    /// Fork (FlowNet TV): whether a peer is on the home network: a private IPv4 address (10/8,
     /// 172.16/12, 192.168/16), link-local (169.254/16, fe80::/10), shared address space (100.64/10),
     /// an IPv6 unique local address (fc00::/7), or loopback. Anything else is refused.
     static func isLocalNetworkPeer(_ host: NWEndpoint.Host) -> Bool {

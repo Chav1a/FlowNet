@@ -382,7 +382,7 @@ class Workflows(unittest.TestCase):
         replaced = {
             'let bundleID = "com.pyksel.nuviotvos"': 'let bundleID = "chav1a.flownet"',
             '            // Settings > Look > Appearance > App Icon: the six Nuvio icons, used':
-                "            // Settings > Look > Appearance > App Icon: Fork (FlowNet) FlowNet's five alternate",
+                "            // Settings > Look > Appearance > App Icon: Fork (FlowNet TV) FlowNet's five alternate",
             '            // while Nuvio Branding is on (`NuvioAppIcon`).':
                 "            // icons (`NuvioAppIcon`); Original is the primary icon.",
             '            "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES": "NuvioIconOriginal NuvioIconArcticBlue NuvioIconEmerald NuvioIconRoseGold NuvioIconCopper NuvioIconGraphite",':
@@ -536,7 +536,7 @@ class AccountAndAppStyle(unittest.TestCase):
                        "SettingsPageGroup", "nuvioRailExitCount"):
             self.assertNotIn(needle, settings, needle)
         self.assertIn('"flownet_appearance_app_style", fallback: "App Style"', settings)
-        style = region(settings, "            // Fork (FlowNet): App Style", "            SettingsGroup(\n                title: L10n.string(\"tvos_appearance_focus_outline\"")
+        style = region(settings, "            // Fork (FlowNet TV): App Style", "            SettingsGroup(\n                title: L10n.string(\"tvos_appearance_focus_outline\"")
         self.assertEqual(style.count("SettingsAppIconRow("), 1)
         self.assertNotIn("SettingsToggleRow(", style)
         app = read("tvosApp/NuvioTV/Sources/NuvioTVApp.swift")

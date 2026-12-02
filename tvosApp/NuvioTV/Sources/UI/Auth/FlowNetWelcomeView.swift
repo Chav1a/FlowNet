@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Fork (FlowNet): the welcome screen, after the splash on a new install and from Settings →
+/// Fork (FlowNet TV): the welcome screen, after the splash on a new install and from Settings →
 /// Account → Change Account. It asks which account this Apple TV uses:
 ///
 /// - **Nuvio Account** opens the existing Nuvio sign-in (QR, email, self-hosted server).

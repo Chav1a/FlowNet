@@ -341,7 +341,7 @@ public struct TopShelfEntry: Codable, Equatable, Sendable {
 
     private func link(host: String) -> URL? {
         var components = URLComponents()
-        // Fork (FlowNet): FlowNet's own scheme, so a card never opens NuvioTVOS instead.
+        // Fork (FlowNet TV): FlowNet's own scheme, so a card never opens NuvioTVOS instead.
         components.scheme = "flownet"
         components.host = host
         components.queryItems = [

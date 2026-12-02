@@ -4,7 +4,7 @@ import os
 
 private let brandingLog = Logger(subsystem: "chav1a.flownet", category: "branding")
 
-/// Fork (FlowNet): Settings > Appearance > App Style > App Icon, the FlowNet logo in six
+/// Fork (FlowNet TV): Settings > Appearance > App Style > App Icon, the FlowNet logo in six
 /// colourways. The choice belongs to this Apple TV, not to a profile or the account: the icon
 /// belongs to the app. It lives in the standard defaults, outside settings sync.
 ///
@@ -35,7 +35,7 @@ enum FlowNetBranding {
     }
 }
 
-/// The app icons: the same six colourways the Nuvio desktop app offers. Fork (FlowNet): drawn
+/// The app icons: the same six colourways the Nuvio desktop app offers. Fork (FlowNet TV): drawn
 /// from the FlowNet logo (`.github/fork/branding/make-icon-variants.ps1`); Original is the
 /// primary icon, the other five are alternate icons.
 enum NuvioAppIcon: String, CaseIterable, Identifiable {

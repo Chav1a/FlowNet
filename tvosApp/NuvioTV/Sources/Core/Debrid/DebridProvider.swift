@@ -1,6 +1,6 @@
 import Foundation
 
-// Fork (FlowNet): the Real-Debrid, TorBox and Premiumize integrations are removed: no resolving,
+// Fork (FlowNet TV): the Real-Debrid, TorBox and Premiumize integrations are removed: no resolving,
 // no cache checks, no device sign-in. What stays is what the Nuvio account sync needs to carry a
 // profile's stored debrid values through unchanged (`DebridProviderKind`, `DebridCredentials`),
 // and helpers the rest of the app shares (`DebridVideo` for Usenet releases, the query-value

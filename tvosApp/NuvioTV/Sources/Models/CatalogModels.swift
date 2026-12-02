@@ -2346,7 +2346,7 @@ enum StreamsEmptyStateReason: Equatable {
     case noAddonsConfigured
     case noCompatibleAddons
     case noStreamsFound
-    /// Fork (FlowNet): no source searches this title, and built-in Usenet is set up but not ready.
+    /// Fork (FlowNet TV): no source searches this title, and built-in Usenet is set up but not ready.
     case builtInUsenetNotReady(BuiltInUsenetReadiness)
 }
 
@@ -13595,7 +13595,7 @@ enum ProfileSettings {
     private static let storesLock = NSLock()
     nonisolated(unsafe) private static var stores: [String: UserDefaults] = [:]
 
-    /// Fork (FlowNet): drops the cached suites after the Local Account archive rewrote them, so the
+    /// Fork (FlowNet TV): drops the cached suites after the Local Account archive rewrote them, so the
     /// next read opens them again. `current` is reassigned by the next `setActiveProfile`.
     static func forgetCachedStores() {
         storesLock.lock()
@@ -13736,7 +13736,7 @@ enum ProfileSettings {
     /// in `.standard`, so sign-out leaves no add-ons, API keys, or preferences
     /// behind. Points `current` back at `.standard` first so nothing keeps
     /// writing into a removed suite.
-    /// Fork (FlowNet): erases one deleted Local Account profile's settings and sign-ins, leaving
+    /// Fork (FlowNet TV): erases one deleted Local Account profile's settings and sign-ins, leaving
     /// every other profile and the active profile alone. Profile ids are reused, so a profile
     /// created later with the same id starts clean. `eraseAll(profileIds:)` is the sign-out reset
     /// and also clears what all profiles share, so it can't be used for a single profile.

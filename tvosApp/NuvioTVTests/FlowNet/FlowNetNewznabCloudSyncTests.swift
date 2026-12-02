@@ -1,7 +1,7 @@
 import XCTest
 @testable import NuvioTV
 
-/// Fork (FlowNet): built-in Usenet's Newznab configuration through iCloud Settings Sync
+/// Fork (FlowNet TV): built-in Usenet's Newznab configuration through iCloud Settings Sync
 /// (`NewznabCloudSync`), bound to a Nuvio account and its profile number.
 ///
 /// Simulated storage only: built-in Usenet's Keychain item in memory and iCloud Keychain as a

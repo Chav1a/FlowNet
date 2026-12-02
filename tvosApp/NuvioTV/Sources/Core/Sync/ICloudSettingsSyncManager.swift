@@ -56,7 +56,7 @@ final class ICloudSettingsSyncManager: ObservableObject {
         }
     }
 
-    /// Fork (FlowNet): iCloud Settings Sync belongs to a Nuvio Account. Nothing is pushed to or pulled
+    /// Fork (FlowNet TV): iCloud Settings Sync belongs to a Nuvio Account. Nothing is pushed to or pulled
     /// from iCloud while Local Account is in use, or before an account is established (the welcome
     /// screen, a Change Account), whatever the switch says.
     var isActive: Bool {
@@ -131,7 +131,7 @@ final class ICloudSettingsSyncManager: ObservableObject {
         applyRemoteChanges(changedKeys: nil)
         pushLocalSettingsToCloud()
         markSynced()
-        // Fork (FlowNet): and the active profile's Newznab configuration, in iCloud Keychain.
+        // Fork (FlowNet TV): and the active profile's Newznab configuration, in iCloud Keychain.
         NewznabCloudSync.syncActiveProfile()
     }
 

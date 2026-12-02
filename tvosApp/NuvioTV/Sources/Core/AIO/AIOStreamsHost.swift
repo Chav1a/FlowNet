@@ -1,6 +1,6 @@
 import Foundation
 
-/// Fork (FlowNet): the built-in AIOStreams (Node.js on the Apple TV) is removed, and with it its
+/// Fork (FlowNet TV): the built-in AIOStreams (Node.js on the Apple TV) is removed, and with it its
 /// settings, its account sync and the plugins' bridge to it. What stays is recognising the address
 /// it served its add-on at (127.0.0.1, ports 8770/8767), so an add-on list saved by an earlier
 /// build skips it instead of asking a server that no longer exists. The account's AIOStreams

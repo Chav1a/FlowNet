@@ -119,7 +119,7 @@ struct DetailsScreen: View {
     @State private var preResolutionIdentity: DetailsBackgroundResolutionIdentity?
     @State private var preResolutionGeneration: UInt64 = 0
     @State private var prewarmedSavedTarget: DetailsSavedPlaybackTarget?
-    /// True while a picked Usenet stream starts (Fork (FlowNet): formerly also debrid resolving),
+    /// True while a picked Usenet stream starts (Fork (FlowNet TV): formerly also debrid resolving),
     /// so the picker can keep its spinner up instead of appearing to hang.
     @State private var isResolvingDebrid = false
 
@@ -1200,7 +1200,7 @@ struct DetailsScreen: View {
                     streams: streams,
                     groups: streamGroups,
                     sortOption: sortOption,
-                    // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
+                    // Fork (FlowNet TV): torrent and debrid sources can't play (FORK.md, "Removed integrations").
                     includeDebrid: false,
                     cachedOnly: cachedOnly,
                     preserveAddonStreams: preserveAddonOrder,
@@ -1302,7 +1302,7 @@ struct DetailsScreen: View {
             return
         }
 
-        // Fork (FlowNet): only direct sources are prepared ahead; torrent and debrid sources
+        // Fork (FlowNet TV): only direct sources are prepared ahead; torrent and debrid sources
         // can't play (FORK.md, "Removed integrations").
     }
 
@@ -1500,7 +1500,7 @@ struct DetailsScreen: View {
             streams: viewModel.uiState.streams,
             groups: viewModel.uiState.streamGroups,
             sortOption: StreamSortOption.configured(in: store),
-            // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
+            // Fork (FlowNet TV): torrent and debrid sources can't play (FORK.md, "Removed integrations").
             includeDebrid: false,
             cachedOnly: cachedOnly,
             preserveAddonStreams: preserveAddonOrder,
@@ -1684,7 +1684,7 @@ struct DetailsScreen: View {
             isSmartPlaybackPending = false
             return
         }
-        // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations"),
+        // Fork (FlowNet TV): torrent and debrid sources can't play (FORK.md, "Removed integrations"),
         // so the picker comes back, as it did when such a source resolved to nothing.
         guard PlaybackStartupTiming.isActive(token: startupToken) else { return }
         cancelStartupRequest(token: startupToken)
@@ -12688,7 +12688,7 @@ private struct TvStreamPickerOverlay: View {
     }
 
     private var showsCachedOnlyFilter: Bool {
-        // Fork (FlowNet): the cached-only filter served debrid accounts, which are removed
+        // Fork (FlowNet TV): the cached-only filter served debrid accounts, which are removed
         // (FORK.md, "Removed integrations").
         false
     }

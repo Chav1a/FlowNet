@@ -178,7 +178,7 @@ let appTarget: Target = .target(
     settings: .settings(
         base: [
             "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
-            // Settings > Look > Appearance > App Icon: Fork (FlowNet) FlowNet's five alternate
+            // Settings > Look > Appearance > App Icon: Fork (FlowNet TV) FlowNet's five alternate
             // icons (`NuvioAppIcon`); Original is the primary icon.
             "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES": "FlowNetIconArcticBlue FlowNetIconEmerald FlowNetIconRoseGold FlowNetIconCopper FlowNetIconGraphite",
             "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],

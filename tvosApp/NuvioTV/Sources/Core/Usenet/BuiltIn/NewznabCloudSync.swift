@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 
-/// Fork (FlowNet): built-in Usenet's Newznab configuration (indexers with their API keys, the
+/// Fork (FlowNet TV): built-in Usenet's Newznab configuration (indexers with their API keys, the
 /// Built-in Usenet switch, search and sorting preferences) restored on another Apple TV or after a
 /// reinstall, through iCloud Settings Sync.
 ///

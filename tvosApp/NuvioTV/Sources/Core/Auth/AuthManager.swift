@@ -114,7 +114,7 @@ final class AuthManager: ObservableObject {
         !isAuthenticated && !store.didSkipLogin
     }
 
-    /// Fork (FlowNet): Nuvio Account while a session exists, Local Account after "continue without
+    /// Fork (FlowNet TV): Nuvio Account while a session exists, Local Account after "continue without
     /// account", otherwise nothing chosen yet (the welcome screen shows).
     var accountMode: FlowNetAccountMode? {
         FlowNetAccountMode.resolved(hasSession: isAuthenticated, skippedLogin: store.didSkipLogin)
@@ -310,7 +310,7 @@ final class AuthManager: ObservableObject {
     // MARK: - Skip / sign out
 
     func skipLogin() {
-        // Fork (FlowNet): Local Account. Never while a session exists: that is a Nuvio Account.
+        // Fork (FlowNet TV): Local Account. Never while a session exists: that is a Nuvio Account.
         guard !isAuthenticated else { return }
         store.didSkipLogin = true
         FlowNetAccountMode.current = .local
@@ -318,14 +318,14 @@ final class AuthManager: ObservableObject {
 
     func requireLogin() {
         store.didSkipLogin = false
-        // Fork (FlowNet): back to the welcome screen, which asks for the account again.
+        // Fork (FlowNet TV): back to the welcome screen, which asks for the account again.
         if !isAuthenticated { FlowNetAccountMode.current = nil }
         if !isAuthenticated {
             authState = .signedOut
         }
     }
 
-    // MARK: - Fork (FlowNet): Change Account
+    // MARK: - Fork (FlowNet TV): Change Account
 
     /// Set when the session was put away for Change Account rather than signed out, until the
     /// sign-out observer has seen it: that observer must not wipe the account being switched to.

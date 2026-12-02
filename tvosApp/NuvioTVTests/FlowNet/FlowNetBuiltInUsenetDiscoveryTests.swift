@@ -1,7 +1,7 @@
 import XCTest
 @testable import NuvioTV
 
-/// Fork (FlowNet): built-in Usenet finds streams on its own, with only catalog and subtitle add-ons
+/// Fork (FlowNet TV): built-in Usenet finds streams on its own, with only catalog and subtitle add-ons
 /// installed, in a Nuvio Account and a Local Account alike; and when it can't search, Settings and
 /// the stream list say why, the same way, instead of blaming the add-ons.
 ///

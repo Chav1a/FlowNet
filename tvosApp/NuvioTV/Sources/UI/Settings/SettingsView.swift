@@ -123,9 +123,9 @@ struct SettingsView: View {
     let onSignIn: (() -> Void)?
     let onSignOut: (() -> Void)?
     let onSwitchProfile: (() -> Void)?
-    /// Fork (FlowNet): deletes a Local Account profile.
+    /// Fork (FlowNet TV): deletes a Local Account profile.
     var onDeleteProfile: ((String) -> Void)? = nil
-    /// Fork (FlowNet): Change Account in a Nuvio Account.
+    /// Fork (FlowNet TV): Change Account in a Nuvio Account.
     var onChangeAccount: (() -> Void)? = nil
 
     init(

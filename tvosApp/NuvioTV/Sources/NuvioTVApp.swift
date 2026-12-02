@@ -19,7 +19,7 @@ import AetherEngine
 @main
 struct NuvioTVApp: App {
     init() {
-        // Fork (FlowNet): finish or undo an account switch a crash or forced quit interrupted, before
+        // Fork (FlowNet TV): finish or undo an account switch a crash or forced quit interrupted, before
         // anything reads a profile.
         if NSClassFromString("XCTestCase") == nil {
             // A reinstall's leftover Keychain items first, then each account slot.
@@ -658,14 +658,14 @@ struct ContentView: View {
     @State private var partyLaunchID = UUID()
     @State private var partyDetailsOrigin: PartyDetailsOrigin?
     @State private var resolvedInitialScreen = false
-    /// Fork (FlowNet): the Nuvio sign-in is showing in place of the welcome screen.
+    /// Fork (FlowNet TV): the Nuvio sign-in is showing in place of the welcome screen.
     @State private var showsNuvioSignIn = false
-    /// Fork (FlowNet): Nuvio Account was chosen while a Local Account is on this Apple TV.
+    /// Fork (FlowNet TV): Nuvio Account was chosen while a Local Account is on this Apple TV.
     @State private var confirmingLocalAccountReset = false
-    /// Fork (FlowNet): Change Account from a signed-in Nuvio Account: the welcome screen shows with
+    /// Fork (FlowNet TV): Change Account from a signed-in Nuvio Account: the welcome screen shows with
     /// the Nuvio Account still live until Local Account is chosen.
     @State private var isChangingAccount = false
-    /// Fork (FlowNet): setting the Local Account aside, or bringing it back, failed; nothing changed.
+    /// Fork (FlowNet TV): setting the Local Account aside, or bringing it back, failed; nothing changed.
     @State private var accountSwitchFailed = false
     /// What happened, for that alert: always true to what is on this Apple TV.
     @State private var accountSwitchMessage = ""
@@ -1115,7 +1115,7 @@ struct ContentView: View {
         // Skip the login gate if a session was restored or the user has
         // previously chosen to continue without an account.
         guard !authManager.shouldShowLoginGate else { return }
-        // Fork (FlowNet): a Local Account always has its Main profile.
+        // Fork (FlowNet TV): a Local Account always has its Main profile.
         if authManager.accountMode == .local { profileViewModel.setUpLocalAccount() }
         // Auto-select-last-profile (Settings → Profile) skips the
         // who's-watching stop on launch; navigation is otherwise
@@ -1156,7 +1156,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Fork (FlowNet): account choice
+    // MARK: - Fork (FlowNet TV): account choice
 
     /// The welcome screen, or the Nuvio sign-in once Nuvio Account is chosen. A signed-in account
     /// that only needs reconnecting goes straight to the sign-in.
@@ -1244,7 +1244,7 @@ struct ContentView: View {
         openNuvioAccount()
     }
 
-    /// Fork (FlowNet): with the live storage clear, brings back a Nuvio Account set aside by Change
+    /// Fork (FlowNet TV): with the live storage clear, brings back a Nuvio Account set aside by Change
     /// Account, session included, so no sign-in is needed while the session is valid; an expired one
     /// is refreshed, a refused one leads to the existing reconnect sign-in. Otherwise the sign-in.
     private func openNuvioAccount() {
@@ -1283,7 +1283,7 @@ struct ContentView: View {
         }
     }
 
-    /// Fork (FlowNet): Settings → Account → Change Account in a Nuvio Account. Nothing changes until
+    /// Fork (FlowNet TV): Settings → Account → Change Account in a Nuvio Account. Nothing changes until
     /// an account is chosen on the welcome screen: Nuvio Account goes back, Local Account sets the
     /// Nuvio Account aside, session included, without signing out.
     private func changeAccountFromNuvio() {
@@ -1814,7 +1814,7 @@ struct ContentView: View {
             .first { $0.id == id }?.folder
     }
 
-    /// The plugins' repository updates once the first screen has loaded (Fork (FlowNet): the
+    /// The plugins' repository updates once the first screen has loaded (Fork (FlowNet TV): the
     /// built-in AIOStreams it also started is removed). Out of `body`: its long chain of
     /// modifiers is all the type checker gets through in time.
     private func startPluginsAfterLaunch() {
@@ -1852,7 +1852,7 @@ struct ContentView: View {
 
         // nuvio://meta?type=&id=  |  flownet://details?…  |  flownet://continue-watching?…
         // Also accepts com.nuvio.app.tv and path-style /meta/… /details/…
-        // Fork (FlowNet): `flownet` is FlowNet's own scheme (Top Shelf, player callbacks); it
+        // Fork (FlowNet TV): `flownet` is FlowNet's own scheme (Top Shelf, player callbacks); it
         // no longer registers NuvioTVOS's `nuvio-tv`. Nuvio's add-on links keep working.
         guard ["flownet", "nuvio", "nuvio-tv", "com.nuvio.app.tv"].contains(scheme) else { return }
 
@@ -4043,7 +4043,7 @@ struct ContentView: View {
         let ranked = StreamPickerListBuilder.automaticStreams(
             streams: streams,
             sortOption: StreamSortOption.configured(in: store),
-            // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
+            // Fork (FlowNet TV): torrent and debrid sources can't play (FORK.md, "Removed integrations").
             includeDebrid: false,
             cachedOnly: cachedOnly,
             preserveAddonStreams: preserveAddonOrder,
@@ -4063,7 +4063,7 @@ struct ContentView: View {
             }
 
             if candidate.isDebridResolvable {
-                // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
+                // Fork (FlowNet TV): torrent and debrid sources can't play (FORK.md, "Removed integrations").
                 continue
             }
 
@@ -4104,7 +4104,7 @@ struct ContentView: View {
             groups: [],
             selectedAddonId: nil,
             sortOption: sortOption,
-            // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
+            // Fork (FlowNet TV): torrent and debrid sources can't play (FORK.md, "Removed integrations").
             includeDebrid: false,
             cachedOnly: cachedOnly,
             preserveAddonStreams: preserveAddonOrder,
@@ -4173,7 +4173,7 @@ struct ContentView: View {
         let metaIdForTags = seriesMetaId ?? StreamQualityTags.seriesId(fromContentId: contentId)
 
         if stream.isDebridResolvable {
-            // Fork (FlowNet): torrent and debrid sources can't play (FORK.md, "Removed integrations").
+            // Fork (FlowNet TV): torrent and debrid sources can't play (FORK.md, "Removed integrations").
             return nil
         }
 
@@ -5578,9 +5578,9 @@ private struct TVMainTabView: View {
     let onVerifyProfilePin: (String, String) async -> Bool
     let onSignIn: () -> Void
     let onSignOut: () -> Void
-    /// Fork (FlowNet): Settings → Account → Delete Profile (Local Account).
+    /// Fork (FlowNet TV): Settings → Account → Delete Profile (Local Account).
     var onDeleteLocalProfile: ((String) -> Void)? = nil
-    /// Fork (FlowNet): Settings → Account → Change Account in a Nuvio Account.
+    /// Fork (FlowNet TV): Settings → Account → Change Account in a Nuvio Account.
     var onChangeAccount: (() -> Void)? = nil
     let onNavigateToDetails: (String, String) -> Void
     var onNavigateToLibraryDetails: ((String, String, LibraryWatchedContext) -> Void)? = nil

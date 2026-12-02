@@ -1,7 +1,7 @@
 import XCTest
 @testable import NuvioTV
 
-/// Fork (FlowNet): reversible switching between Local Account and Nuvio Account
+/// Fork (FlowNet TV): reversible switching between Local Account and Nuvio Account
 /// (`LocalAccountArchive`). Everything here runs on scratch defaults domains, a temporary folder and
 /// an in-memory Keychain: no test touches the app's own settings, files or credentials.
 final class FlowNetLocalAccountArchiveTests: XCTestCase {

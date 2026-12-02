@@ -24,14 +24,14 @@ enum BuiltInUsenetStore {
                                       delete: { SecItemDelete(BuiltInUsenetStore.query($0) as CFDictionary) })
     }
 
-    /// Fork (FlowNet): `builtInUsenetChanged` says which profile changed, and whether iCloud did it.
+    /// Fork (FlowNet TV): `builtInUsenetChanged` says which profile changed, and whether iCloud did it.
     static let changedProfileScopeKey = "profileScope"
     static let changedFromCloudKey = "fromCloud"
 
     private static let service = "com.nuvio.tv.fork.builtinUsenet"
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [String: BuiltInUsenetConfiguration] = [:]
-    /// Fork (FlowNet): forgets what was read from the Keychain, after Local Account items moved.
+    /// Fork (FlowNet TV): forgets what was read from the Keychain, after Local Account items moved.
     static func forgetCachedValues() {
         lock.lock(); cache.removeAll(); lock.unlock()
     }

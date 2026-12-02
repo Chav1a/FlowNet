@@ -82,7 +82,7 @@ enum ProviderCredentialStore {
     private static var missingAccounts: Set<String> = []
     private static var inProgressAccounts: Set<String> = []
 
-    /// Fork (FlowNet): forgets what was read from the Keychain, after Local Account items moved.
+    /// Fork (FlowNet TV): forgets what was read from the Keychain, after Local Account items moved.
     static func forgetCachedValues() {
         lock.lock(); cachedValues.removeAll(); missingAccounts.removeAll(); lock.unlock()
     }

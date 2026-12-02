@@ -126,7 +126,7 @@ final class PluginStore: ObservableObject {
     }
 
     /// Posted (on the main queue) when the plugins are turned on or off: Home loads its catalogs
-    /// again. Fork (FlowNet): formerly posted by the removed AIOStreams bridge, under its name.
+    /// again. Fork (FlowNet TV): formerly posted by the removed AIOStreams bridge, under its name.
     nonisolated static let catalogsChangedNotification = Notification.Name("nuvio.aio.experiment.addonChanged")
 
     nonisolated private static func announceCatalogsChanged() {
@@ -654,7 +654,7 @@ enum PluginSettingsVault {
         store.set(store.integer(forKey: PluginSettingsSync.revisionKey) &+ 1, forKey: PluginSettingsSync.revisionKey)
     }
 
-    /// Fork (FlowNet): removes every scraper's settings of a deleted Local Account profile, whose
+    /// Fork (FlowNet TV): removes every scraper's settings of a deleted Local Account profile, whose
     /// id a later profile may reuse.
     static func removeAll(profileScope: String) {
         let query: [String: Any] = [

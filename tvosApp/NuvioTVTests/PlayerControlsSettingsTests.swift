@@ -3596,7 +3596,7 @@ final class ExternalPlayerTests: XCTestCase {
         XCTAssertTrue(ExternalPlayer.builtIn.isInstalled)
     }
 
-    /// Fork (FlowNet): the built-in player shows the chosen FlowNet icon.
+    /// Fork (FlowNet TV): the built-in player shows the chosen FlowNet icon.
     func testEveryNuvioAppIconHasABuiltInPlayerTile() {
         for icon in NuvioAppIcon.allCases {
             let name = ExternalPlayer.builtInIconAssetName(for: icon)

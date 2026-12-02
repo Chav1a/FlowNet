@@ -176,7 +176,7 @@ struct BuiltInUsenetConfiguration: Codable, Hashable, Sendable {
     /// Switched on with an indexer and a provider (a server in Settings → Usenet).
     func ready(hasProviders: Bool) -> Bool { readiness(hasProviders: hasProviders) == .ready }
 
-    /// Fork (FlowNet): why search does or doesn't run, the one answer Settings and stream discovery both
+    /// Fork (FlowNet TV): why search does or doesn't run, the one answer Settings and stream discovery both
     /// use. [hasProviders]: at least one enabled server under Settings → Usenet.
     func readiness(hasProviders: Bool) -> BuiltInUsenetReadiness {
         if !hasProviders { return .needsProvider }
@@ -221,7 +221,7 @@ struct BuiltInUsenetConfiguration: Codable, Hashable, Sendable {
     }
 }
 
-/// Fork (FlowNet): whether built-in Usenet searches, and if not, what is missing. Settings shows it
+/// Fork (FlowNet TV): whether built-in Usenet searches, and if not, what is missing. Settings shows it
 /// under the Built-in Usenet switch and the stream list shows it when no source can search, so the
 /// two never disagree.
 enum BuiltInUsenetReadiness: Equatable, Sendable {

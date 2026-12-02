@@ -1,6 +1,6 @@
 import Foundation
 
-/// Fork (FlowNet): the account this Apple TV uses, chosen on the welcome screen.
+/// Fork (FlowNet TV): the account this Apple TV uses, chosen on the welcome screen.
 ///
 /// - `nuvio`: signed in to a Nuvio Account. Profiles, add-ons, library and watch state sync with
 ///   the account, exactly as before.
@@ -57,7 +57,7 @@ enum FlowNetAccountMode: String, Sendable {
     static let localSourceLabel = "Local"
 }
 
-/// Fork (FlowNet): a counter that moves whenever the account or the active profile changes (a
+/// Fork (FlowNet TV): a counter that moves whenever the account or the active profile changes (a
 /// profile switch, a sign-in or sign-out, Change Account). Work bound to one profile of one account,
 /// such as an open Newznab phone page, records it when it starts and stops serving once it moves.
 enum FlowNetAccountContext {

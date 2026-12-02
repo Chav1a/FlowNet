@@ -154,7 +154,7 @@ struct AppearanceSettingsView: View {
                 .disabled(useTopNavigation)
             }
 
-            // Fork (FlowNet): App Style, the FlowNet app icon colourways. The inherited styling
+            // Fork (FlowNet TV): App Style, the FlowNet app icon colourways. The inherited styling
             // options it replaces are removed (FORK.md, "App Style").
             SettingsGroup(
                 title: L10n.string("flownet_appearance_app_style", fallback: "App Style"),

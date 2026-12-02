@@ -54,7 +54,7 @@ enum BuiltInUsenetService {
         UsenetSettings.servers(store: store).contains { $0.isEnabled }
     }
 
-    /// Fork (FlowNet): why built-in Usenet doesn't search this title though it is set up (an indexer
+    /// Fork (FlowNet TV): why built-in Usenet doesn't search this title though it is set up (an indexer
     /// is saved). Nil when it searches, isn't set up, or doesn't search this type. The stream list
     /// shows it instead of an add-on message, since built-in Usenet never needs a stream add-on.
     static func notReadyReason(type: String, store: UserDefaults = ProfileSettings.current,

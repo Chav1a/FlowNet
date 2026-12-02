@@ -12,7 +12,7 @@ import SwiftUI
 struct LoginView: View {
     @ObservedObject var auth: AuthManager
     let onContinue: () -> Void
-    /// Fork (FlowNet): back to the welcome screen (Nuvio Account or Local Account). Nil when an
+    /// Fork (FlowNet TV): back to the welcome screen (Nuvio Account or Local Account). Nil when an
     /// account is already signed in and this screen only reconnects it.
     var onBack: (() -> Void)? = nil
 
@@ -76,7 +76,7 @@ struct LoginView: View {
         }
     }
 
-    /// Fork (FlowNet): Menu or Back returns to the welcome screen.
+    /// Fork (FlowNet TV): Menu or Back returns to the welcome screen.
     private func goBack() {
         auth.stopQrLogin()
         onBack?()

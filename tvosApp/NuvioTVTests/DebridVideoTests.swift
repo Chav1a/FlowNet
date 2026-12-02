@@ -1,7 +1,7 @@
 import XCTest
 @testable import NuvioTV
 
-/// `DebridVideo`'s sample detection, which Usenet releases use (`UsenetRelease`). Fork (FlowNet):
+/// `DebridVideo`'s sample detection, which Usenet releases use (`UsenetRelease`). Fork (FlowNet TV):
 /// the debrid file selection these assertions came from is removed with the debrid integrations.
 final class DebridVideoTests: XCTestCase {
     func testWordsContainingSampleAreNotSamples() {

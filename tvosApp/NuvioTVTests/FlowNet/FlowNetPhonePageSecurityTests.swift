@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import NuvioTV
 
-/// Fork (FlowNet): the Newznab QR phone page's protections (`BuiltInUsenetPhonePage`): a fresh
+/// Fork (FlowNet TV): the Newznab QR phone page's protections (`BuiltInUsenetPhonePage`): a fresh
 /// secret key per session, home network only, and an end to the session when the profile or
 /// account changes. That a real phone is refused from another network needs a device.
 final class FlowNetPhonePageSecurityTests: XCTestCase {

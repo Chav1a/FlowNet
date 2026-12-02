@@ -39,7 +39,7 @@ final class StreamsRepository: ObservableObject {
 
     // MARK: - Request key
 
-    /// Fork (FlowNet): nil when some source searches the title: a stream add-on, a plugin or built-in
+    /// Fork (FlowNet TV): nil when some source searches the title: a stream add-on, a plugin or built-in
     /// Usenet, which never needs a stream add-on. Otherwise the empty list's reason: what
     /// built-in Usenet still needs when it is set up, else [otherwise] (an add-on reason).
     nonisolated static func nothingToSearchReason(
@@ -504,7 +504,7 @@ final class StreamsRepository: ObservableObject {
         // Fork (Chav1a/NuvioTVOS): built-in Usenet, an indexer search beside the add-ons. See FORK.md.
         let builtInUsenetSession = BuiltInUsenetService.session(type: type)
         let builtInUsenet = builtInUsenetSession != nil
-        // Fork (FlowNet): when nothing can search, say what built-in Usenet still needs rather than
+        // Fork (FlowNet TV): when nothing can search, say what built-in Usenet still needs rather than
         // blaming the add-ons; it never needs a stream add-on.
         let builtInUsenetNotReady = builtInUsenet ? nil : BuiltInUsenetService.notReadyReason(type: type)
 
@@ -540,7 +540,7 @@ final class StreamsRepository: ObservableObject {
         var targets: [StreamAddonTarget] = []
         for url in enabledURLs {
             guard let manifest = manifestsByURL[url] else { continue }
-            // Fork (FlowNet): a leftover address of the removed built-in AIOStreams is never asked
+            // Fork (FlowNet TV): a leftover address of the removed built-in AIOStreams is never asked
             // (FORK.md, "Removed integrations").
             if AIOStreamsHost.isAIOAddon(url) { continue }
             let requestIds = AniListStreamIds.requestID(

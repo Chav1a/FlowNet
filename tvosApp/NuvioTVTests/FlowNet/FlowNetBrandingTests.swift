@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 @testable import NuvioTV
 
-/// Fork (FlowNet): Settings > Appearance > App Style > App Icon, and FlowNet's own branding.
+/// Fork (FlowNet TV): Settings > Appearance > App Style > App Icon, and FlowNet's own branding.
 final class FlowNetBrandingTests: XCTestCase {
     func testTheIconChoiceStaysOutOfSettingsSync() {
         // The icon belongs to this Apple TV, not to the synced settings.
@@ -51,7 +51,7 @@ final class FlowNetBrandingTests: XCTestCase {
         case let byName as [String: Any]: built = Set(byName.keys)
         default: built = []
         }
-        // Fork (FlowNet): Original is the primary icon itself; the other five are alternates.
+        // Fork (FlowNet TV): Original is the primary icon itself; the other five are alternates.
         XCTAssertNil(NuvioAppIcon.original.alternateIconName)
         XCTAssertEqual(built, Set(NuvioAppIcon.allCases.compactMap(\.alternateIconName)))
         XCTAssertEqual(built.count, 5)
