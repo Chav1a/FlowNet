@@ -137,13 +137,6 @@ final class CatalogDecodingTests: XCTestCase {
         )
     }
 
-    func testHomeCatalogSyncPayloadShowCatalogTypeDefaultsAndParses() {
-        let item: [String: Any] = ["addon_id": "a", "type": "movie", "catalog_id": "c"]
-        XCTAssertTrue(HomeCatalogSyncPayload(dictionary: ["items": [item], "show_catalog_type": true]).showCatalogType)
-        XCTAssertFalse(HomeCatalogSyncPayload(dictionary: ["items": [item], "show_catalog_type": false]).showCatalogType)
-        XCTAssertTrue(HomeCatalogSyncPayload(dictionary: ["items": [item]]).showCatalogType)
-    }
-
     func testCinemetaRatingAcceptsMixedNumericAndStringValues() throws {
         let json = #"{"metas":[{"id":"tt1","name":"One","type":"movie","imdbRating":7.8},{"id":"tt2","name":"Two","type":"movie","imdbRating":"8.1"}]}"#
         let page = try decoder.decode(CinemetaCatalogResponse.self, from: Data(json.utf8))

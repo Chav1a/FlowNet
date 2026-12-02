@@ -5263,6 +5263,7 @@ private final class TVHomeRowScrollStore {
     }
 }
 
+#if os(tvOS)
 private struct TVTopBarScrollEnabledKey: EnvironmentKey {
     static let defaultValue = false
 }
