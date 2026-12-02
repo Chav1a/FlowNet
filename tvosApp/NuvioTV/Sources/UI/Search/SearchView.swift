@@ -86,8 +86,8 @@ struct SearchView: View {
                         )
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     } else {
-                        centeredState {
-                            messageState(
+                        searchCenteredState {
+                            searchMessageState(
                                 icon: "rectangle.grid.2x2",
                                 title: L10n.string(
                                     "search_start_subtitle_no_discover",
@@ -260,19 +260,19 @@ struct SearchView: View {
     @ViewBuilder
     private var resultsContainer: some View {
         if viewModel.isLoading {
-            centeredState {
+            searchCenteredState {
                 ProgressView()
                     .scaleEffect(1.6)
                     .tint(.white)
             }
         } else if let error = viewModel.error {
-            centeredState {
-                messageState(icon: "wifi.exclamationmark", title: error)
+            searchCenteredState {
+                searchMessageState(icon: "wifi.exclamationmark", title: error)
             }
         } else if visibleResults.isEmpty {
             let reason = viewModel.emptyStateReason ?? .noResults
-            centeredState {
-                messageState(
+            searchCenteredState {
+                searchMessageState(
                     icon: reason.icon,
                     title: reason.title,
                     subtitle: reason.subtitle(for: viewModel.searchText)
@@ -381,34 +381,38 @@ struct SearchView: View {
             .scrollClipDisabledIfAvailable()
         }
     }
+}
 
-    private func centeredState<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack {
-            Spacer(minLength: 40)
-            content()
-            Spacer(minLength: 40)
-        }
-        .frame(maxWidth: .infinity)
+// MARK: - Shared result states
+
+/// Fork (FlowNet TV): the loading, empty and error states of the three search screens. Each
+/// screen had its own identical copy of these two helpers.
+func searchCenteredState<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    VStack {
+        Spacer(minLength: 40)
+        content()
+        Spacer(minLength: 40)
     }
+    .frame(maxWidth: .infinity)
+}
 
-    private func messageState(icon: String, title: String, subtitle: String? = nil) -> some View {
-        VStack(spacing: 16) {
-            Image(systemName: icon)
-                .font(.system(size: 64, weight: .light))
-                .foregroundColor(.white.opacity(0.4))
-            Text(title)
-                .font(.system(size: 28, weight: .semibold))
-                .foregroundColor(.white.opacity(0.8))
+func searchMessageState(icon: String, title: String, subtitle: String? = nil) -> some View {
+    VStack(spacing: 16) {
+        Image(systemName: icon)
+            .font(.system(size: 64, weight: .light))
+            .foregroundColor(.white.opacity(0.4))
+        Text(title)
+            .font(.system(size: 28, weight: .semibold))
+            .foregroundColor(.white.opacity(0.8))
+            .multilineTextAlignment(.center)
+        if let subtitle {
+            Text(subtitle)
+                .font(.system(size: 22))
+                .foregroundColor(.white.opacity(0.5))
                 .multilineTextAlignment(.center)
-            if let subtitle {
-                Text(subtitle)
-                    .font(.system(size: 22))
-                    .foregroundColor(.white.opacity(0.5))
-                    .multilineTextAlignment(.center)
-            }
         }
-        .frame(maxWidth: 700)
     }
+    .frame(maxWidth: 700)
 }
 
 // MARK: - Result card
