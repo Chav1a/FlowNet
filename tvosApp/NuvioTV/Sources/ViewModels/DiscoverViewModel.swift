@@ -170,13 +170,7 @@ final class DiscoverViewModel: ObservableObject {
         self.selectedCatalogKey = currentOption?.key
 
         if let currentOption {
-            if let selectedGenre = self.selectedGenre, currentOption.genreOptions.contains(selectedGenre) {
-                // Keep selected genre
-            } else if currentOption.genreRequired {
-                self.selectedGenre = currentOption.genreOptions.first
-            } else {
-                self.selectedGenre = nil
-            }
+            self.selectedGenre = Self.genre(keeping: self.selectedGenre, for: currentOption)
         }
 
         reload()
@@ -211,14 +205,15 @@ final class DiscoverViewModel: ObservableObject {
     func setCatalog(_ catalog: DiscoverCatalogOption) {
         guard selectedCatalogKey != catalog.key else { return }
         selectedCatalogKey = catalog.key
-        if let selectedGenre, catalog.genreOptions.contains(selectedGenre) {
-            // Keep selected genre
-        } else if catalog.genreRequired {
-            selectedGenre = catalog.genreOptions.first
-        } else {
-            selectedGenre = nil
-        }
+        selectedGenre = Self.genre(keeping: selectedGenre, for: catalog)
         reload()
+    }
+
+    /// Fork (FlowNet TV): the genre a catalog opens with (written out twice): the current one when
+    /// the catalog offers it, else its first genre when it needs one, else all genres.
+    private static func genre(keeping current: String?, for catalog: DiscoverCatalogOption) -> String? {
+        if let current, catalog.genreOptions.contains(current) { return current }
+        return catalog.genreRequired ? catalog.genreOptions.first : nil
     }
 
     func setGenre(_ newGenre: String?) {
@@ -250,10 +245,14 @@ final class DiscoverViewModel: ObservableObject {
     }
 
     private func load(reset: Bool, generation: UInt64) async {
-        guard let catalog = selectedCatalog else {
-            // Fallback load if sources haven't resolved yet
-            do {
-                let result = try await repository.browseCatalog(
+        // Fork (FlowNet TV): one result path for both requests (each had a copy of it).
+        do {
+            let result: CatalogPage
+            if let catalog = selectedCatalog {
+                result = try await repository.browseDiscover(option: catalog, page: page, genre: selectedGenre)
+            } else {
+                // The sources haven't resolved yet: Cinemeta's popular row.
+                result = try await repository.browseCatalog(
                     contentType: selectedType,
                     catalogId: "top",
                     page: page,
@@ -261,32 +260,7 @@ final class DiscoverViewModel: ObservableObject {
                     year: nil,
                     sort: nil
                 )
-                guard !Task.isCancelled, self.requestGeneration == generation else { return }
-                if reset {
-                    items = result.items
-                } else {
-                    let existing = Set(items.map(\.id))
-                    items.append(contentsOf: result.items.filter { !existing.contains($0.id) })
-                }
-                hasMore = result.hasMore
-                page = result.page + 1
-                isLoading = false
-                isLoadingMore = false
-            } catch {
-                guard !Task.isCancelled, self.requestGeneration == generation else { return }
-                self.error = "Couldn’t load Discover. Check your connection and try again."
-                isLoading = false
-                isLoadingMore = false
             }
-            return
-        }
-
-        do {
-            let result = try await repository.browseDiscover(
-                option: catalog,
-                page: page,
-                genre: selectedGenre
-            )
             guard !Task.isCancelled, self.requestGeneration == generation else { return }
             if reset {
                 items = result.items
@@ -296,13 +270,11 @@ final class DiscoverViewModel: ObservableObject {
             }
             hasMore = result.hasMore
             page = result.page + 1
-            isLoading = false
-            isLoadingMore = false
         } catch {
             guard !Task.isCancelled, self.requestGeneration == generation else { return }
             self.error = "Couldn’t load Discover. Check your connection and try again."
-            isLoading = false
-            isLoadingMore = false
         }
+        isLoading = false
+        isLoadingMore = false
     }
 }
