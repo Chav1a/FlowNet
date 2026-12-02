@@ -22,6 +22,11 @@ final class CalendarViewModel: ObservableObject {
         let day: CalendarDay
         let settings: String
         let sourceItems: String
+
+        /// Fork (FlowNet TV): the same calendar under new settings (written out three times).
+        func with(settings: String) -> Inputs {
+            Inputs(day: day, settings: settings, sourceItems: sourceItems)
+        }
     }
 
     @Published private(set) var state: State = .idle
@@ -203,7 +208,8 @@ final class CalendarViewModel: ObservableObject {
                 self.state = .loaded(result, loadedAt: loadedAt)
                 self.saveSnapshot(result, loadedAt: loadedAt)
                 self.addAirTimes(to: result, generation: generation)
-                if needsSourceRefresh || Self.settingsSignature() != madeWith.settings {
+                // `needsSourceRefresh` includes a settings change during the load.
+                if needsSourceRefresh {
                     self.scheduleSourceRefresh(force: true)
                 }
             } catch CalendarLoadError.tmdbNotConfigured {
@@ -230,13 +236,13 @@ final class CalendarViewModel: ObservableObject {
         if loadTask != nil {
             // The running load reads the switch when it finishes; what is on
             // screen until then stays the current calendar.
-            pending = pending.map { Inputs(day: $0.day, settings: settings, sourceItems: $0.sourceItems) }
-            loaded = loaded.map { Inputs(day: $0.day, settings: settings, sourceItems: $0.sourceItems) }
+            pending = pending?.with(settings: settings)
+            loaded = loaded?.with(settings: settings)
             return
         }
         switch state {
         case .loaded(let result, let loadedAt) where enabled:
-            loaded = loaded.map { Inputs(day: $0.day, settings: settings, sourceItems: $0.sourceItems) }
+            loaded = loaded?.with(settings: settings)
             // Under the new settings, also when no show gets a time.
             saveSnapshot(result, loadedAt: loadedAt)
             addAirTimes(to: result, generation: loadGeneration)
