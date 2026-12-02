@@ -116,13 +116,13 @@ enum PluginSubtitleDiscovery {
         for raw in items {
             guard subtitles.count < maxResults,
                   let object = raw as? [String: Any],
-                  let url = clean(object["url"]),
+                  let url = PluginJSON.displayText(object["url"]),
                   let scheme = URL(string: url)?.scheme?.lowercased(), scheme == "http" || scheme == "https",
                   seen.insert(url).inserted else { continue }
             subtitles.append(NuvioSubtitle(
                 url: url,
-                language: clean(object["lang"]) ?? clean(object["language"]) ?? "Unknown",
-                label: clean(object["label"]) ?? clean(object["title"]) ?? clean(object["name"]),
+                language: PluginJSON.displayText(object["lang"]) ?? PluginJSON.displayText(object["language"]) ?? "Unknown",
+                label: PluginJSON.displayText(object["label"]) ?? PluginJSON.displayText(object["title"]) ?? PluginJSON.displayText(object["name"]),
                 source: providerName
             ))
         }
@@ -132,12 +132,6 @@ enum PluginSubtitleDiscovery {
     private static func cacheKey(_ scraper: PluginScraperRecord, _ query: Query) -> String {
         [scraper.id, query.type, query.videoID, query.filename ?? "", query.videoHash ?? "", query.videoSize.map(String.init) ?? ""]
             .joined(separator: "|")
-    }
-
-    private static func clean(_ value: Any?) -> String? {
-        guard let value, let text = PluginJSON.text(value) else { return nil }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty || trimmed.contains("[object") ? nil : trimmed
     }
 }
 

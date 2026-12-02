@@ -216,9 +216,9 @@ enum PluginStreamDiscovery {
     /// decodes, and what AIOStreams got through the removed bridge. nil: nothing playable.
     static func stremioObject(from object: [String: Any], providerName: String, scraperID: String? = nil) -> [String: Any]? {
         var stremio: [String: Any] = [:]
-        if let url = clean(object["url"]) {
+        if let url = PluginJSON.displayText(object["url"]) {
             stremio["url"] = url
-        } else if let nested = object["url"] as? [String: Any], let url = clean(nested["url"]) {
+        } else if let nested = object["url"] as? [String: Any], let url = PluginJSON.displayText(nested["url"]) {
             stremio["url"] = url
         } else if let payload = object["resolve"], !(payload is NSNull), let scraperID {
             let filename = ((object["behaviorHints"] as? [String: Any])?["filename"]).flatMap(PluginJSON.text)
@@ -234,9 +234,9 @@ enum PluginStreamDiscovery {
         }
         if let index = object["fileIdx"] as? NSNumber, !PluginJSON.isBoolean(index) { stremio["fileIdx"] = index.intValue }
 
-        let name = clean(object["name"])
-        let title = clean(object["title"])
-        let quality = clean(object["quality"])
+        let name = PluginJSON.displayText(object["name"])
+        let title = PluginJSON.displayText(object["title"])
+        let quality = PluginJSON.displayText(object["quality"])
         var displayName = name ?? title ?? providerName
         if let quality, !displayName.localizedCaseInsensitiveContains(quality) {
             displayName += " - \(quality)"
@@ -244,10 +244,10 @@ enum PluginStreamDiscovery {
         stremio["name"] = displayName
         // The title becomes its own line only when it isn't already the name.
         if let name, let title, title != name { stremio["title"] = title }
-        if let description = clean(object["description"]) {
+        if let description = PluginJSON.displayText(object["description"]) {
             stremio["description"] = description
         } else {
-            let parts = ["size", "language"].compactMap { clean(object[$0]) }
+            let parts = ["size", "language"].compactMap { PluginJSON.displayText(object[$0]) }
             if !parts.isEmpty { stremio["description"] = parts.joined(separator: " • ") }
         }
 
@@ -256,7 +256,7 @@ enum PluginStreamDiscovery {
             var request: [String: String] = [:]
             for (key, value) in headers {
                 let name = key.trimmingCharacters(in: .whitespaces)
-                guard let text = clean(value),
+                guard let text = PluginJSON.displayText(value),
                       !name.isEmpty,
                       name.caseInsensitiveCompare("Range") != .orderedSame else { continue }
                 request[name] = text
@@ -274,22 +274,16 @@ enum PluginStreamDiscovery {
 
         if let subtitles = object["subtitles"] as? [Any] {
             stremio["subtitles"] = subtitles.enumerated().compactMap { index, raw -> [String: Any]? in
-                guard let subtitle = raw as? [String: Any], let url = clean(subtitle["url"]) else { return nil }
-                var entry: [String: Any] = ["url": url, "id": clean(subtitle["id"]) ?? "\(providerName)-\(index)"]
-                entry["lang"] = clean(subtitle["language"]) ?? clean(subtitle["lang"]) ?? "Unknown"
-                if let label = clean(subtitle["name"]) ?? clean(subtitle["title"]) { entry["name"] = label }
+                guard let subtitle = raw as? [String: Any], let url = PluginJSON.displayText(subtitle["url"]) else { return nil }
+                var entry: [String: Any] = ["url": url, "id": PluginJSON.displayText(subtitle["id"]) ?? "\(providerName)-\(index)"]
+                entry["lang"] = PluginJSON.displayText(subtitle["language"]) ?? PluginJSON.displayText(subtitle["lang"]) ?? "Unknown"
+                if let label = PluginJSON.displayText(subtitle["name"]) ?? PluginJSON.displayText(subtitle["title"]) { entry["name"] = label }
                 return entry
             }
         }
 
         guard JSONSerialization.isValidJSONObject(stremio) else { return nil }
         return stremio
-    }
-
-    private static func clean(_ value: Any?) -> String? {
-        guard let value, let text = PluginJSON.text(value) else { return nil }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty || trimmed.contains("[object") ? nil : trimmed
     }
 }
 
