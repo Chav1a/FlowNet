@@ -849,20 +849,11 @@ class DetailsViewModel: ObservableObject {
         )
     }
 
-    /// AniList's score first (an AniList title's own, or a Cinemeta anime's), then MDBList and the
-    /// rating add-ons, which ask about an AniList title by the IMDb id it maps to.
-    nonisolated static func combinedRatings(for meta: NuvioMeta) async -> [NuvioExternalRating] {
-        async let aniListTask = AniListService.ratings(for: meta)
-        let asked = await AniListService.ratingsMeta(for: meta)
-        async let mdbTask = MdbListDetailsService.fetchRatings(forOptional: asked)
-        async let addonTask = AddonRatingsService.fetchRatings(forOptional: asked)
-        let (aniListRatings, mdbRatings, addonRatings) = await (aniListTask, mdbTask, addonTask)
-        var seen = Set<String>()
-        return (aniListRatings + mdbRatings + addonRatings).filter { seen.insert($0.source.lowercased()).inserted }
-    }
-
-    /// `combinedRatings` as its parts arrive: MDBList's and the add-ons', and an anime's AniList
-    /// score, each shown when it comes instead of all waiting for the slowest. The AniList score
+    /// A title's ratings as their parts arrive: an anime's AniList score first (an AniList title's
+    /// own, or a Cinemeta anime's), and MDBList's and the add-ons', which ask about an AniList
+    /// title by the IMDb id it maps to; each shown when it comes instead of all waiting for the
+    /// slowest. Fork (FlowNet TV): `combinedRatings`, the all-at-once form, had no callers and is
+    /// removed. The AniList score
     /// goes ahead of Home's AniList requests, which fill AniList's limit after a start. `update`
     /// gets the ratings so far, and `complete` with the last part.
     nonisolated static func progressiveRatings(
