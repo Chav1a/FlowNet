@@ -98,7 +98,7 @@ final class VisionFeaturePrintMatcher: SceneIdentityMatching {
     }
 }
 
-// MARK: - Future Core ML Face Embedding Matcher
+// MARK: - Core ML Face Embedding Matcher
 
 final class CoreMLFaceEmbeddingMatcher: SceneIdentityMatching {
     let matcherIdentifier: String

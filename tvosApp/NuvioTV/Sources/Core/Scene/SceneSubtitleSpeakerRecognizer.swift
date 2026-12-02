@@ -1,7 +1,13 @@
 import Foundation
 
 struct SceneSubtitleSpeakerRecognizer: Sendable {
-    
+    // Built once: detectSpeakers runs for every subtitle line.
+    private static let bracketTag = try? NSRegularExpression(pattern: #"\[([A-Za-z0-9\s\.\'\-]{2,50})\]"#)
+    private static let parenthesisTag = try? NSRegularExpression(pattern: #"\(([A-Za-z0-9\s\.\'\-]{2,50})\):?"#)
+    private static let colonPrefix = try? NSRegularExpression(
+        pattern: #"^(?:>{1,3}\s*)?(?:-\s*)?([A-Za-z0-9\s\.\'\-]{2,40}):\s+"#
+    )
+
     /// Extracts speaker names from subtitle text and matches them against candidate cast members.
     static func detectSpeakers(
         in subtitleText: String,
@@ -32,8 +38,7 @@ struct SceneSubtitleSpeakerRecognizer: Sendable {
         var tags: [String] = []
         
         // 1. Bracketed tags: e.g. [President Curtis], [Curtis]:, [Curtis chuckles], >> [Curtis]
-        let bracketPattern = "\\[([A-Za-z0-9\\s\\.\\'\\-]{2,50})\\]"
-        if let regex = try? NSRegularExpression(pattern: bracketPattern) {
+        if let regex = bracketTag {
             let nsStr = stripped as NSString
             let matches = regex.matches(in: stripped, range: NSRange(location: 0, length: nsStr.length))
             for match in matches where match.numberOfRanges > 1 {
@@ -43,8 +48,7 @@ struct SceneSubtitleSpeakerRecognizer: Sendable {
         }
         
         // 2. Parentheses tags: e.g. (President Curtis), (Curtis):
-        let parenPattern = "\\(([A-Za-z0-9\\s\\.\\'\\-]{2,50})\\):?"
-        if let regex = try? NSRegularExpression(pattern: parenPattern) {
+        if let regex = parenthesisTag {
             let nsStr = stripped as NSString
             let matches = regex.matches(in: stripped, range: NSRange(location: 0, length: nsStr.length))
             for match in matches where match.numberOfRanges > 1 {
@@ -55,8 +59,7 @@ struct SceneSubtitleSpeakerRecognizer: Sendable {
         
         // 3. Colon prefix: e.g. "President Curtis: As for your mother", "- Summer: Dad!", ">> CURTIS: Yes"
         let lines = stripped.components(separatedBy: .newlines)
-        let colonPattern = "^(?:>{1,3}\\s*)?(?:-\\s*)?([A-Za-z0-9\\s\\.\\'\\-]{2,40}):\\s+"
-        if let regex = try? NSRegularExpression(pattern: colonPattern) {
+        if let regex = colonPrefix {
             for line in lines {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 let nsLine = trimmed as NSString

@@ -16,7 +16,6 @@ final class PlaybackAudioTapBroker {
     /// or reinstall the tap that replaced it. Nor may its buffers reach subscribers: one can
     /// already be on its way to the main actor when the tap is replaced (see `broadcast`).
     private(set) var consumerGeneration: UInt64 = 0
-    private var isReconnecting = false
     
     init(engine: AetherEngine?) {
         self.engine = engine

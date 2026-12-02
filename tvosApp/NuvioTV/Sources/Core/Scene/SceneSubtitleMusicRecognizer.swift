@@ -12,7 +12,7 @@ struct SceneSubtitleMusicRecognizer: Sendable {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         
-        let stripped = stripFormatting(trimmed)
+        let stripped = SceneSubtitleSpeakerRecognizer.stripFormatting(trimmed)
         guard isLikelyMusicCue(stripped) else { return nil }
         
         guard let (title, artist) = parseSongAndArtist(from: stripped) else {
@@ -156,12 +156,5 @@ struct SceneSubtitleMusicRecognizer: Sendable {
             }
         }
         return results
-    }
-    
-    private static func stripFormatting(_ text: String) -> String {
-        var result = text
-        result = result.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-        result = result.replacingOccurrences(of: "\\{[^\\}]+\\}", with: "", options: .regularExpression)
-        return result
     }
 }
