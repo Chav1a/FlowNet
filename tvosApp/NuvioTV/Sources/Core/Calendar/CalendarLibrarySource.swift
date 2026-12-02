@@ -34,15 +34,10 @@ enum CalendarLibrarySource {
             name: item.name ?? item.id,
             posterUrl: item.posterURL,
             imdbId: NuvioMeta.canonicalImdbID(from: item.imdbId ?? item.id),
-            tmdbId: item.tmdbId ?? tmdbID(from: item.id),
+            tmdbId: item.knownTmdbId,
             type: item.type.isEmpty ? (item.kind == .series ? "series" : "movie") : item.type,
             year: item.year
         )
-    }
-
-    private static func tmdbID(from id: String) -> Int? {
-        guard id.hasPrefix("tmdb:") else { return nil }
-        return Int(id.dropFirst("tmdb:".count))
     }
 
     /// Keeps manual follows first so their metadata wins when another source
@@ -177,7 +172,7 @@ enum CalendarLibrarySource {
         var unresolved: [(Int, String)] = []
         for (index, id) in identityIDs.enumerated() {
             let imdb = NuvioMeta.canonicalImdbID(from: id)
-            let tmdb = tmdbID(from: id)
+            let tmdb = CalendarItem.tmdbId(fromItemId: id)
             if imdb != nil || tmdb != nil {
                 result[index] = NuvioMeta(id: id, name: "", imdbId: imdb, tmdbId: tmdb, type: "series")
             } else {

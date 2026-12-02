@@ -73,8 +73,6 @@ struct CalendarDay: Hashable, Comparable, Codable, Sendable, CustomStringConvert
         year == other.year && month == other.month
     }
 
-    /// Noon UTC of this day; safe to format in UTC without slipping to a
-    /// neighbouring day.
     /// Midnight at the start of this day in `timeZone`.
     func startDate(in timeZone: TimeZone) -> Date {
         var calendar = Calendar(identifier: .gregorian)
@@ -82,6 +80,8 @@ struct CalendarDay: Hashable, Comparable, Codable, Sendable, CustomStringConvert
         return calendar.date(from: DateComponents(year: year, month: month, day: day)) ?? noonDate
     }
 
+    /// Noon UTC of this day; safe to format in UTC without slipping to a
+    /// neighbouring day.
     var noonDate: Date {
         CalendarDay.utc.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) ?? Date()
     }
@@ -128,6 +128,15 @@ struct CalendarItem: Codable, Hashable, Identifiable, Sendable {
     /// when its preferred id is IMDb or a source-specific id.
     var imdbId: String?
     var tmdbId: Int?
+
+    /// The TMDB id: the stored one, or the one a "tmdb:<id>" item id carries.
+    var knownTmdbId: Int? { tmdbId ?? Self.tmdbId(fromItemId: id) }
+
+    /// The TMDB id in a "tmdb:<id>" item id.
+    static func tmdbId(fromItemId id: String) -> Int? {
+        guard id.hasPrefix("tmdb:") else { return nil }
+        return Int(id.dropFirst("tmdb:".count))
+    }
 
     init(id: String, kind: CalendarMediaKind, type: String = "", name: String? = nil,
          posterURL: String? = nil, year: Int? = nil, imdbId: String? = nil, tmdbId: Int? = nil) {

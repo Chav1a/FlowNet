@@ -178,7 +178,7 @@ enum CalendarManualFollowStore {
     }
 
     nonisolated static func key(for item: CalendarItem) -> String {
-        let tmdbID = item.tmdbId ?? tmdbID(from: item.id)
+        let tmdbID = item.knownTmdbId
         if let tmdbID { return "\(item.kind.rawValue):\(tmdbID)" }
         let imdbID = NuvioMeta.canonicalImdbID(from: item.imdbId ?? item.id)
         if let imdbID { return "\(item.kind.rawValue):\(imdbID)" }
@@ -236,15 +236,10 @@ enum CalendarManualFollowStore {
 
     nonisolated private static func aliases(for item: CalendarItem) -> Set<String> {
         var result = Set<String>()
-        if let tmdbID = item.tmdbId ?? tmdbID(from: item.id) { result.insert("tmdb:\(tmdbID)") }
+        if let tmdbID = item.knownTmdbId { result.insert("tmdb:\(tmdbID)") }
         if let imdbID = NuvioMeta.canonicalImdbID(from: item.imdbId ?? item.id) { result.insert(imdbID) }
         result.insert(item.id.lowercased())
         return result
-    }
-
-    nonisolated private static func tmdbID(from id: String) -> Int? {
-        guard id.hasPrefix("tmdb:") else { return nil }
-        return Int(id.dropFirst("tmdb:".count))
     }
 
     private static func persist(_ items: [String: CalendarItem], profileID: String) -> Bool {
