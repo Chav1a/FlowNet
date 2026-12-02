@@ -900,35 +900,34 @@ struct SimklAuthorizedClient {
         return refreshed
     }
 
+    /// Fork (FlowNet TV): the one 401 path every request shares (get, getOptional, delete and
+    /// post were four copies). `send` makes the request with the token it is given. On 401 the
+    /// owner's token is refreshed once and the request retried; when the retry is refused too,
+    /// or no refresh is possible, the rejected token is cleared and the 401 answer returned.
+    private func authorized<Value>(
+        _ send: (String) async throws -> SimklHTTPResult<Value>
+    ) async throws -> SimklHTTPResult<Value> {
+        let requestToken = owner.token
+        let result = try await send(requestToken)
+        guard result.statusCode == 401 else { return result }
+        var rejectedToken = requestToken
+        if let refreshedToken = await tryRefreshToken(rejectedToken: requestToken) {
+            rejectedToken = refreshedToken
+            let retry = try await send(refreshedToken)
+            if retry.statusCode != 401 { return retry }
+        }
+        clearAuthIfCurrent(rejectedToken: rejectedToken)
+        return result
+    }
+
     func get<T: Decodable>(
         _ type: T.Type,
         path: String,
         query: [URLQueryItem] = []
     ) async throws -> T {
-        let requestToken = owner.token
-        var rejectedToken = requestToken
-        let result: SimklHTTPResult<T> = try await client.get(
-            path: path,
-            clientID: clientID,
-            accessToken: requestToken,
-            queryItems: query
-        )
-        if result.statusCode == 401 {
-            if let refreshedToken = await tryRefreshToken(rejectedToken: requestToken) {
-                rejectedToken = refreshedToken
-                let retry: SimklHTTPResult<T> = try await client.get(
-                    path: path,
-                    clientID: clientID,
-                    accessToken: refreshedToken,
-                    queryItems: query
-                )
-                if retry.statusCode != 401 {
-                    return try retry.valueOrThrow()
-                }
-            }
-            clearAuthIfCurrent(rejectedToken: rejectedToken)
-        }
-        return try result.valueOrThrow()
+        try await authorized { token in
+            try await client.get(path: path, clientID: clientID, accessToken: token, queryItems: query) as SimklHTTPResult<T>
+        }.valueOrThrow()
     }
 
     func getOptional<T: Decodable>(
@@ -937,29 +936,9 @@ struct SimklAuthorizedClient {
         query: [URLQueryItem] = [],
         noContentValue: T? = nil
     ) async -> T? {
-        let requestToken = owner.token
-        guard let result: SimklHTTPResult<T> = try? await client.get(
-            path: path,
-            clientID: clientID,
-            accessToken: requestToken,
-            queryItems: query
-        ) else { return nil }
-        if result.statusCode == 401 {
-            if let refreshedToken = await tryRefreshToken(rejectedToken: requestToken) {
-                guard let retry: SimklHTTPResult<T> = try? await client.get(
-                    path: path,
-                    clientID: clientID,
-                    accessToken: refreshedToken,
-                    queryItems: query
-                ) else { return nil }
-                if retry.statusCode == 401 {
-                    clearAuthIfCurrent(rejectedToken: refreshedToken)
-                }
-                if retry.statusCode == 204 { return noContentValue }
-                return (200..<300).contains(retry.statusCode) ? retry.value : nil
-            }
-            clearAuthIfCurrent(rejectedToken: requestToken)
-        }
+        guard let result = try? await authorized({ token in
+            try await client.get(path: path, clientID: clientID, accessToken: token, queryItems: query) as SimklHTTPResult<T>
+        }) else { return nil }
         if result.statusCode == 204 { return noContentValue }
         guard (200..<300).contains(result.statusCode) else { return nil }
         return result.value
@@ -974,30 +953,9 @@ struct SimklAuthorizedClient {
     }
 
     func delete(path: String, query: [URLQueryItem] = []) async throws -> Int {
-        let requestToken = owner.token
-        var rejectedToken = requestToken
-        let result = try await client.delete(
-            path: path,
-            clientID: clientID,
-            accessToken: requestToken,
-            queryItems: query
-        )
-        if result.statusCode == 401 {
-            if let refreshedToken = await tryRefreshToken(rejectedToken: requestToken) {
-                rejectedToken = refreshedToken
-                let retry = try await client.delete(
-                    path: path,
-                    clientID: clientID,
-                    accessToken: refreshedToken,
-                    queryItems: query
-                )
-                if retry.statusCode != 401 {
-                    return retry.statusCode
-                }
-            }
-            clearAuthIfCurrent(rejectedToken: rejectedToken)
-        }
-        return result.statusCode
+        try await authorized { token in
+            try await client.delete(path: path, clientID: clientID, accessToken: token, queryItems: query)
+        }.statusCode
     }
 
     /// `/sync/history` always answers 201, even when it resolved nothing, and
@@ -1008,33 +966,12 @@ struct SimklAuthorizedClient {
         query: [URLQueryItem] = [],
         body: B
     ) async throws -> (status: Int, data: Data) {
-        let requestToken = owner.token
-        var rejectedToken = requestToken
-        let result = try await client.post(
-            path: path,
-            clientID: clientID,
-            accessToken: requestToken,
-            queryItems: query,
-            body: body
-        )
-        if result.statusCode == 401 {
-            if let refreshedToken = await tryRefreshToken(rejectedToken: requestToken) {
-                rejectedToken = refreshedToken
-                let retry = try await client.post(
-                    path: path,
-                    clientID: clientID,
-                    accessToken: refreshedToken,
-                    queryItems: query,
-                    body: body
-                )
-                if retry.statusCode != 401 {
-                    return (retry.statusCode, retry.rawData)
-                }
-            }
-            clearAuthIfCurrent(rejectedToken: rejectedToken)
+        let result = try await authorized { token in
+            try await client.post(path: path, clientID: clientID, accessToken: token, queryItems: query, body: body)
         }
         return (result.statusCode, result.rawData)
     }
+
     func isCurrentAuthorization() -> Bool {
         guard !Task.isCancelled, ProfileSettings.isActiveStore(store),
               SimklConfig.clientID(in: store) == clientID,
@@ -1767,7 +1704,9 @@ enum SimklHistoryTransferSource: String, CaseIterable {
     }
 }
 
-struct SimklHistoryTransferResult {
+/// Fork (FlowNet TV): what a transfer to Simkl did; history, library and Continue Watching
+/// transfers had three identical copies of this type.
+struct SimklTransferResult {
     let total: Int
     let transferred: Int
     let skipped: Int
@@ -1775,6 +1714,18 @@ struct SimklHistoryTransferResult {
 
     var isComplete: Bool {
         total == transferred && skipped == 0 && failed == 0
+    }
+
+    init(total: Int, transferred: Int, skipped: Int, failed: Int) {
+        self.total = total
+        self.transferred = transferred
+        self.skipped = skipped
+        self.failed = failed
+    }
+
+    /// A batch transfer that stopped after `transferred` of `validCount` sendable entries.
+    init(total: Int, transferred: Int, skipped: Int, validCount: Int) {
+        self.init(total: total, transferred: transferred, skipped: skipped, failed: max(validCount - transferred, 0))
     }
 }
 
@@ -1788,14 +1739,14 @@ struct SimklHistoryTransferService {
         tokenStorage: SimklTokenStorage = SimklKeychainTokenStorage(),
         profileScope: String? = nil,
         progress: @escaping (Int) async -> Void
-    ) async -> SimklHistoryTransferResult {
+    ) async -> SimklTransferResult {
         await progress(1)
 
         let sourceItems = WatchedStore.mergedByIdentity(items)
         let total = sourceItems.count
         guard total > 0 else {
             await progress(100)
-            return SimklHistoryTransferResult(
+            return SimklTransferResult(
                 total: 0,
                 transferred: 0,
                 skipped: 0,
@@ -1809,7 +1760,7 @@ struct SimklHistoryTransferService {
             tokenStorage: tokenStorage,
             profileScope: profileScope
         ) else {
-            return SimklHistoryTransferResult(
+            return SimklTransferResult(
                 total: total,
                 transferred: 0,
                 skipped: 0,
@@ -1830,7 +1781,7 @@ struct SimklHistoryTransferService {
 
         for start in stride(from: 0, to: entries.count, by: batchSize) {
             guard !Task.isCancelled else {
-                return result(
+                return SimklTransferResult(
                     total: total,
                     transferred: transferred,
                     skipped: skipped,
@@ -1848,7 +1799,7 @@ struct SimklHistoryTransferService {
                     body: body
                 )
                 guard (200..<300).contains(response.status) else {
-                    return result(
+                    return SimklTransferResult(
                         total: total,
                         transferred: transferred,
                         skipped: skipped,
@@ -1861,7 +1812,7 @@ struct SimklHistoryTransferService {
                 // while the account stayed empty.
                 rejected = Self.notFoundCount(in: response.data, batch: batch)
             } catch {
-                return result(
+                return SimklTransferResult(
                     total: total,
                     transferred: transferred,
                     skipped: skipped,
@@ -1886,7 +1837,7 @@ struct SimklHistoryTransferService {
                 object: nil
             )
         }
-        return result(
+        return SimklTransferResult(
             total: total,
             transferred: transferred,
             skipped: skipped,
@@ -2020,20 +1971,6 @@ struct SimklHistoryTransferService {
         guard let rhs else { return lhs }
         return max(lhs, rhs)
     }
-
-    private static func result(
-        total: Int,
-        transferred: Int,
-        skipped: Int,
-        validCount: Int
-    ) -> SimklHistoryTransferResult {
-        SimklHistoryTransferResult(
-            total: total,
-            transferred: transferred,
-            skipped: skipped,
-            failed: max(validCount - transferred, 0)
-        )
-    }
 }
 
 enum SimklLibraryTransferSource: String, CaseIterable {
@@ -2048,17 +1985,6 @@ enum SimklLibraryTransferSource: String, CaseIterable {
     }
 }
 
-struct SimklLibraryTransferResult {
-    let total: Int
-    let transferred: Int
-    let skipped: Int
-    let failed: Int
-
-    var isComplete: Bool {
-        total == transferred && skipped == 0 && failed == 0
-    }
-}
-
 struct SimklLibraryTransferService {
     private static let batchSize = 100
 
@@ -2069,7 +1995,7 @@ struct SimklLibraryTransferService {
         tokenStorage: SimklTokenStorage = SimklKeychainTokenStorage(),
         profileScope: String? = nil,
         progress: @escaping (Int) async -> Void
-    ) async -> SimklLibraryTransferResult {
+    ) async -> SimklTransferResult {
         await progress(1)
 
         var identities = Set<String>()
@@ -2079,7 +2005,7 @@ struct SimklLibraryTransferService {
         let total = sourceItems.count
         guard total > 0 else {
             await progress(100)
-            return SimklLibraryTransferResult(total: 0, transferred: 0, skipped: 0, failed: 0)
+            return SimklTransferResult(total: 0, transferred: 0, skipped: 0, failed: 0)
         }
 
         guard let service = SimklAuthorizedClient(
@@ -2088,7 +2014,7 @@ struct SimklLibraryTransferService {
             tokenStorage: tokenStorage,
             profileScope: profileScope
         ) else {
-            return SimklLibraryTransferResult(
+            return SimklTransferResult(
                 total: total,
                 transferred: 0,
                 skipped: 0,
@@ -2105,7 +2031,7 @@ struct SimklLibraryTransferService {
 
         for start in stride(from: 0, to: entries.count, by: batchSize) {
             guard !Task.isCancelled else {
-                return result(
+                return SimklTransferResult(
                     total: total,
                     transferred: transferred,
                     skipped: skipped,
@@ -2122,7 +2048,7 @@ struct SimklLibraryTransferService {
             do {
                 let status = try await service.post(path: "sync/add-to-list", body: body)
                 guard (200..<300).contains(status) else {
-                    return result(
+                    return SimklTransferResult(
                         total: total,
                         transferred: transferred,
                         skipped: skipped,
@@ -2130,7 +2056,7 @@ struct SimklLibraryTransferService {
                     )
                 }
             } catch {
-                return result(
+                return SimklTransferResult(
                     total: total,
                     transferred: transferred,
                     skipped: skipped,
@@ -2152,25 +2078,11 @@ struct SimklLibraryTransferService {
             name: TraktSettingsStore.libraryChangedNotification,
             object: nil
         )
-        return result(
+        return SimklTransferResult(
             total: total,
             transferred: transferred,
             skipped: skipped,
             validCount: entries.count
-        )
-    }
-
-    private static func result(
-        total: Int,
-        transferred: Int,
-        skipped: Int,
-        validCount: Int
-    ) -> SimklLibraryTransferResult {
-        SimklLibraryTransferResult(
-            total: total,
-            transferred: transferred,
-            skipped: skipped,
-            failed: max(validCount - transferred, 0)
         )
     }
 }
@@ -2573,26 +2485,6 @@ enum SelectedLibraryService {
         }
     }
 
-    /// Writes for whichever profile and account are active when the mapping
-    /// finishes. Prefer `setWatchlist(_:isInWatchlist:context:)` for anything
-    /// that is queued or reported later; no app code calls this one any more.
-    static func setWatchlist(_ meta: NuvioMeta, isInWatchlist: Bool) async -> Bool {
-        // An AniList title goes by the IMDb/TMDB ids it maps to.
-        let meta = await AniListService.libraryMeta(for: meta)
-        switch TraktSettingsStore.librarySourceMode {
-        case .local:
-            return false
-        case .trakt:
-            return await TraktLibraryService.setWatchlist(meta, isInWatchlist: isInWatchlist)
-        case .simkl:
-            return await SimklLibraryService.setWatchlist(meta, isInWatchlist: isInWatchlist)
-        case .mdblist:
-            return await MdbListLibraryService.setWatchlist(meta, isInWatchlist: isInWatchlist)
-        case .wetrakr:
-            return await WeTrakrLibraryService.setWatchlist(meta, isInWatchlist: isInWatchlist)
-        }
-    }
-
     static func fetchLibrary(
         repository: CatalogRepository,
         onSnapshot: LibraryMetadataHydrator.SnapshotHandler? = nil
@@ -2630,17 +2522,6 @@ enum SimklProgressTransferSource: String, CaseIterable {
     }
 }
 
-struct SimklProgressTransferResult {
-    let total: Int
-    let transferred: Int
-    let skipped: Int
-    let failed: Int
-
-    var isComplete: Bool {
-        total == transferred && skipped == 0 && failed == 0
-    }
-}
-
 struct SimklProgressTransferService {
     /// Simkl's documented write ceiling is 1 POST/sec per access token; a
     /// little headroom keeps a slow-clock device from crowding the boundary.
@@ -2653,7 +2534,7 @@ struct SimklProgressTransferService {
         tokenStorage: SimklTokenStorage = SimklKeychainTokenStorage(),
         profileScope: String? = nil,
         progress: @escaping (Int) async -> Void
-    ) async -> SimklProgressTransferResult {
+    ) async -> SimklTransferResult {
         await progress(1)
 
         var identities = Set<String>()
@@ -2676,7 +2557,7 @@ struct SimklProgressTransferService {
         let total = sourceItems.count
         guard total > 0 else {
             await progress(100)
-            return SimklProgressTransferResult(total: 0, transferred: 0, skipped: 0, failed: 0)
+            return SimklTransferResult(total: 0, transferred: 0, skipped: 0, failed: 0)
         }
 
         guard let service = SimklAuthorizedClient(
@@ -2685,7 +2566,7 @@ struct SimklProgressTransferService {
             tokenStorage: tokenStorage,
             profileScope: profileScope
         ) else {
-            return SimklProgressTransferResult(
+            return SimklTransferResult(
                 total: total,
                 transferred: 0,
                 skipped: 0,
@@ -2700,11 +2581,11 @@ struct SimklProgressTransferService {
 
         for item in sourceItems {
             guard !Task.isCancelled else {
-                return SimklProgressTransferResult(
+                return SimklTransferResult(
                     total: total,
                     transferred: transferred,
                     skipped: skipped,
-                    failed: failed + total - transferred - skipped - failed
+                    failed: total - transferred - skipped
                 )
             }
 
@@ -2725,7 +2606,7 @@ struct SimklProgressTransferService {
             if !isFirstWrite {
                 try? await Task.sleep(nanoseconds: writeIntervalNanoseconds)
                 guard !Task.isCancelled else {
-                    return SimklProgressTransferResult(
+                    return SimklTransferResult(
                         total: total,
                         transferred: transferred,
                         skipped: skipped,
@@ -2751,7 +2632,7 @@ struct SimklProgressTransferService {
                 if isLockCollision(status: response.status, data: response.data) {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                     guard !Task.isCancelled else {
-                        return SimklProgressTransferResult(
+                        return SimklTransferResult(
                             total: total,
                             transferred: transferred,
                             skipped: skipped,
@@ -2764,7 +2645,7 @@ struct SimklProgressTransferService {
                     )
                 }
                 guard !Task.isCancelled else {
-                    return SimklProgressTransferResult(
+                    return SimklTransferResult(
                         total: total,
                         transferred: transferred,
                         skipped: skipped,
@@ -2813,7 +2694,7 @@ struct SimklProgressTransferService {
                 object: nil
             )
         }
-        return SimklProgressTransferResult(
+        return SimklTransferResult(
             total: total,
             transferred: transferred,
             skipped: skipped,
@@ -3346,6 +3227,23 @@ struct SimklProgressService {
         return episodes.indices.contains(nextIndex) ? episodes[nextIndex] : nil
     }
 
+    /// Fork (FlowNet TV): whether playback goes to Simkl for this store: Simkl is the watch
+    /// progress source, or Simkl scrobbling is on. Checked again after every await below (it
+    /// was written out seven times).
+    private static func reportsProgress(
+        store: UserDefaults,
+        tokenStorage: SimklTokenStorage,
+        profileScope: String?
+    ) -> Bool {
+        TraktSettingsStore.watchProgressSource(in: store) == .simkl
+            || RemoteTrackingState.isScrobbleEnabled(
+                for: .simkl,
+                in: store,
+                simklTokenStorage: tokenStorage,
+                profileScope: profileScope
+            )
+    }
+
     static func reportPlayback(
         meta: NuvioMeta,
         position: Double,
@@ -3362,13 +3260,7 @@ struct SimklProgressService {
             scrobbleDiagnostic = "skipped: inactive profile store"
             return false
         }
-        guard TraktSettingsStore.watchProgressSource(in: store) == .simkl
-            || RemoteTrackingState.isScrobbleEnabled(
-                for: .simkl,
-                in: store,
-                simklTokenStorage: tokenStorage,
-                profileScope: profileScope
-            ) else {
+        guard reportsProgress(store: store, tokenStorage: tokenStorage, profileScope: profileScope) else {
             scrobbleDiagnostic = "skipped: Simkl scrobble is not enabled or authenticated"
             return false
         }
@@ -3420,13 +3312,11 @@ struct SimklProgressService {
             if isLockCollision(status: response.status, data: response.data) {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 guard !Task.isCancelled, ProfileSettings.isActiveStore(store),
-                  (TraktSettingsStore.watchProgressSource(in: store) == .simkl
-                    || RemoteTrackingState.isScrobbleEnabled(for: .simkl, in: store, simklTokenStorage: tokenStorage, profileScope: profileScope)) else { return false }
+                  reportsProgress(store: store, tokenStorage: tokenStorage, profileScope: profileScope) else { return false }
                 response = try await service.postReturningBody(path: path, body: body)
             }
             guard !Task.isCancelled, ProfileSettings.isActiveStore(store),
-                  (TraktSettingsStore.watchProgressSource(in: store) == .simkl
-                    || RemoteTrackingState.isScrobbleEnabled(for: .simkl, in: store, simklTokenStorage: tokenStorage, profileScope: profileScope)) else { return false }
+                  reportsProgress(store: store, tokenStorage: tokenStorage, profileScope: profileScope) else { return false }
             let status = response.status
             // Simkl documents 409 stop as idempotent success for a recently
             // completed session.
@@ -3471,8 +3361,7 @@ struct SimklProgressService {
     ) async -> Bool {
         let ownerScope = profileScope ?? ProfileSettings.activeProfileScope
         guard !Task.isCancelled, ProfileSettings.isActiveStore(store),
-              (TraktSettingsStore.watchProgressSource(in: store) == .simkl
-                || RemoteTrackingState.isScrobbleEnabled(for: .simkl, in: store, simklTokenStorage: tokenStorage, profileScope: ownerScope)) else { return false }
+              reportsProgress(store: store, tokenStorage: tokenStorage, profileScope: ownerScope) else { return false }
         guard ownerScope == ProfileSettings.activeProfileScope else { return false }
         guard let service = SimklAuthorizedClient(
             store: store,
@@ -3497,8 +3386,7 @@ struct SimklProgressService {
 
         guard !Task.isCancelled, ProfileSettings.isActiveStore(store),
               ownerScope == ProfileSettings.activeProfileScope,
-              (TraktSettingsStore.watchProgressSource(in: store) == .simkl
-                || RemoteTrackingState.isScrobbleEnabled(for: .simkl, in: store, simklTokenStorage: tokenStorage, profileScope: ownerScope)) else { return false }
+              reportsProgress(store: store, tokenStorage: tokenStorage, profileScope: ownerScope) else { return false }
 
         let targets = playbacks.filter { playbackMatches($0, card: item) }
         guard !targets.isEmpty else { return false }
@@ -3507,14 +3395,12 @@ struct SimklProgressService {
         for id in targets.compactMap(\.id) {
             guard !Task.isCancelled, ProfileSettings.isActiveStore(store),
                   ownerScope == ProfileSettings.activeProfileScope,
-                  (TraktSettingsStore.watchProgressSource(in: store) == .simkl
-                    || RemoteTrackingState.isScrobbleEnabled(for: .simkl, in: store, simklTokenStorage: tokenStorage, profileScope: ownerScope)) else { return false }
+                  reportsProgress(store: store, tokenStorage: tokenStorage, profileScope: ownerScope) else { return false }
             guard let status = try? await service.delete(path: "sync/playback/\(id)"),
                   (200..<300).contains(status) else { continue }
             guard !Task.isCancelled, ProfileSettings.isActiveStore(store),
                   ownerScope == ProfileSettings.activeProfileScope,
-                  (TraktSettingsStore.watchProgressSource(in: store) == .simkl
-                    || RemoteTrackingState.isScrobbleEnabled(for: .simkl, in: store, simklTokenStorage: tokenStorage, profileScope: ownerScope)) else { return false }
+                  reportsProgress(store: store, tokenStorage: tokenStorage, profileScope: ownerScope) else { return false }
             removedAny = true
         }
         guard removedAny else { return false }
@@ -3877,20 +3763,27 @@ private func contentID(_ ids: SimklSyncIDs?) -> String? {
     return nil
 }
 
+/// Fork (FlowNet TV): shared formatters (ISO8601DateFormatter is thread-safe). parseDate runs
+/// inside sort comparators and used to build two formatters per call.
+private let simklFractionalDateFormatter: ISO8601DateFormatter = {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter
+}()
+
+private let simklDateFormatter: ISO8601DateFormatter = {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime]
+    return formatter
+}()
+
 private func parseDate(_ value: String?) -> Date? {
     guard let value else { return nil }
-    let withFractional = ISO8601DateFormatter()
-    withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let date = withFractional.date(from: value) { return date }
-    let standard = ISO8601DateFormatter()
-    standard.formatOptions = [.withInternetDateTime]
-    return standard.date(from: value)
+    return simklFractionalDateFormatter.date(from: value) ?? simklDateFormatter.date(from: value)
 }
 
 private func iso8601(_ date: Date) -> String {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime]
-    return formatter.string(from: date)
+    simklDateFormatter.string(from: date)
 }
 
 func runtimeSeconds(for meta: NuvioMeta) -> Double {
