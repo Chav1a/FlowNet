@@ -81,13 +81,10 @@ enum IPTVStalkerProtocol {
     }
 
     static func shouldTryHandshakeFallback(after error: Error) -> Bool {
-        if error is IPTVStalkerError, let stalkerError = error as? IPTVStalkerError {
-            switch stalkerError {
-            case .invalidResponse, .httpStatus(404): return true
-            default: return false
-            }
+        switch error as? IPTVStalkerError {
+        case .invalidResponse?, .httpStatus(404)?: return true
+        default: return false
         }
-        return false
     }
 
     private static func clientEndpointPaths(_ path: String) -> [String] {
