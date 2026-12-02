@@ -828,8 +828,8 @@ struct PlexClient {
             let parts = (version.Part ?? []).filter { $0.key != nil }
             for (index, filePart) in parts.enumerated() {
                 var labels: [String] = []
-                if let resolution = version.videoResolution, !resolution.isEmpty {
-                    labels.append(resolution.lowercased() == "4k" ? "4K" : (Int(resolution) != nil ? "\(resolution)p" : resolution.uppercased()))
+                if let resolution = PlexStreamLabel.resolution(version.videoResolution) {
+                    labels.append(resolution)
                 }
                 if let bitrate = version.bitrate, bitrate > 0 {
                     labels.append(String(format: "%.1f Mbps", Double(bitrate) / 1000))
