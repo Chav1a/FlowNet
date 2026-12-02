@@ -31,6 +31,22 @@ final class ICloudSettingsSyncTests: XCTestCase {
         XCTAssertTrue(manager.isStarted)
     }
 
+    /// Fork (FlowNet TV): the transitional sync is off until Phase 6, even for Main with the switch
+    /// on: its keys hold what earlier builds wrote for a Nuvio or Local Account.
+    func testTheTransitionalSyncNeverRunsEvenForMain() {
+        let manager = ICloudSettingsSyncManager.shared
+        let savedProfileID = ProfileSettings.activeProfileID
+        defer {
+            if let savedProfileID { ProfileSettings.setActiveProfile(savedProfileID) } else { ProfileSettings.clearActiveProfile() }
+        }
+        UserDefaults.standard.set(true, forKey: SettingsKey.iCloudSyncEnabled)
+        ProfileSettings.setActiveProfile(Profile.mainID, isPrimary: true)
+
+        XCTAssertTrue(manager.isEnabled)
+        XCTAssertFalse(manager.isActive)
+        XCTAssertFalse(NewznabCloudSync.isAllowed())
+    }
+
     func testTurningOffDoesNotStartSync() {
         let manager = ICloudSettingsSyncManager.shared
         manager.isEnabled = false

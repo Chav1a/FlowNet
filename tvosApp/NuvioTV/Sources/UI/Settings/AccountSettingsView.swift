@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings → Profile: the active profile's name, avatar colour, PIN and deletion, the profile
-/// selection preferences, and (Main only) iCloud Settings Sync.
+/// selection preferences.
 struct AccountSettingsView: View {
     let accentColor: Color
     let activeProfile: Profile?
@@ -18,8 +18,6 @@ struct AccountSettingsView: View {
     @AppStorage(SettingsKey.profileAutoSelectLast, store: .standard) private var autoSelectLastProfile = true
     @AppStorage(SettingsKey.profileRequireSelectionAfterBackground, store: .standard)
     private var requireProfileSelectionAfterBackground = false
-    @AppStorage(SettingsKey.iCloudSyncEnabled, store: .standard) private var iCloudSyncEnabled = false
-    @ObservedObject private var iCloudSyncManager = ICloudSettingsSyncManager.shared
     @State private var editableProfileName = ""
     @State private var showingAvatarPicker = false
     @State private var confirmingProfileDeletion = false
@@ -169,52 +167,6 @@ struct AccountSettingsView: View {
                     }
                 }
             }
-
-            // Fork (FlowNet TV): iCloud Settings Sync belongs to the Main profile.
-            if activeProfile?.isMain == true {
-                SettingsGroup(
-                    title: L10n.string("flownet_icloud_title", fallback: "iCloud"),
-                    subtitle: L10n.string(
-                        "flownet_icloud_subtitle",
-                        fallback: "The Main profile's settings, with the Apple Account on this Apple TV"
-                    )
-                ) {
-                    SettingsToggleRow(
-                        title: L10n.string(
-                            "tvos_account_icloud_sync",
-                            fallback: "iCloud Settings Sync"
-                        ),
-                        subtitle: L10n.string(
-                            "flownet_icloud_sync_subtitle",
-                            fallback: "Sync the Main profile's settings across Apple TVs on this iCloud account"
-                        ),
-                        isOn: $iCloudSyncEnabled,
-                        accentColor: accentColor
-                    )
-
-                    if iCloudSyncEnabled {
-                        SettingsActionRow(
-                            title: L10n.string("tvos_settings_icloud_sync_now", fallback: "Sync Now"),
-                            subtitle: L10n.string(
-                                "tvos_settings_icloud_sync_now_subtitle",
-                                fallback: "Push and pull the latest settings to and from iCloud"
-                            ),
-                            value: L10n.string("action_sync", fallback: "Sync"),
-                            accentColor: accentColor,
-                            action: {
-                                ICloudSettingsSyncManager.shared.syncNow()
-                            }
-                        )
-
-                        if let lastSync = iCloudSyncManager.lastSyncDate {
-                            SettingsInfoRow(
-                                title: L10n.string("tvos_settings_icloud_last_sync", fallback: "Last iCloud Sync"),
-                                value: DateFormatter.localizedString(from: lastSync, dateStyle: .short, timeStyle: .medium)
-                            )
-                        }
-                    }
-                }
-            }
         }
         .onAppear { refreshEditableName() }
         // Fork (FlowNet TV): the profile's data goes too, so it is confirmed first.
@@ -244,9 +196,6 @@ struct AccountSettingsView: View {
                     onChangeProfileAvatar?(profile.id, avatarId)
                 }
             }
-        }
-        .onChange(of: iCloudSyncEnabled) { _, newValue in
-            ICloudSettingsSyncManager.shared.isEnabled = newValue
         }
     }
 

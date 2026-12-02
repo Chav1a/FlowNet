@@ -23,8 +23,8 @@ sources; Google Gemini or OpenRouter for AI features you turn on (with your key)
 and announcements (both can be turned off in About) contact GitHub.
 
 FlowNet has no account and signs in to nothing of its own: profiles, library and watch history
-stay on this Apple TV. With **iCloud Settings Sync** on (Main profile only), Main's settings sync
-through your iCloud account; other profiles never sync.
+stay on this Apple TV. Nothing syncs through iCloud: the inherited iCloud Settings Sync is off
+until FlowNet's own replaces it.
 
 ## Local network pages
 

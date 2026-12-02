@@ -54,10 +54,11 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
     app kept on the device: its preferences, its files and the App Group's, and its device-only
     Keychain items. Nothing from a Nuvio Account or a Local Account is imported. iCloud Keychain
     items and iCloud key-value data are left alone.
-  - **iCloud Settings Sync** runs only for Main (`ICloudSettingsSyncManager.isActive`) and never
-    carries another profile's settings. Built-in Usenet's Newznab configuration, API keys
-    included, is never in its payload (`NewznabCloudSync`, one iCloud Keychain item); until it is
-    bound to Main, nothing sets its identity, so it stays idle.
+  - **iCloud Settings Sync is off** until the independent one replaces it: the inherited sync's
+    keys (`nuvio.icloud.*`) hold what earlier builds wrote for a Nuvio or Local Account, so it
+    would import that into Main and overwrite it. `ICloudSettingsSyncManager.isActive` is false,
+    which stops every push, pull and the Newznab iCloud Keychain sync (`NewznabCloudSync`), and
+    Settings no longer shows the switch.
   - The Newznab phone page serves only the home network and stops when the app leaves the
     foreground or the profile changes.
 - **App Style:** Settings → Appearance → App Style holds only the App Icon picker: the FlowNet logo

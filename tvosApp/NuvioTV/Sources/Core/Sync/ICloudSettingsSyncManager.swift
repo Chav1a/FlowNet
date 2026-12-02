@@ -58,11 +58,11 @@ final class ICloudSettingsSyncManager: ObservableObject {
         }
     }
 
-    /// Fork (FlowNet TV): iCloud Settings Sync belongs to the Main profile. Nothing is pushed to or
-    /// pulled from iCloud while another profile, or no profile, is active, whatever the switch says.
-    var isActive: Bool {
-        isEnabled && ProfileSettings.activeProfileID == Profile.mainID
-    }
+    /// Fork (FlowNet TV): off until the independent iCloud sync (master assignment, Phase 6) replaces
+    /// this one. Its keys ("nuvio.icloud.*") are the ones earlier FlowNet builds wrote for a Nuvio
+    /// or Local Account, so a pull would bring that data into the independent Main profile and a
+    /// push would overwrite it. Every push, pull and the Newznab Keychain sync check this.
+    var isActive: Bool { false }
 
     /// Whether `start()` has registered the iCloud and UserDefaults observers.
     var isStarted: Bool {

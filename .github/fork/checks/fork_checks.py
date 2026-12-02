@@ -550,10 +550,13 @@ class ProfilesAndAppStyle(unittest.TestCase):
         settings = read("tvosApp/NuvioTV/Sources/Models/CatalogModels.swift")
         for gone in ("seedNewProfile", "seedFromGlobalIfNeeded"):
             self.assertNotIn(gone, settings, gone)
-        # iCloud Settings Sync belongs to Main; Newznab credentials never enter its key-value payload.
+        # The transitional iCloud Settings Sync stays off until the independent one (Phase 6): its
+        # keys hold what earlier builds wrote for a Nuvio or Local Account. Every path checks
+        # isActive; Newznab credentials never enter its key-value payload.
         icloud = read("tvosApp/NuvioTV/Sources/Core/Sync/ICloudSettingsSyncManager.swift")
-        self.assertIn("isEnabled && ProfileSettings.activeProfileID == Profile.mainID", icloud)
+        self.assertIn("var isActive: Bool { false }", icloud)
         self.assertEqual(icloud.count("guard isActive"), 3)
+        self.assertNotIn("iCloudSyncEnabled", read("tvosApp/NuvioTV/Sources/UI/Settings/AccountSettingsView.swift"))
         newznab = read("tvosApp/NuvioTV/Sources/Core/Usenet/BuiltIn/NewznabCloudSync.swift")
         self.assertNotIn("NSUbiquitousKeyValueStore", newznab)
         self.assertIn("kSecAttrSynchronizable as String: kCFBooleanTrue", newznab)
