@@ -49,7 +49,7 @@ final class FlowNetReleaseTests: XCTestCase {
         XCTAssertFalse(service.isUpdateAvailable)
     }
 
-    // Moved from the removed FlowNetAccountModeTests (2026-12-02), unchanged.
+    // Moved unchanged from the removed account-mode tests (2026-12-02).
     func testAnInstalledVersionNewerThanTheLatestReleaseIsNotOfferedADowngrade() throws {
         let installed = try XCTUnwrap(NumericReleaseVersion(tag: "1.0.1"))
         let published = try XCTUnwrap(NumericReleaseVersion(tag: "v1.0.0"))

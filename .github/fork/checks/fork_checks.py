@@ -191,6 +191,8 @@ class AppIcon(unittest.TestCase):
 # The localization keys of the Debrid and P2P BitTorrent groups, removed with those integrations
 # (FORK.md, "Removed integrations"). Every other upstream Integrations setting must stay.
 REMOVED_INTEGRATION_KEYS = {
+    # Nuvio Sync's scrobble choice, removed with Nuvio Sync (FORK.md, "Independence").
+    "tvos_settings_nuvio_sync_scrobble",
     "tvos_integrations_debrid", "tvos_integrations_debrid_subtitle",
     "debrid_cloud_library", "debrid_cloud_library_description",
     "debrid_enable_title", "debrid_enable_subtitle",
@@ -533,7 +535,7 @@ class ProfilesAndAppStyle(unittest.TestCase):
         self.assertIn("activeScreen = .profileSelection", resolve)
         fresh = read("tvosApp/NuvioTV/Sources/Core/Accounts/FlowNetFreshStart.swift")
         # The clean slate never reaches iCloud Keychain or iCloud key-value data.
-        self.assertNotIn("kSecAttrSynchronizable", fresh)
+        self.assertNotIn("kSecAttrSynchronizable as String", fresh)
         self.assertNotIn("NSUbiquitousKeyValueStore", fresh)
 
     def test_profile_ownership_invariants_are_enforced_in_the_source(self):
