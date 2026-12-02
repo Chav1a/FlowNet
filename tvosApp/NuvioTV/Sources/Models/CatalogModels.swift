@@ -3776,6 +3776,23 @@ enum ContinueWatchingStore {
     private static var cachedData: Data?
     private static var writeGeneration: UInt64 = 0
     private static let cacheLock = NSLock()
+
+    /// Where a background write can be watched from a test
+    /// (``setPersistWriteObserverForTesting(_:)``).
+    enum PersistWritePhase: Sendable {
+        /// The write is still current and about to write its file.
+        case willWrite
+        /// Its file is written and verified, not yet moved into place.
+        case didWrite
+    }
+
+    private static var persistWriteObserver: (@Sendable (PersistWritePhase) -> Void)?
+
+    /// Tests only: called on the background write at each ``PersistWritePhase``, so a test can
+    /// put an eviction or a read exactly between them. Nil removes it.
+    static func setPersistWriteObserverForTesting(_ observer: (@Sendable (PersistWritePhase) -> Void)?) {
+        cacheLock.withLock { persistWriteObserver = observer }
+    }
     private static let topShelfSnapshotLock = NSLock()
 
     private static func invalidateCache() {
@@ -4688,8 +4705,11 @@ enum ContinueWatchingStore {
                 // until it noticed and deleted it, and a reader in between cached the stale row.
                 // Deleting `url` on noticing could also take a newer write's file with it.
                 let staged = url.appendingPathExtension("pending-\(generation)")
+                let observer = cacheLock.withLock { persistWriteObserver }
+                observer?(.willWrite)
                 do {
                     try writeAndVerify(data, to: staged)
+                    observer?(.didWrite)
 
                     let isStillCurrent = try cacheLock.withLock { () throws -> Bool in
                         guard writeGeneration == generation, cachedKey == key else {

@@ -6094,6 +6094,60 @@ final class EpisodeResumeIsolationTests: XCTestCase {
         )
     }
 
+    /// A save's background write that an eviction overtakes must never put the
+    /// rendered list back on disk, not even until it notices: a reader in between
+    /// (the next save's existing-row lookup) would cache that row and skip the
+    /// ledger write. Deterministic: the eviction runs just before the write's file
+    /// is written and the read just after it.
+    func testOvertakenWriteNeverReachesTheRenderedList() {
+        final class Box: @unchecked Sendable {
+            let lock = NSLock()
+            var observed = false
+            var readBetween: [ContinueWatchingItem]?
+        }
+        let box = Box()
+        let wroteFile = expectation(description: "the overtaken write wrote its file")
+        ContinueWatchingStore.setPersistWriteObserverForTesting { phase in
+            switch phase {
+            case .willWrite:
+                let first = box.lock.withLock { () -> Bool in
+                    defer { box.observed = true }
+                    return !box.observed
+                }
+                if first { ContinueWatchingStore.simulateStorageEvictionForTesting() }
+            case .didWrite:
+                let items = ContinueWatchingStore.items()
+                let first = box.lock.withLock { () -> Bool in
+                    guard box.readBetween == nil else { return false }
+                    box.readBetween = items
+                    return true
+                }
+                if first { wroteFile.fulfill() }
+            }
+        }
+        defer { ContinueWatchingStore.setPersistWriteObserverForTesting(nil) }
+
+        ContinueWatchingStore.save(
+            meta: makeSeries(),
+            streamUrl: "https://example.test/show.s01e01.mkv",
+            position: 360,
+            duration: 3_000,
+            season: 1,
+            episode: 1,
+            episodeId: "tt-test:1:1"
+        )
+        wait(for: [wroteFile], timeout: 10)
+
+        let readBetween = box.lock.withLock { box.readBetween }
+        XCTAssertEqual(readBetween?.count, 0, "a reader during the overtaken write must not see its row")
+        XCTAssertTrue(ContinueWatchingStore.items().isEmpty, "the evicted list stays evicted")
+        XCTAssertEqual(
+            WatchProgressLedger.continueWatchingCandidates().first?.progressKey,
+            "tt-test_s1e1",
+            "the history is still there"
+        )
+    }
+
     /// The rendered list lives in Caches, which tvOS evicts under storage
     /// pressure — it is the only directory a tvOS app can write to on device.
     /// Losing it must cost the presentation, never the history.
