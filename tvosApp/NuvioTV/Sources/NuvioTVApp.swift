@@ -5829,7 +5829,6 @@ private struct TVMainTabView: View {
     private var libraryTabContent: some View {
         LibraryView(
             viewModel: libraryViewModel,
-            store: ProfileSettings.store(for: activeProfile?.id),
             onContentClick: onNavigateToDetails,
             onLibraryContentClick: { contentId, contentType, watchedContext in
                 if let onNavigateToLibraryDetails {

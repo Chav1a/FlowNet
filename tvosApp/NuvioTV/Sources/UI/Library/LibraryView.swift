@@ -279,7 +279,6 @@ public struct LibraryView: View {
 
     init(
         viewModel: LibraryViewModel,
-        store: UserDefaults = ProfileSettings.current,
         onContentClick: @escaping (String, String) -> Void,
         onLibraryContentClick: ((String, String, LibraryWatchedContext) -> Void)? = nil,
         onLongPress: ((NuvioMeta) -> Void)? = nil
@@ -531,21 +530,7 @@ public struct LibraryView: View {
                     .scaleEffect(1.6)
             }
         } else if groups.isEmpty {
-            centeredMessage {
-                VStack(spacing: 16) {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                        .font(.system(size: 56))
-                        .foregroundColor(.white.opacity(0.4))
-                    Text(L10n.string("library_filter_empty_title", fallback: "No matching titles"))
-                        .font(.system(size: 32, weight: .bold))
-                        .foregroundColor(.white)
-                    Text(L10n.string("library_filter_empty_message", fallback: "Try changing or clearing your filters."))
-                        .font(.system(size: 22))
-                        .foregroundColor(.white.opacity(0.6))
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 600)
-                }
-            }
+            noMatchingTitles
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -633,21 +618,7 @@ public struct LibraryView: View {
                 }
             }
         } else if viewModel.sortedAndGroupedItems.values.allSatisfy(\.isEmpty) {
-            centeredMessage {
-                VStack(spacing: 16) {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                        .font(.system(size: 56))
-                        .foregroundColor(.white.opacity(0.4))
-                    Text(L10n.string("library_filter_empty_title", fallback: "No matching titles"))
-                        .font(.system(size: 32, weight: .bold))
-                        .foregroundColor(.white)
-                    Text(L10n.string("library_filter_empty_message", fallback: "Try changing or clearing your filters."))
-                        .font(.system(size: 22))
-                        .foregroundColor(.white.opacity(0.6))
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 600)
-                }
-            }
+            noMatchingTitles
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -701,6 +672,25 @@ public struct LibraryView: View {
             }
             .focusSection()
             .defaultFocusIfAvailable($focusedItemID, shouldRestoreFocus ? lastFocusedItemID : nil)
+        }
+    }
+
+    /// Fork (FlowNet TV): the "no matching titles" message both sources show (written out twice).
+    private var noMatchingTitles: some View {
+        centeredMessage {
+            VStack(spacing: 16) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 56))
+                    .foregroundColor(.white.opacity(0.4))
+                Text(L10n.string("library_filter_empty_title", fallback: "No matching titles"))
+                    .font(.system(size: 32, weight: .bold))
+                    .foregroundColor(.white)
+                Text(L10n.string("library_filter_empty_message", fallback: "Try changing or clearing your filters."))
+                    .font(.system(size: 22))
+                    .foregroundColor(.white.opacity(0.6))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 600)
+            }
         }
     }
 
@@ -774,13 +764,17 @@ struct LibraryItemButton: View {
     let action: () -> Void
 
     @FocusState private var isFocused: Bool
-    @AppStorage(SettingsKey.posterLabels) private var posterLabels = false
-    @AppStorage(SettingsKey.smoothFocus) private var smoothFocus = true
-    @AppStorage(SettingsKey.focusHighlighter) private var focusHighlighter = false
-    @AppStorage(SettingsKey.cardCornerRadius) private var cardCornerRadiusSetting = AppCardStyle.defaultCornerRadiusRaw
-    @AppStorage(SettingsKey.liquidGlassCards) private var liquidGlassCards = true
-    @AppStorage(SettingsKey.customPosterURLPattern) private var customPosterURLPattern = ""
-    @AppStorage(SettingsKey.customPosterEnabledScreens) private var customPosterEnabledScreens = "all"
+    /// Fork (FlowNet TV): the card settings come from `CardAppearanceProvider`, read once for the
+    /// whole tree like the poster cards, instead of seven `@AppStorage` observers per card.
+    @Environment(\.cardAppearance) private var cardAppearance
+
+    private var posterLabels: Bool { cardAppearance.posterLabels }
+    private var smoothFocus: Bool { cardAppearance.smoothFocus }
+    private var focusHighlighter: Bool { cardAppearance.focusHighlighter }
+    private var cardCornerRadiusSetting: String { cardAppearance.cardCornerRadius }
+    private var liquidGlassCards: Bool { cardAppearance.liquidGlassCards }
+    private var customPosterURLPattern: String { cardAppearance.customPosterURLPattern }
+    private var customPosterEnabledScreens: String { cardAppearance.customPosterEnabledScreens }
 
     private var customPosterArtworkURL: String? {
         CustomPosterURLResolver.resolve(
