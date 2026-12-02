@@ -31,18 +31,17 @@ REQUIRED_SUITES = [
     "UsenetLayoutTests",
     "UsenetServerTests",
     "UsenetPoolTests",
-    "UsenetSettingsSyncTests",
     # FlowNet: the update check follows FlowNet's own releases.
     "FlowNetReleaseTests",
     "FlowNetEmptyHomeTests",
     "FlowNetHomeAddonRemovalTests",
-    "FlowNetAddonToggleSyncTests",
+    "FlowNetAddonToggleTests",
     "FlowNetIdentityTests",
-    # FlowNet 1.0.1: the welcome screen's account choice, Local Account and its profiles, App Style.
-    "FlowNetAccountModeTests",
-    "FlowNetLocalProfileTests",
+    # FlowNet: independent local profiles (Main protected, unique ids, full deletion), the one-time
+    # clean slate, App Style.
+    "FlowNetProfileTests",
+    "FlowNetFreshStartTests",
     "FlowNetBrandingTests",
-    "FlowNetLocalAccountArchiveTests",
     "FlowNetBuiltInUsenetDiscoveryTests",
     "FlowNetNewznabCloudSyncTests",
     "FlowNetPhonePageSecurityTests",

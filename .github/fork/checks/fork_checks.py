@@ -377,6 +377,9 @@ class Workflows(unittest.TestCase):
             '    // NuvioTV/AppDelegate.swift is deliberately NOT globbed. It carries',
             '    // @UIApplicationMain while NuvioTVApp.swift carries @main; compiling both',
             '    // is a duplicate-entry-point error. The pbxproj excluded it the same way.',
+            # supabase-swift, which only Nuvio Sync used (FORK.md, "Independence").
+            '        .package(product: "Realtime"),',
+            '        .package(url: "https://github.com/supabase/supabase-swift.git", .exact("2.55.4")),',
         }
         # Upstream lines FlowNet replaces: its own identity and icons (FORK.md, "What FlowNet changes").
         replaced = {
@@ -467,21 +470,16 @@ class RemovedIntegrations(unittest.TestCase):
         for forbidden in ("Process(", "URLSession", "posix_spawn", "dlopen", "NWListener", "UserDefaults"):
             self.assertNotIn(forbidden, aio, forbidden)
 
-    def test_saved_values_and_account_data_stay_compatible(self):
+    def test_saved_values_stay_compatible(self):
         core = "tvosApp/NuvioTV/Sources/Core/"
         # A leftover local address of the built-in AIOStreams is skipped, never asked.
         streams = read("tvosApp/NuvioTV/Sources/Data/Repository/StreamsRepository.swift")
         self.assertIn("if AIOStreamsHost.isAIOAddon(url) { continue }", streams)
-        # The account's AIOStreams feature goes back as pulled; it still counts as a settings feature.
-        sync = read(core + "Sync/NuvioSyncService.swift")
-        self.assertIn('private static let aioSettingsFeature = "tvos_aio_settings"', sync)
-        self.assertIn("features[Self.aioSettingsFeature] = features[Self.aioSettingsFeature] as? [String: Any]", sync)
-        self.assertIn("|| aioFeature != nil ||", sync)
-        # Stored debrid values stay readable for the account sync; plugin records keep their field.
+        # Stored debrid values stay readable; plugin records keep their field.
         self.assertIn("enum DebridCredentials", read(core + "Debrid/DebridDeviceAuthorization.swift"))
         self.assertIn("var throughAIO: Bool?", read(core + "Plugins/PluginModels.swift"))
         # Turning the plugins on or off still reloads Home's catalogs.
-        self.assertIn("forName: PluginStore.catalogsChangedNotification", sync)
+        self.assertIn("forName: PluginStore.catalogsChangedNotification", read(core + "HomeContentRevision.swift"))
         self.assertIn("Self.announceCatalogsChanged()", read(core + "Plugins/PluginStore.swift"))
 
     def test_removed_settings_and_tiles_are_absent(self):
@@ -500,34 +498,63 @@ class RemovedIntegrations(unittest.TestCase):
         self.assertIn('"flownet_torrent_source_unsupported"', details)
 
 
-class AccountAndAppStyle(unittest.TestCase):
-    """The welcome screen's account choice, Local Account, App Style and the About section (1.0.1)."""
+class ProfilesAndAppStyle(unittest.TestCase):
+    """Independent local profiles without any account, the one-time clean slate, App Style and the
+    About section. Nuvio Account, Nuvio sync and Watch Party are removed (2026-12-02)."""
 
-    WELCOME = "tvosApp/NuvioTV/Sources/UI/Auth/FlowNetWelcomeView.swift"
+    def test_nuvio_account_sync_and_watch_party_stay_removed(self):
+        tracked = git("ls-files").splitlines()
+        sources = "tvosApp/NuvioTV/Sources/"
+        for prefix in (sources + "Core/Auth/", sources + "UI/Auth/", sources + "Core/Party/", sources + "UI/Party/"):
+            self.assertFalse([p for p in tracked if p.startswith(prefix)], prefix)
+        for path in ("Core/Accounts/FlowNetAccountMode.swift", "Core/Accounts/LocalAccountArchive.swift",
+                     "Core/Sync/NuvioSyncService.swift", "Core/Sync/ProviderCredentialSync.swift",
+                     "Core/Usenet/UsenetSettingsSync.swift", "UI/Player/PlayerWatchPartyPanel.swift"):
+            self.assertNotIn(sources + path, tracked, path)
+        swift = [p for p in tracked if p.endswith(".swift") and p.startswith("tvosApp/")]
+        for path in swift:
+            text = read(path)
+            for gone in ("api.nuvio.tv", "AuthManager", "NuvioSyncManager", "NuvioAPIClient", "LocalAccountArchive",
+                         "FlowNetAccountMode", "WatchPartyService", "WatchPartyAppOwner", "AvatarCatalogStore",
+                         "get_avatar_catalog", "import Realtime"):
+                self.assertNotIn(gone, text, f"{path}: {gone}")
+        project = read("tvosApp/Project.swift")
+        self.assertNotIn("supabase", project)
+        self.assertNotIn('"Realtime"', project)
+        self.assertNotIn("supabase-swift", read("tvosApp/.package.resolved"))
 
-    def test_welcome_screen_uses_the_approved_design(self):
-        welcome = read(self.WELCOME)
-        for text in ("Welcome to FlowNet", "Choose your account.", "Synchronize across your devices.",
-                     "Continue without signing in.", "You can manage your account later in Settings.",
-                     "Capsule()", '"NuvioAccountMark"', '"person.fill"', '"chevron.right"', ".focusSection()"):
-            self.assertIn(text, welcome, text)
-        for colour in ("#0C0D10", "#191A1F", "#2C2D33", "#303137", "#E8E8EC", "#FFFFFF", "#92949E",
-                       "#B9BAC3", "#191A20", "#292A30"):
-            self.assertIn(f'Color(hex: "{colour}")', welcome, colour)
-        mode = read("tvosApp/NuvioTV/Sources/Core/Accounts/FlowNetAccountMode.swift")
-        self.assertIn('"Nuvio Account"', mode)
-        self.assertIn('"Local Account"', mode)
+    def test_the_app_opens_on_independent_profiles(self):
+        app = read("tvosApp/NuvioTV/Sources/NuvioTVApp.swift")
+        init = region(app, "    init() {", "\n    }\n")
+        self.assertIn("FlowNetFreshStart.runIfNeeded(environment)", init)
+        self.assertIn('NSClassFromString("XCTestCase") == nil', init)
+        self.assertNotIn("case login", app)
+        resolve = region(app, "    private func resolveInitialScreenIfNeeded() {", "\n    }\n")
+        self.assertIn("activeScreen = .profileSelection", resolve)
+        fresh = read("tvosApp/NuvioTV/Sources/Core/Accounts/FlowNetFreshStart.swift")
+        # The clean slate never reaches iCloud Keychain or iCloud key-value data.
+        self.assertNotIn("kSecAttrSynchronizable", fresh)
+        self.assertNotIn("NSUbiquitousKeyValueStore", fresh)
 
-    def test_local_account_never_reaches_nuvio_sync_or_icloud(self):
-        sync = read("tvosApp/NuvioTV/Sources/Core/Sync/NuvioSyncService.swift")
-        self.assertGreaterEqual(sync.count("FlowNetAccountMode.isLocal"), 3)
-        for function in ("private func schedulePull(", "func schedulePush(", "private func ensureStillSyncing("):
-            body = sync[sync.index(function):]
-            body = body[:body.index("\n    }\n")]
-            self.assertIn("FlowNetAccountMode.isLocal", body, function)
+    def test_profile_ownership_invariants_are_enforced_in_the_source(self):
+        models = read("tvosApp/NuvioTV/Sources/DomainModels.swift")
+        delete = region(models, "    public func deleteProfile(id: String) throws {", "\n    }\n")
+        self.assertIn("guard id != Profile.mainID else { throw ProfileManagerError.mainProfileProtected }", delete)
+        self.assertIn("ProfileDataEraser.erase(profileID: id)", delete)
+        create = region(models, "    public func createProfile(input: CreateProfileInput) throws -> Profile {", "\n    }\n")
+        self.assertIn("let id = UUID().uuidString", create)
+        for gone in ("nextProfileId", "usesPrimaryAddons", "usesPrimaryPlugins", "guestPlaceholder", "isAdmin"):
+            self.assertNotIn(gone, models, gone)
+        settings = read("tvosApp/NuvioTV/Sources/Models/CatalogModels.swift")
+        for gone in ("seedNewProfile", "seedFromGlobalIfNeeded"):
+            self.assertNotIn(gone, settings, gone)
+        # iCloud Settings Sync belongs to Main; Newznab credentials never enter its key-value payload.
         icloud = read("tvosApp/NuvioTV/Sources/Core/Sync/ICloudSettingsSyncManager.swift")
-        self.assertIn("isEnabled && FlowNetAccountMode.current == .nuvio", icloud)
+        self.assertIn("isEnabled && ProfileSettings.activeProfileID == Profile.mainID", icloud)
         self.assertEqual(icloud.count("guard isActive"), 3)
+        newznab = read("tvosApp/NuvioTV/Sources/Core/Usenet/BuiltIn/NewznabCloudSync.swift")
+        self.assertNotIn("NSUbiquitousKeyValueStore", newznab)
+        self.assertIn("kSecAttrSynchronizable as String: kCFBooleanTrue", newznab)
 
     def test_inherited_styling_features_are_gone(self):
         settings = settings_source()
@@ -553,6 +580,7 @@ class AccountAndAppStyle(unittest.TestCase):
         for language, table in catalog.items():
             for key in ("tvos_settings_engine_core", "tvos_settings_pure_swift", "auth_continue_without_account"):
                 self.assertNotIn(key, table, f"{language}: {key}")
+            self.assertFalse([k for k in table if k.startswith("party_")], f"{language}: Watch Party strings")
 
     def test_about_keeps_its_rows_without_engine_core(self):
         about = region(read(ABOUT), "struct AboutSettingsView: View {")
@@ -561,62 +589,17 @@ class AccountAndAppStyle(unittest.TestCase):
         self.assertIn('value: "AetherEngine / MPVKit"', about)
         self.assertIn('"tvos_settings_stremio_compatible", fallback: "Stremio compatible"', about)
 
-    def test_switching_accounts_sets_the_local_account_aside(self):
-        # Checked in the source: the live reset is the existing sign-out reset, which also clears what
-        # every profile shares, so a unit test running it would disturb the tests after it. The
-        # archive itself is tested in FlowNetLocalAccountArchiveTests.
-        app = read("tvosApp/NuvioTV/Sources/NuvioTVApp.swift")
-        end = "\n    }\n"
-        self.assertIn("LocalAccountArchive.shared.recoverIfNeeded()", region(app, "    init() {", end))
-        keep = region(app, "    private func keepLocalAccountAndShowNuvioSignIn() {", end)
-        archive, login, reset = (keep.index("LocalAccountArchive.shared.archive("),
-                                 keep.index("authManager.requireLogin()"), keep.index("resetLiveAccountData()"))
-        self.assertLess(archive, login)
-        self.assertLess(login, reset)
-        self.assertIn("showAccountSwitchFailure(error)", keep[archive:login])
-        # Settings and stream discovery share one answer for whether built-in Usenet searches.
+    def test_settings_and_discovery_share_built_in_usenet_readiness(self):
         built_in = read("tvosApp/NuvioTV/Sources/UI/Settings/BuiltInUsenetSettingsView.swift")
-        self.assertIn(".readiness(hasProviders:", region(built_in, "    private var readiness: String {", end))
-        local = region(app, "    private func chooseLocalAccount() {", end)
-        self.assertLess(local.index("try archive.restore()"), local.index("authManager.skipLogin()"))
-        entry = region(app, "    private func accountEntry(", end + "\n")
-        self.assertIn("keepLocalAccountAndShowNuvioSignIn()", entry)
-        for wording in ("Remove and Continue", "can't be undone", "removed from this Apple TV first"):
-            self.assertNotIn(wording, entry, wording)
-        self.assertNotIn("resetLocalAccountForNuvioSignIn", app)
+        self.assertIn(".readiness(hasProviders:", region(built_in, "    private var readiness: String {", "\n    }\n"))
 
-    def test_account_ownership_invariants_are_enforced_in_the_source(self):
-        app = read("tvosApp/NuvioTV/Sources/NuvioTVApp.swift")
-        init = region(app, "    init() {", "\n    }\n")
-        # A reinstall's leftovers are quarantined before either account slot is recovered.
-        self.assertLess(init.index("quarantineLeftoversAfterReinstall"), init.index("LocalAccountArchive.nuvio.recoverIfNeeded()"))
-        self.assertLess(init.index("LocalAccountArchive.nuvio.recoverIfNeeded()"), init.index("LocalAccountArchive.shared.recoverIfNeeded()"))
-        # Change Account away from Nuvio sets the account aside before its session is put away.
-        local = region(app, "    private func chooseLocalAccount() {", "\n    }\n")
-        self.assertLess(local.index("try nuvio.archive("), local.index("authManager.deactivateSessionForAccountSwitch()"))
-        # The sign-out observer leaves an account switch alone; Sign Out still signs out and resets.
-        self.assertIn("!authManager.consumeAccountSwitchDeactivation()", app)
-        sign_out = region(app, "            onSignOut: {", "\n            },\n")
-        self.assertIn("authManager.signOut()", sign_out)
-        self.assertIn("profileViewModel.resetForSignedOut()", sign_out)
-        # iCloud Settings Sync belongs to a Nuvio Account; Newznab credentials never enter its payload.
-        icloud = read("tvosApp/NuvioTV/Sources/Core/Sync/ICloudSettingsSyncManager.swift")
-        self.assertIn("isEnabled && FlowNetAccountMode.current == .nuvio", icloud)
-        newznab = read("tvosApp/NuvioTV/Sources/Core/Usenet/BuiltIn/NewznabCloudSync.swift")
-        self.assertNotIn("NSUbiquitousKeyValueStore", newznab)
-        self.assertIn("kSecAttrSynchronizable as String: kCFBooleanTrue", newznab)
-        self.assertIn("SHA256.hash(data: Data(accountID.utf8))", newznab)
-        # Archives and the reinstall quarantine never move synchronizable items.
-        archive = read("tvosApp/NuvioTV/Sources/Core/Accounts/LocalAccountArchive.swift")
-        self.assertIn("!item.synchronizable && !item.service.hasPrefix(\"flownet.\")", archive)
-
-    def test_phone_page_session_is_bound_to_its_profile_account_and_network(self):
+    def test_phone_page_session_is_bound_to_its_profile_and_network(self):
         page = read("tvosApp/NuvioTV/Sources/Core/Usenet/BuiltIn/BuiltInUsenetPhonePage.swift")
         authorized = region(page, "    private func authorized(", "\n    }\n")
-        self.assertIn("contextGeneration == FlowNetAccountContext.generation", authorized)
+        self.assertIn("contextGeneration == ProfileContextGeneration.generation", authorized)
         self.assertIn("constantTimeEqual", authorized)
         self.assertIn("UIApplication.didEnterBackgroundNotification", page)
-        self.assertIn("FlowNetAccountContext.changedNotification", page)
+        self.assertIn("ProfileContextGeneration.changedNotification", page)
         self.assertIn("Self.isLocalNetworkPeer(host)", region(page, "    private func accept(", "\n    }\n"))
         # The QR link carries the address and the session key, nothing stored.
         self.assertIn('URL(string: "http://\\(host):\\(port)/?t=\\(self.key)")', page)
@@ -673,7 +656,7 @@ class LegalNotices(unittest.TestCase):
         self.assertIn('"NuvioTV/Resources/FlowNetLicenses/*.txt"', read("tvosApp/Project.swift"))
         notices = read("tvosApp/NuvioTV/Resources/FlowNetLicenses/THIRD_PARTY_NOTICES.txt")
         for component in ("AetherEngine", "FFmpeg", "libmpv", "OpenSSL", "MoltenVK", "FreeType",
-                          "HarfBuzz", "libass", "dav1d", "uavs3d", "SwiftSoup", "supabase-swift", "Inter"):
+                          "HarfBuzz", "libass", "dav1d", "uavs3d", "SwiftSoup", "Inter"):
             self.assertIn(component, notices, component)
 
 
