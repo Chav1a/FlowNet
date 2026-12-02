@@ -1,5 +1,35 @@
 import Foundation
-import SwiftUI
+
+/// Fork (FlowNet TV): WeTrakr sends numbers either as numbers or as strings. One copy of these
+/// readers instead of one per DTO; a value that is neither reads as nil.
+private extension KeyedDecodingContainer {
+    func flexibleInt(forKey key: Key) -> Int? {
+        if let value = try? decode(Int.self, forKey: key) { return value }
+        if let value = try? decode(String.self, forKey: key) { return Int(value) }
+        return nil
+    }
+
+    func flexibleDouble(forKey key: Key) -> Double? {
+        if let value = try? decode(Double.self, forKey: key) { return value }
+        if let value = try? decode(Int.self, forKey: key) { return Double(value) }
+        if let value = try? decode(String.self, forKey: key) { return Double(value) }
+        return nil
+    }
+}
+
+/// Fork (FlowNet TV): shared formatters (ISO8601DateFormatter is thread-safe). History sync parses
+/// one date per item, and dateFromISO8601 used to build a formatter for each.
+private let weTrakrFractionalDateFormatter: ISO8601DateFormatter = {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter
+}()
+
+private let weTrakrDateFormatter: ISO8601DateFormatter = {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime]
+    return formatter
+}()
 
 // MARK: - WeTrakr Identifiers & Payloads
 
@@ -31,23 +61,10 @@ struct WeTrakrSyncIDs: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        wetrakr = Self.flexibleInt(in: container, forKey: .wetrakr)
-        tmdb = Self.flexibleInt(in: container, forKey: .tmdb)
-        tvdb = Self.flexibleInt(in: container, forKey: .tvdb)
+        wetrakr = container.flexibleInt(forKey: .wetrakr)
+        tmdb = container.flexibleInt(forKey: .tmdb)
+        tvdb = container.flexibleInt(forKey: .tvdb)
         imdb = try container.decodeIfPresent(String.self, forKey: .imdb)
-    }
-
-    private static func flexibleInt(
-        in container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys
-    ) -> Int? {
-        if let value = try? container.decode(Int.self, forKey: key) {
-            return value
-        }
-        if let value = try? container.decode(String.self, forKey: key) {
-            return Int(value)
-        }
-        return nil
     }
 }
 
@@ -159,36 +176,17 @@ struct WeTrakrMediaDTO: Codable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = Self.flexibleInt(in: container, forKey: .id)
+        id = container.flexibleInt(forKey: .id)
         type = try container.decodeIfPresent(String.self, forKey: .type)
         title = try container.decodeIfPresent(String.self, forKey: .title)
         originalTitle = try container.decodeIfPresent(String.self, forKey: .originalTitle)
         overview = try container.decodeIfPresent(String.self, forKey: .overview)
-        year = Self.flexibleInt(in: container, forKey: .year)
+        year = container.flexibleInt(forKey: .year)
         releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
         ids = try container.decodeIfPresent(WeTrakrSyncIDs.self, forKey: .ids)
         posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
         backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
-        runtime = Self.flexibleDouble(in: container, forKey: .runtime)
-    }
-
-    private static func flexibleInt(
-        in container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys
-    ) -> Int? {
-        if let value = try? container.decode(Int.self, forKey: key) { return value }
-        if let value = try? container.decode(String.self, forKey: key) { return Int(value) }
-        return nil
-    }
-
-    private static func flexibleDouble(
-        in container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys
-    ) -> Double? {
-        if let value = try? container.decode(Double.self, forKey: key) { return value }
-        if let value = try? container.decode(Int.self, forKey: key) { return Double(value) }
-        if let value = try? container.decode(String.self, forKey: key) { return Double(value) }
-        return nil
+        runtime = container.flexibleDouble(forKey: .runtime)
     }
 }
 
@@ -233,34 +231,15 @@ struct WeTrakrEpisodeDTO: Codable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = Self.flexibleInt(in: container, forKey: .id)
-        seasonNumber = Self.flexibleInt(in: container, forKey: .seasonNumber)
-        number = Self.flexibleInt(in: container, forKey: .number)
-        season = Self.flexibleInt(in: container, forKey: .season)
+        id = container.flexibleInt(forKey: .id)
+        seasonNumber = container.flexibleInt(forKey: .seasonNumber)
+        number = container.flexibleInt(forKey: .number)
+        season = container.flexibleInt(forKey: .season)
         title = try container.decodeIfPresent(String.self, forKey: .title)
         overview = try container.decodeIfPresent(String.self, forKey: .overview)
-        runtime = Self.flexibleDouble(in: container, forKey: .runtime)
+        runtime = container.flexibleDouble(forKey: .runtime)
         seasonPosterPath = try container.decodeIfPresent(String.self, forKey: .seasonPosterPath)
         show = try container.decodeIfPresent(WeTrakrMediaDTO.self, forKey: .show)
-    }
-
-    private static func flexibleInt(
-        in container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys
-    ) -> Int? {
-        if let value = try? container.decode(Int.self, forKey: key) { return value }
-        if let value = try? container.decode(String.self, forKey: key) { return Int(value) }
-        return nil
-    }
-
-    private static func flexibleDouble(
-        in container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys
-    ) -> Double? {
-        if let value = try? container.decode(Double.self, forKey: key) { return value }
-        if let value = try? container.decode(Int.self, forKey: key) { return Double(value) }
-        if let value = try? container.decode(String.self, forKey: key) { return Double(value) }
-        return nil
     }
 }
 
@@ -296,20 +275,10 @@ struct WeTrakrPlaybackInfoDTO: Codable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         status = try container.decodeIfPresent(String.self, forKey: .status)
-        progressPercent = Self.flexibleDouble(in: container, forKey: .progressPercent)
-        runtimeSeconds = Self.flexibleDouble(in: container, forKey: .runtimeSeconds)
+        progressPercent = container.flexibleDouble(forKey: .progressPercent)
+        runtimeSeconds = container.flexibleDouble(forKey: .runtimeSeconds)
         trackedAt = try container.decodeIfPresent(String.self, forKey: .trackedAt)
         updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
-    }
-
-    private static func flexibleDouble(
-        in container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys
-    ) -> Double? {
-        if let value = try? container.decode(Double.self, forKey: key) { return value }
-        if let value = try? container.decode(Int.self, forKey: key) { return Double(value) }
-        if let value = try? container.decode(String.self, forKey: key) { return Double(value) }
-        return nil
     }
 }
 
@@ -432,54 +401,35 @@ struct WeTrakrTrackingPlayingItemDTO: Codable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = Self.flexibleInt(in: container, forKey: .id)
+        id = container.flexibleInt(forKey: .id)
         type = try container.decodeIfPresent(String.self, forKey: .type)
         title = try container.decodeIfPresent(String.self, forKey: .title)
         originalTitle = try container.decodeIfPresent(String.self, forKey: .originalTitle)
         overview = try container.decodeIfPresent(String.self, forKey: .overview)
-        year = Self.flexibleInt(in: container, forKey: .year)
+        year = container.flexibleInt(forKey: .year)
         releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
         posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
         backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
         seasonPosterPath = try container.decodeIfPresent(String.self, forKey: .seasonPosterPath)
-        runtime = Self.flexibleDouble(in: container, forKey: .runtime)
+        runtime = container.flexibleDouble(forKey: .runtime)
         ids = try container.decodeIfPresent(WeTrakrSyncIDs.self, forKey: .ids)
-        seasonNumber = Self.flexibleInt(in: container, forKey: .seasonNumber)
-        number = Self.flexibleInt(in: container, forKey: .number)
-        season = Self.flexibleInt(in: container, forKey: .season)
+        seasonNumber = container.flexibleInt(forKey: .seasonNumber)
+        number = container.flexibleInt(forKey: .number)
+        season = container.flexibleInt(forKey: .season)
         show = try container.decodeIfPresent(WeTrakrMediaDTO.self, forKey: .show)
         media = try container.decodeIfPresent(WeTrakrMediaDTO.self, forKey: .media)
         episode = try container.decodeIfPresent(WeTrakrEpisodeDTO.self, forKey: .episode)
         playback = try container.decodeIfPresent(WeTrakrPlaybackInfoDTO.self, forKey: .playback)
         status = try container.decodeIfPresent(String.self, forKey: .status)
         target = try container.decodeIfPresent(String.self, forKey: .target)
-        progressPercent = Self.flexibleDouble(in: container, forKey: .progressPercent)
-        runtimeSeconds = Self.flexibleDouble(in: container, forKey: .runtimeSeconds)
+        progressPercent = container.flexibleDouble(forKey: .progressPercent)
+        runtimeSeconds = container.flexibleDouble(forKey: .runtimeSeconds)
         trackedAt = try container.decodeIfPresent(String.self, forKey: .trackedAt)
         updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
         watchedAt = try container.decodeIfPresent(String.self, forKey: .watchedAt)
         pausedAt = try container.decodeIfPresent(String.self, forKey: .pausedAt)
-        progress = Self.flexibleDouble(in: container, forKey: .progress)
+        progress = container.flexibleDouble(forKey: .progress)
         movie = try container.decodeIfPresent(WeTrakrMediaDTO.self, forKey: .movie)
-    }
-
-    private static func flexibleInt(
-        in container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys
-    ) -> Int? {
-        if let value = try? container.decode(Int.self, forKey: key) { return value }
-        if let value = try? container.decode(String.self, forKey: key) { return Int(value) }
-        return nil
-    }
-
-    private static func flexibleDouble(
-        in container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys
-    ) -> Double? {
-        if let value = try? container.decode(Double.self, forKey: key) { return value }
-        if let value = try? container.decode(Int.self, forKey: key) { return Double(value) }
-        if let value = try? container.decode(String.self, forKey: key) { return Double(value) }
-        return nil
     }
 
     var resolvedIsSeries: Bool {
@@ -2270,44 +2220,9 @@ struct WeTrakrProgressService {
 
         let payload: WeTrakrTrackingAddPayload
         if meta.isSeries {
-            let episodeList: [Int]? = {
-                if let episodes, !episodes.isEmpty { return episodes }
-                if let ep = episode { return [ep] }
-                return nil
-            }()
-
-            let seasonsPayload: [WeTrakrSeasonTrackingPayload]? = {
-                guard let s = season else { return nil }
-                if let eps = episodeList {
-                    return [
-                        WeTrakrSeasonTrackingPayload(
-                            number: s,
-                            status: "watched",
-                            episodes: eps.map { WeTrakrEpisodeTrackingPayload(number: $0, status: "watched") }
-                        )
-                    ]
-                } else {
-                    return [
-                        WeTrakrSeasonTrackingPayload(
-                            number: s,
-                            status: "watched",
-                            episodes: nil
-                        )
-                    ]
-                }
-            }()
-
             payload = WeTrakrTrackingAddPayload(
                 movies: nil,
-                shows: [
-                    WeTrakrShowTrackingPayload(
-                        title: meta.name,
-                        year: meta.year,
-                        ids: ids,
-                        status: "watched",
-                        seasons: seasonsPayload
-                    )
-                ],
+                shows: [watchedShowPayload(meta, ids: ids, season: season, episode: episode, episodes: episodes)],
                 allowRewatch: false
             )
         } else {
@@ -2353,44 +2268,9 @@ struct WeTrakrProgressService {
 
         let payload: WeTrakrTrackingRemovePayload
         if meta.isSeries {
-            let episodeList: [Int]? = {
-                if let episodes, !episodes.isEmpty { return episodes }
-                if let ep = episode { return [ep] }
-                return nil
-            }()
-
-            let seasonsPayload: [WeTrakrSeasonTrackingPayload]? = {
-                guard let s = season else { return nil }
-                if let eps = episodeList {
-                    return [
-                        WeTrakrSeasonTrackingPayload(
-                            number: s,
-                            status: "watched",
-                            episodes: eps.map { WeTrakrEpisodeTrackingPayload(number: $0, status: "watched") }
-                        )
-                    ]
-                } else {
-                    return [
-                        WeTrakrSeasonTrackingPayload(
-                            number: s,
-                            status: "watched",
-                            episodes: nil
-                        )
-                    ]
-                }
-            }()
-
             payload = WeTrakrTrackingRemovePayload(
                 movies: nil,
-                shows: [
-                    WeTrakrShowTrackingPayload(
-                        title: meta.name,
-                        year: meta.year,
-                        ids: ids,
-                        status: "watched",
-                        seasons: seasonsPayload
-                    )
-                ]
+                shows: [watchedShowPayload(meta, ids: ids, season: season, episode: episode, episodes: episodes)]
             )
         } else {
             payload = WeTrakrTrackingRemovePayload(
@@ -2417,6 +2297,32 @@ struct WeTrakrProgressService {
             print("[WeTrakrProgressService] markUnwatched failed: \(error.localizedDescription)")
             return false
         }
+    }
+
+    /// Fork (FlowNet TV): the show entry markWatched and markUnwatched send (each built it). A
+    /// season with episodes lists them; a season alone is the whole season; no season is the show.
+    private static func watchedShowPayload(
+        _ meta: NuvioMeta,
+        ids: WeTrakrSyncIDs,
+        season: Int?,
+        episode: Int?,
+        episodes: [Int]?
+    ) -> WeTrakrShowTrackingPayload {
+        let episodeList: [Int]? = {
+            if let episodes, !episodes.isEmpty { return episodes }
+            if let episode { return [episode] }
+            return nil
+        }()
+        let seasons = season.map { number in
+            [
+                WeTrakrSeasonTrackingPayload(
+                    number: number,
+                    status: "watched",
+                    episodes: episodeList?.map { WeTrakrEpisodeTrackingPayload(number: $0, status: "watched") }
+                )
+            ]
+        }
+        return WeTrakrShowTrackingPayload(title: meta.name, year: meta.year, ids: ids, status: "watched", seasons: seasons)
     }
 
     static func markSeasonWatched(
@@ -2867,10 +2773,6 @@ struct WeTrakrProgressService {
 
     nonisolated static func dateFromISO8601(_ string: String?) -> Date? {
         guard let string, !string.isEmpty else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: string) { return date }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: string)
+        return weTrakrFractionalDateFormatter.date(from: string) ?? weTrakrDateFormatter.date(from: string)
     }
 }
