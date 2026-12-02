@@ -1,6 +1,5 @@
+import Combine
 import Foundation
-import Security
-import SwiftUI
 
 // MARK: - Connection mode
 
@@ -900,15 +899,7 @@ final class SimklAuthService {
         guard !Task.isCancelled, clientID == requestedClientID else { throw CancellationError() }
 
         if (200..<300).contains(v2Result.statusCode), let pin = v2Result.value {
-            guard !pin.userCode.isEmpty else {
-                throw SimklServiceError.message("Simkl did not return a PIN code.")
-            }
-            if state.credentialClientID != nil && state.credentialClientID != requestedClientID {
-                tokenStorage.setAccessToken(nil, for: profileScope)
-                tokenStorage.setRefreshToken(nil, for: profileScope)
-            }
-            SimklAuthStore.savePINFlow(pin, isV2Flow: true, clientID: requestedClientID, store: store)
-            return pin
+            return try adoptPIN(pin, isV2Flow: true, clientID: requestedClientID, previousClientID: state.credentialClientID)
         }
 
         // If client_id is not enabled for OAuth 2.0 (legacy V1 App) or endpoint not found, fall back to AUTH V1 PIN flow
@@ -927,46 +918,44 @@ final class SimklAuthService {
 
             guard !Task.isCancelled, clientID == requestedClientID else { throw CancellationError() }
 
-            switch v1Response.statusCode {
-            case 200..<300:
-                let pin = try v1Response.valueOrThrow()
-                guard !pin.userCode.isEmpty else {
-                    throw SimklServiceError.message("Simkl did not return a PIN code.")
-                }
-                if state.credentialClientID != nil && state.credentialClientID != requestedClientID {
-                    tokenStorage.setAccessToken(nil, for: profileScope)
-                    tokenStorage.setRefreshToken(nil, for: profileScope)
-                }
-                SimklAuthStore.savePINFlow(pin, isV2Flow: false, clientID: requestedClientID, store: store)
-                return pin
-            case 403, 412:
-                throw SimklServiceError.message(
-                    v1Response.errorMessage ?? "Simkl rejected the Client ID. Check the value and try again."
-                )
-            case 429:
-                throw SimklServiceError.message(
-                    v1Response.errorMessage ?? "Simkl is rate limiting login attempts. Wait and try again."
-                )
-            default:
-                throw SimklServiceError.message(
-                    v1Response.errorMessage ?? "Unable to start Simkl login (\(v1Response.statusCode))."
-                )
-            }
+            guard (200..<300).contains(v1Response.statusCode) else { throw Self.loginStartError(v1Response) }
+            return try adoptPIN(
+                v1Response.valueOrThrow(), isV2Flow: false,
+                clientID: requestedClientID, previousClientID: state.credentialClientID
+            )
         }
 
-        switch v2Result.statusCode {
+        throw Self.loginStartError(v2Result)
+    }
+
+    /// Fork (FlowNet TV): what both login flows do with a new code (they were two copies). A
+    /// code for another Client ID drops the tokens the previous one issued.
+    private func adoptPIN(
+        _ pin: SimklPINCodeResponse,
+        isV2Flow: Bool,
+        clientID requestedClientID: String,
+        previousClientID: String?
+    ) throws -> SimklPINCodeResponse {
+        guard !pin.userCode.isEmpty else {
+            throw SimklServiceError.message("Simkl did not return a PIN code.")
+        }
+        if previousClientID != nil && previousClientID != requestedClientID {
+            tokenStorage.setAccessToken(nil, for: profileScope)
+            tokenStorage.setRefreshToken(nil, for: profileScope)
+        }
+        SimklAuthStore.savePINFlow(pin, isV2Flow: isV2Flow, clientID: requestedClientID, store: store)
+        return pin
+    }
+
+    /// Fork (FlowNet TV): why a login couldn't start, for either flow's refusal.
+    private static func loginStartError<Value>(_ result: SimklHTTPResult<Value>) -> SimklServiceError {
+        switch result.statusCode {
         case 403, 412:
-            throw SimklServiceError.message(
-                v2Result.errorMessage ?? "Simkl rejected the Client ID. Check the value and try again."
-            )
+            return .message(result.errorMessage ?? "Simkl rejected the Client ID. Check the value and try again.")
         case 429:
-            throw SimklServiceError.message(
-                v2Result.errorMessage ?? "Simkl is rate limiting login attempts. Wait and try again."
-            )
+            return .message(result.errorMessage ?? "Simkl is rate limiting login attempts. Wait and try again.")
         default:
-            throw SimklServiceError.message(
-                v2Result.errorMessage ?? "Unable to start Simkl login (\(v2Result.statusCode))."
-            )
+            return .message(result.errorMessage ?? "Unable to start Simkl login (\(result.statusCode)).")
         }
     }
 
@@ -1131,9 +1120,6 @@ final class SimklAuthService {
                     let username = await fetchUserSettings()
                     guard !Task.isCancelled, clientID == requestedClientID else { return .superseded }
                     return .approved(username)
-                }
-                if body.result?.uppercased() == "KO" {
-                    return .pending
                 }
                 return .pending
             case 401:
@@ -1332,64 +1318,18 @@ final class SimklAuthService {
     func fetchUserSettings() async -> String? {
         guard await refreshTokenIfNeeded(), !Task.isCancelled else { return nil }
         guard let token = currentState().accessToken, !token.isEmpty else { return nil }
-        let requestedClientID = clientID
-        do {
-            let response: SimklHTTPResult<SimklUserSettingsResponse> = try await client.postEmptyBody(
-                path: "users/settings",
-                clientID: requestedClientID,
-                accessToken: token
-            )
-            guard !Task.isCancelled else { return nil }
-            if response.statusCode == 401 {
-                guard currentState().accessToken == token,
-                      clientID == requestedClientID else { return nil }
-                var rejectedToken = token
-                if await refreshTokenIfNeeded(force: true),
-                   let refreshedToken = currentState().accessToken {
-                    rejectedToken = refreshedToken
-                    let retryResponse: SimklHTTPResult<SimklUserSettingsResponse> = try await client.postEmptyBody(
-                        path: "users/settings",
-                        clientID: requestedClientID,
-                        accessToken: refreshedToken
-                    )
-                    guard !Task.isCancelled else { return nil }
-                    if (200..<300).contains(retryResponse.statusCode), let body = retryResponse.value {
-                        guard currentState().accessToken == refreshedToken else { return nil }
-                        let username = body.user?.name
-                        let accountID = body.account?.id.map(String.init)
-                        let plan = body.account?.type
-                        let avatar = body.user?.avatar
-                        SimklAuthStore.saveUser(
-                            username: username,
-                            accountID: accountID,
-                            accountPlan: plan,
-                            avatarURL: avatar,
-                            store: store
-                        )
-                        return username
-                    }
-                    guard retryResponse.statusCode == 401 else { return nil }
-                }
-                clearAuthIfCurrent(token: rejectedToken, clientID: requestedClientID)
-                return nil
-            }
-            guard !Task.isCancelled, currentState().accessToken == token,
-                  let body = try? response.valueOrThrow() else { return nil }
-            let username = body.user?.name
-            let accountID = body.account?.id.map(String.init)
-            let plan = body.account?.type
-            let avatar = body.user?.avatar
-            SimklAuthStore.saveUser(
-                username: username,
-                accountID: accountID,
-                accountPlan: plan,
-                avatarURL: avatar,
-                store: store
-            )
-            return username
-        } catch {
-            return nil
-        }
+        guard let body: SimklUserSettingsResponse = await accountRead(
+            path: "users/settings", token: token, clientID: clientID
+        ) else { return nil }
+        let username = body.user?.name
+        SimklAuthStore.saveUser(
+            username: username,
+            accountID: body.account?.id.map(String.init),
+            accountPlan: body.account?.type,
+            avatarURL: body.user?.avatar,
+            store: store
+        )
+        return username
     }
 
     func fetchUserStats() async -> SimklCachedStats? {
@@ -1401,44 +1341,53 @@ final class SimklAuthService {
             _ = await fetchUserSettings()
             accountID = currentState().accountID
         }
-        guard !Task.isCancelled, let accountID, !accountID.isEmpty else { return nil }
+        guard !Task.isCancelled, let accountID, !accountID.isEmpty,
+              let body: SimklUserStatsResponse = await accountRead(
+                path: "users/\(accountID)/stats", token: token, clientID: requestedClientID
+              ) else { return nil }
+        let stats = body.cachedStats
+        SimklAuthStore.saveCachedStats(stats, store: store)
+        return stats
+    }
 
+    /// Fork (FlowNet TV): the one path the account reads share (settings and stats were two
+    /// copies). Simkl serves them as a POST with no body. On 401 the token is refreshed once and
+    /// the read retried; a token Simkl still rejects is cleared. The answer is used only while
+    /// the token it was read with is still the current one; nil otherwise.
+    private func accountRead<Body: Decodable>(
+        path: String,
+        token: String,
+        clientID requestedClientID: String
+    ) async -> Body? {
         do {
-            let response: SimklHTTPResult<SimklUserStatsResponse> = try await client.postEmptyBody(
-                path: "users/\(accountID)/stats",
+            let response: SimklHTTPResult<Body> = try await client.postEmptyBody(
+                path: path,
                 clientID: requestedClientID,
                 accessToken: token
             )
             guard !Task.isCancelled else { return nil }
-            if response.statusCode == 401 {
-                guard currentState().accessToken == token,
-                      clientID == requestedClientID else { return nil }
-                var rejectedToken = token
-                if await refreshTokenIfNeeded(force: true),
-                   let refreshedToken = currentState().accessToken {
-                    rejectedToken = refreshedToken
-                    let retryResponse: SimklHTTPResult<SimklUserStatsResponse> = try await client.postEmptyBody(
-                        path: "users/\(accountID)/stats",
-                        clientID: requestedClientID,
-                        accessToken: refreshedToken
-                    )
-                    guard !Task.isCancelled else { return nil }
-                    if (200..<300).contains(retryResponse.statusCode), let body = retryResponse.value {
-                        guard currentState().accessToken == refreshedToken else { return nil }
-                        let stats = body.cachedStats
-                        SimklAuthStore.saveCachedStats(stats, store: store)
-                        return stats
-                    }
-                    guard retryResponse.statusCode == 401 else { return nil }
-                }
-                clearAuthIfCurrent(token: rejectedToken, clientID: requestedClientID)
-                return nil
+            guard response.statusCode == 401 else {
+                guard currentState().accessToken == token else { return nil }
+                return try? response.valueOrThrow()
             }
-            guard !Task.isCancelled, currentState().accessToken == token,
-                  let body = try? response.valueOrThrow() else { return nil }
-            let stats = body.cachedStats
-            SimklAuthStore.saveCachedStats(stats, store: store)
-            return stats
+            guard currentState().accessToken == token, clientID == requestedClientID else { return nil }
+            var rejectedToken = token
+            if await refreshTokenIfNeeded(force: true),
+               let refreshedToken = currentState().accessToken {
+                rejectedToken = refreshedToken
+                let retry: SimklHTTPResult<Body> = try await client.postEmptyBody(
+                    path: path,
+                    clientID: requestedClientID,
+                    accessToken: refreshedToken
+                )
+                guard !Task.isCancelled else { return nil }
+                if (200..<300).contains(retry.statusCode), let body = retry.value {
+                    return currentState().accessToken == refreshedToken ? body : nil
+                }
+                guard retry.statusCode == 401 else { return nil }
+            }
+            clearAuthIfCurrent(token: rejectedToken, clientID: requestedClientID)
+            return nil
         } catch {
             return nil
         }

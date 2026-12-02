@@ -636,6 +636,73 @@ final class SimklAuthServiceTests: XCTestCase {
         XCTAssertEqual(SimklAuthStore.cachedStats(in: defaults), stats)
     }
 
+    /// Fork (FlowNet TV): an account read Simkl rejects refreshes the token once and retries
+    /// with the new one (settings and stats share this path).
+    func testRejectedAccountReadRefreshesOnceAndRetriesWithTheNewToken() async throws {
+        authorizeReviewV2()
+        let lock = NSLock()
+        var requests: [String] = []
+        SimklURLProtocolStub.handler = { request in
+            let path = request.url?.path ?? ""
+            let authorization = request.value(forHTTPHeaderField: "Authorization") ?? "none"
+            lock.withLock { requests.append("\(path) \(authorization)") }
+            switch (path, authorization) {
+            case ("/users/settings", "Bearer simkl_at_review_old"):
+                return Self.response(for: request, status: 401, json: "{}")
+            case ("/oauth2/token", _):
+                return Self.response(
+                    for: request,
+                    json: #"{"access_token":"simkl_at_review_new","refresh_token":"simkl_rt_review_new","expires_in":604800}"#
+                )
+            case ("/users/settings", "Bearer simkl_at_review_new"):
+                return Self.response(
+                    for: request,
+                    json: #"{"user":{"name":"renewed-user"},"account":{"id":7,"type":"free"}}"#
+                )
+            default:
+                XCTFail("Unexpected Simkl request: \(path) \(authorization)")
+                return Self.response(for: request, status: 404, json: "{}")
+            }
+        }
+
+        let service = makeService()
+        let username = await service.fetchUserSettings()
+
+        XCTAssertEqual(username, "renewed-user")
+        XCTAssertEqual(service.currentState().accountID, "7")
+        XCTAssertEqual(tokenStorage.accessToken(for: "profile-1"), "simkl_at_review_new")
+        XCTAssertEqual(lock.withLock { requests }, [
+            "/users/settings Bearer simkl_at_review_old",
+            "/oauth2/token none",
+            "/users/settings Bearer simkl_at_review_new",
+        ])
+    }
+
+    /// Fork (FlowNet TV): a token Simkl still rejects after the refresh is cleared, and nothing
+    /// from the rejected read is cached.
+    func testAccountReadRejectedAfterRefreshClearsTheLogin() async throws {
+        authorizeReviewV2()
+        SimklAuthStore.saveUser(username: "old-user", accountID: "42", accountPlan: nil, avatarURL: nil, store: defaults)
+        SimklURLProtocolStub.handler = { request in
+            if request.url?.path == "/oauth2/token" {
+                return Self.response(
+                    for: request,
+                    json: #"{"access_token":"simkl_at_review_new","refresh_token":"simkl_rt_review_new","expires_in":604800}"#
+                )
+            }
+            XCTAssertEqual(request.url?.path, "/users/42/stats")
+            return Self.response(for: request, status: 401, json: "{}")
+        }
+
+        let service = makeService()
+        let stats = await service.fetchUserStats()
+
+        XCTAssertNil(stats)
+        XCTAssertNil(SimklAuthStore.cachedStats(in: defaults))
+        XCTAssertNil(tokenStorage.accessToken(for: "profile-1"))
+        XCTAssertFalse(service.currentState().isAuthenticated(in: defaults))
+    }
+
     private func makeService() -> SimklAuthService {
         SimklAuthService(
             client: makeClient(),
