@@ -3,13 +3,24 @@ import Foundation
 // RPC contract: NuvioMedia/NuvioTV, GPL-3.0, PartyApi.kt
 // at f7e2a78ad3b19a09080ad08315825f1f0a472934.
 
-/// Captured by the future session owner; replace epoch on every membership/auth-context reset.
+/// Captured by WatchPartyService when it sets up a context; replace epoch on every membership/auth-context reset.
 /// Tokens are deliberately not part of identity or equality.
 struct WatchPartyRequestContext: Equatable, Sendable {
     let backendIdentity: String
     let userID: String
     let profileID: String?
     let epoch: UUID
+
+    /// Fork (FlowNet TV): the one check the RPCs and the realtime channel share. The access token
+    /// of `session` when it belongs to this context's user and backend (a session saved before
+    /// backends were recorded counts as the official backend's); nil otherwise.
+    func accessToken(of session: AuthSession?) -> String? {
+        guard let session, session.userId == userID, !session.accessToken.isEmpty,
+              session.backendIdentity == backendIdentity
+                || (session.backendIdentity == nil && backendIdentity == ServerDiscoveryPolicy.officialBackend)
+        else { return nil }
+        return session.accessToken
+    }
 }
 
 struct WatchPartyIdentity: Equatable, Sendable {
@@ -133,9 +144,8 @@ final class WatchPartyAPI {
         let url = try endpoint(function)
         let session = await sessionProvider()
         try checkContext()
-        guard let session, session.userId == context.userID, !session.accessToken.isEmpty,
-              session.backendIdentity == context.backendIdentity
-                || (session.backendIdentity == nil && configuration.backendIdentity == ServerDiscoveryPolicy.officialBackend) else {
+        // endpoint(_:) has checked that the configuration is the context's backend.
+        guard let accessToken = context.accessToken(of: session) else {
             throw WatchPartyAPIError.signInRequired
         }
 
@@ -146,7 +156,7 @@ final class WatchPartyAPI {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(configuration.publishableKey, forHTTPHeaderField: "apikey")
-        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONEncoder().encode(body)
 
         let result: (Data, URLResponse)

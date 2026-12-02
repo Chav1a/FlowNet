@@ -50,11 +50,9 @@ final class WatchPartyRealtimeChannel: WatchPartyChannel {
                 let session = await provider()
                 try Task.checkCancellation()
                 guard await validator(context) else { throw WatchPartyAPIError.staleContext }
-                guard let session, session.userId == context.userID, !session.accessToken.isEmpty,
-                      session.backendIdentity == context.backendIdentity
-                        || (session.backendIdentity == nil && context.backendIdentity == ServerDiscoveryPolicy.officialBackend)
-                else { throw WatchPartyAPIError.signInRequired }
-                return session.accessToken
+                // Fork (FlowNet TV): the check WatchPartyAPI makes, from one place.
+                guard let token = context.accessToken(of: session) else { throw WatchPartyAPIError.signInRequired }
+                return token
             },
             handleAppLifecycle: false
         )
@@ -153,11 +151,8 @@ final class WatchPartyRealtimeChannel: WatchPartyChannel {
         let session = await sessionProvider()
         try Task.checkCancellation()
         guard generation == attempt, isCurrent(context), isConnected else { throw WatchPartyAPIError.staleContext }
-        guard let session, session.userId == context.userID, !session.accessToken.isEmpty,
-              session.backendIdentity == context.backendIdentity
-                || (session.backendIdentity == nil && context.backendIdentity == ServerDiscoveryPolicy.officialBackend)
-        else { throw WatchPartyAPIError.signInRequired }
-        await client.setAuth(session.accessToken)
+        guard let token = context.accessToken(of: session) else { throw WatchPartyAPIError.signInRequired }
+        await client.setAuth(token)
         guard generation == attempt, isConnected else { throw WatchPartyChannelError.disconnected }
     }
 

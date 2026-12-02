@@ -151,6 +151,24 @@ final class WatchPartyAPITests: XCTestCase {
         }
     }
 
+    /// Fork (FlowNet TV): the check the RPCs and the realtime channel's access token and refresh share.
+    func testContextGivesATokenOnlyForItsOwnSession() {
+        let own = context()
+        XCTAssertEqual(own.accessToken(of: session()), "test-token")
+        XCTAssertNil(own.accessToken(of: nil))
+        var other = session()
+        other.userId = "other"
+        XCTAssertNil(own.accessToken(of: other))
+        other = session()
+        other.accessToken = ""
+        XCTAssertNil(own.accessToken(of: other))
+        XCTAssertNil(own.accessToken(of: session("https://other.example.test")))
+        var legacy = session()
+        legacy.backendIdentity = nil
+        XCTAssertNil(own.accessToken(of: legacy))
+        XCTAssertEqual(context(ServerDiscoveryPolicy.officialBackend).accessToken(of: legacy), "test-token")
+    }
+
     func testInvalidConfigurationAndCodeFailBeforeSessionLookup() async {
         var lookups = 0
         let invalid = "https://party.example.test/?secret=value"
