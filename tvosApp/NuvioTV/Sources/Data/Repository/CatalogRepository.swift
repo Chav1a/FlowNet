@@ -2210,7 +2210,7 @@ final class CinemetaCatalogRepository: CatalogRepository {
         isLocalEdit: Bool = true
     ) {
         if let profileID {
-            defaults.set(profileID, forKey: "nuvio.tv.profile.settings.profileID")
+            defaults.set(profileID, forKey: ProfileSettings.profileScopeKey)
         }
         let previous = configuredStreamAddonPreferences(in: defaults)
         let normalized = normalizedPreferences(preferences)

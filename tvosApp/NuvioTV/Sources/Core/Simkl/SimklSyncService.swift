@@ -18,7 +18,7 @@ enum SimklRuntimeSession {
         tokenStorage: SimklTokenStorage = SimklKeychainTokenStorage(),
         profileScope: String? = nil
     ) -> SimklAuthState? {
-        let storeProfileId = store.string(forKey: "nuvio.tv.profile.settings.profileID")?
+        let storeProfileId = store.string(forKey: ProfileSettings.profileScopeKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedProfileScope: String
         if let profileScope, !profileScope.isEmpty {
@@ -774,7 +774,7 @@ enum SimklSyncCache {
     /// a suspended request resumes. Unmarked stores use the stable legacy
     /// default namespace rather than borrowing another profile's identity.
     private static func scopedKey(_ key: String, store: UserDefaults) -> String {
-        let storeProfileID = store.string(forKey: "nuvio.tv.profile.settings.profileID")?
+        let storeProfileID = store.string(forKey: ProfileSettings.profileScopeKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let scope = storeProfileID.flatMap { $0.isEmpty ? nil : $0 } ?? "default"
         return "\(key).\(scope)"

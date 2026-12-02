@@ -144,7 +144,7 @@ enum WeTrakrRuntimeSession {
         tokenStorage: WeTrakrTokenStorage = WeTrakrKeychainTokenStorage(),
         profileScope: String? = nil
     ) -> WeTrakrAuthState? {
-        let storeProfileId = store.string(forKey: "nuvio.tv.profile.settings.profileID")?
+        let storeProfileId = store.string(forKey: ProfileSettings.profileScopeKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedProfileScope: String
         if let profileScope, !profileScope.isEmpty {
@@ -630,7 +630,7 @@ final class WeTrakrAuthService {
            activeProfileID != profileScope {
             return false
         }
-        if let storedProfileID = store.string(forKey: "nuvio.tv.profile.settings.profileID"),
+        if let storedProfileID = store.string(forKey: ProfileSettings.profileScopeKey),
            storedProfileID != profileScope {
             return false
         }

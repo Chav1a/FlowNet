@@ -12,7 +12,7 @@ enum WeTrakrLibraryService {
     /// The profile a settings store belongs to and its linked WeTrakr account:
     /// a relink on the same profile is another owner.
     static func cacheOwner(for store: UserDefaults) -> String {
-        let id = store.string(forKey: "nuvio.tv.profile.settings.profileID")?
+        let id = store.string(forKey: ProfileSettings.profileScopeKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return "\(id.isEmpty ? "default" : id)|\(WeTrakrAuthStore.accountBindingID(in: store))"
     }

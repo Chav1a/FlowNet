@@ -8276,7 +8276,7 @@ enum HomeCatalogPayloadStore {
     private static func profileScope(in settings: UserDefaults, profileID: String?) -> String {
         if let id = profileID, !id.isEmpty { return "profile:\(id)" }
         if settings === UserDefaults.standard { return "standard" }
-        if let id = settings.string(forKey: "nuvio.tv.profile.settings.profileID"), !id.isEmpty {
+        if let id = settings.string(forKey: ProfileSettings.profileScopeKey), !id.isEmpty {
             return "profile:\(id)"
         }
         if let id = ProfileSettings.activeProfileID, !id.isEmpty { return "profile:\(id)" }
@@ -13489,7 +13489,9 @@ enum WatchedStore {
 enum ProfileSettings {
     private static let suitePrefix = "nuvio.tv.profile.settings"
     private static let seededFlag = "nuvio.tv.profile.settings.seeded"
-    private static let profileScopeKey = "nuvio.tv.profile.settings.profileID"
+    /// The profile id written into each profile's own settings store, so a captured store
+    /// can say whose it is (see ``isActiveStore(_:)``). Unchanged since Nuvio.
+    static let profileScopeKey = "nuvio.tv.profile.settings.profileID"
     private static let primaryProfileKey = "nuvio.tv.profile.settings.isPrimary"
     private static let traktIsolationMigrationKey = "nuvio.tv.profile.settings.traktIsolation.v1"
     private static let simklIsolationMigrationKey = "nuvio.tv.profile.settings.simklIsolation.v1"

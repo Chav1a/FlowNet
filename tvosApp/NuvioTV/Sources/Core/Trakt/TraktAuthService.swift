@@ -176,7 +176,7 @@ enum TraktConfig {
     static let defaultRedirectURI = "http://localhost:5173/callback"
 
     static func profileScope(in store: UserDefaults) -> String {
-        if let scope = store.string(forKey: "nuvio.tv.profile.settings.profileID")?.trimmingCharacters(in: .whitespacesAndNewlines), !scope.isEmpty {
+        if let scope = store.string(forKey: ProfileSettings.profileScopeKey)?.trimmingCharacters(in: .whitespacesAndNewlines), !scope.isEmpty {
             return scope
         }
         let active = ProfileSettings.activeProfileScope

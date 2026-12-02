@@ -853,7 +853,7 @@ struct WeTrakrProgressService {
         }
 
         let authProfileScope = profileId
-            ?? store.string(forKey: "nuvio.tv.profile.settings.profileID")
+            ?? store.string(forKey: ProfileSettings.profileScopeKey)
             ?? ProfileSettings.activeProfileID
             ?? "default"
         let state = WeTrakrAuthStore.state(
@@ -1821,7 +1821,7 @@ struct WeTrakrProgressService {
             let value = profileId.trimmingCharacters(in: .whitespacesAndNewlines)
             if !value.isEmpty { return value }
         }
-        if let value = store.string(forKey: "nuvio.tv.profile.settings.profileID")?
+        if let value = store.string(forKey: ProfileSettings.profileScopeKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
             return value
         }

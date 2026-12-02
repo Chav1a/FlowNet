@@ -146,7 +146,7 @@ enum AddonCatalogRemovalStore {
     static func reconcile(in settings: UserDefaults, profileID: String? = nil) {
         lock.lock()
         defer { lock.unlock() }
-        if let profileID { settings.set(profileID, forKey: "nuvio.tv.profile.settings.profileID") }
+        if let profileID { settings.set(profileID, forKey: ProfileSettings.profileScopeKey) }
         let removed = context(in: settings)
         guard !removed.manifestURLs.isEmpty else { return }
         let installed = Set(CinemetaCatalogRepository.configuredStreamAddonPreferences(in: settings).compactMap { normalized($0.url) })

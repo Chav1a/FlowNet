@@ -13705,7 +13705,7 @@ enum TVHomeCatalogOrder {
     }
 
     private static func snapshotStorageKey(for settings: UserDefaults) -> String {
-        let profileID = settings.string(forKey: "nuvio.tv.profile.settings.profileID") ?? (ProfileSettings.activeProfileID ?? "default")
+        let profileID = settings.string(forKey: ProfileSettings.profileScopeKey) ?? (ProfileSettings.activeProfileID ?? "default")
         return "homeCatalogTitles_\(profileID)"
     }
 
