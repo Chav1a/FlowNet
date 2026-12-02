@@ -146,6 +146,7 @@ class SearchViewModel: ObservableObject {
         guard !trimmed.isEmpty else {
             searchGeneration &+= 1
             sessionCommittedQuery = nil
+            searchTimeoutTask?.cancel()
             searchTask?.cancel()
             enrichmentTask?.cancel()
             allResults = []
@@ -159,6 +160,7 @@ class SearchViewModel: ObservableObject {
         let cacheKey = trimmed.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
         if let cached = cachedResults[cacheKey] {
             searchGeneration &+= 1
+            searchTimeoutTask?.cancel()
             searchTask?.cancel()
             enrichmentTask?.cancel()
             allResults = cached.results
@@ -172,6 +174,7 @@ class SearchViewModel: ObservableObject {
         // Cancel pending tasks and immediately enter loading state while debouncing
         // so the UI does not flash "No Results" before the search runs.
         searchGeneration &+= 1
+        searchTimeoutTask?.cancel()
         searchTask?.cancel()
         enrichmentTask?.cancel()
         isLoading = true
@@ -336,8 +339,8 @@ class SearchViewModel: ObservableObject {
         SearchHistoryStore.save([])
     }
 
-    /// Re-reads the shared recent-search list. `NetflixSearchViewModel` writes
-    /// the same key, so whichever search style isn't on screen goes stale until
+    /// Re-reads the shared recent-search list. The other search style (`NetflixSearchViewModel`,
+    /// its own instance) writes the same key, so whichever one isn't on screen goes stale until
     /// its view reappears.
     func reloadRecent() {
         // A search view can appear before the profile-change notification is

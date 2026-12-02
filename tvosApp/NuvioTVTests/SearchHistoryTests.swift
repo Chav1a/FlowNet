@@ -251,7 +251,7 @@ private protocol SearchLifecycleModel: AnyObject {
 }
 
 extension SearchViewModel: SearchLifecycleModel {}
-extension NetflixSearchViewModel: SearchLifecycleModel {}
+// NetflixSearchViewModel conforms through SearchViewModel, its superclass.
 
 private actor SearchRequestCounter {
     private var count = 0
