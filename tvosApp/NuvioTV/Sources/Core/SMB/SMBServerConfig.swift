@@ -63,6 +63,14 @@ struct SMBServerConfig: Codable, Identifiable, Equatable {
         self.lastScanTitleCount = lastScanTitleCount
     }
 
+    /// Scan completion may update these two fields while a settings sheet is open.
+    func matchesSettings(_ previous: Self) -> Bool {
+        var expected = previous
+        expected.lastScanDate = lastScanDate
+        expected.lastScanTitleCount = lastScanTitleCount
+        return self == expected
+    }
+
     /// Label shown alongside the host in a server row ("Guest", "raul", …).
     var authSummary: String {
         switch authKind {

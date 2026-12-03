@@ -553,7 +553,10 @@ struct IntegrationSettingsView: View {
 
     @ViewBuilder
     private var mediaServersPane: some View {
-        SMBSettingsSection(accentColor: accentColor)
+        if let profileID {
+            SMBSettingsSection(accentColor: accentColor, profileID: profileID)
+                .id(profileID)
+        }
         if let profileID {
             JellyfinSettingsSection(accentColor: accentColor, profileID: profileID)
                 .id(profileID)

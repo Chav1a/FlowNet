@@ -3,12 +3,14 @@ import AetherEngineSMB
 
 struct SMBSettingsSection: View {
     let accentColor: Color
+    let profileID: String
 
     @ObservedObject private var serverStore = SMBServerStore.shared
     @ObservedObject private var sessionManager = SMBSessionManager.shared
     @State private var editingServer: SMBServerConfig?
     @State private var isAddingServer = false
     @State private var scanningServer: SMBServerConfig?
+    @State private var deletionFailed = false
 
     private var connectedServers: [SMBServerConfig] {
         serverStore.servers.filter { sessionManager.connectionState(for: $0.id).isConnected }
@@ -51,29 +53,44 @@ struct SMBSettingsSection: View {
                     testState: sessionManager.testState(for: server.id),
                     scanState: sessionManager.scanState(for: server.id),
                     onEdit: { editingServer = server },
-                    onConnect: { Task { await sessionManager.connect(server) } },
-                    onDisconnect: { Task { await sessionManager.disconnect(server) } },
-                    onTest: { Task { await sessionManager.test(server) } },
+                    onConnect: {
+                        let generation = ProfileContextGeneration.generation
+                        Task { await sessionManager.connect(server, profileID: profileID, contextGeneration: generation) }
+                    },
+                    onDisconnect: {
+                        let generation = ProfileContextGeneration.generation
+                        Task { await sessionManager.disconnect(server, profileID: profileID, contextGeneration: generation) }
+                    },
+                    onTest: {
+                        let generation = ProfileContextGeneration.generation
+                        Task { await sessionManager.test(server, profileID: profileID, contextGeneration: generation) }
+                    },
                     onScan: { scanningServer = server },
                     onDelete: {
+                        let generation = ProfileContextGeneration.generation
                         Task {
-                            await sessionManager.disconnect(server)
-                            serverStore.remove(server.id)
+                            await sessionManager.disconnect(server, profileID: profileID, contextGeneration: generation)
+                            guard !Task.isCancelled, ProfileContextGeneration.generation == generation,
+                                  ProfileSettings.activeProfileID == profileID else { return }
+                            deletionFailed = !serverStore.remove(server, profileID: profileID)
                         }
                     }
                 )
             }
         }
+        .alert(L10n.string("smb_delete_error", fallback: "Could not remove the SMB server."), isPresented: $deletionFailed) {
+            Button(L10n.string("action_ok", fallback: "OK"), role: .cancel) {}
+        }
         .sheet(isPresented: $isAddingServer) {
-            SMBServerEditSheet(server: nil, accentColor: accentColor)
+            SMBServerEditSheet(server: nil, accentColor: accentColor, profileID: profileID)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .sheet(item: $editingServer) { server in
-            SMBServerEditSheet(server: server, accentColor: accentColor)
+            SMBServerEditSheet(server: server, accentColor: accentColor, profileID: profileID)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .sheet(item: $scanningServer) { server in
-            SMBShareSelectionSheet(server: server, accentColor: accentColor)
+            SMBShareSelectionSheet(server: server, accentColor: accentColor, profileID: profileID)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
     }
@@ -196,6 +213,7 @@ struct SMBServerRow: View {
 private struct SMBServerEditSheet: View {
     let server: SMBServerConfig?
     let accentColor: Color
+    let profileID: String
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.amoled) private var amoled = false
@@ -209,16 +227,18 @@ private struct SMBServerEditSheet: View {
     @State private var password: String
     @State private var domain: String
     @State private var maxDepth: Int
+    @State private var saveFailed = false
 
-    init(server: SMBServerConfig?, accentColor: Color) {
+    init(server: SMBServerConfig?, accentColor: Color, profileID: String) {
         self.server = server
         self.accentColor = accentColor
+        self.profileID = profileID
         _displayName = State(initialValue: server?.displayName ?? "")
         _host = State(initialValue: server?.host ?? "")
         _portText = State(initialValue: server?.port.map(String.init) ?? "")
         _authKind = State(initialValue: server?.authKind ?? .anonymous)
         _username = State(initialValue: server?.username ?? "")
-        _password = State(initialValue: server.map { SMBCredentialStore.password(forServerID: $0.id) } ?? "")
+        _password = State(initialValue: server.map { SMBCredentialStore.password(forServerID: $0.id, profileScope: profileID) } ?? "")
         _domain = State(initialValue: server?.domain ?? "")
         _maxDepth = State(initialValue: server?.maxDepth ?? 6)
     }
@@ -321,14 +341,16 @@ private struct SMBServerEditSheet: View {
                         SMBDialogButton(title: L10n.string("action_cancel", fallback: "Cancel"), isPrimary: false) { dismiss() }
                         Spacer()
                         SMBDialogButton(title: L10n.string("action_save", fallback: "Save"), isPrimary: true, enabled: canSave) {
-                            save()
-                            dismiss()
+                            if save() { dismiss() } else { saveFailed = true }
                         }
                     }
                     .focusSection()
                 }
                 .padding(40)
             }
+        }
+        .alert(L10n.string("smb_save_error", fallback: "Could not save the SMB server."), isPresented: $saveFailed) {
+            Button(L10n.string("action_ok", fallback: "OK"), role: .cancel) {}
         }
     }
 
@@ -346,7 +368,7 @@ private struct SMBServerEditSheet: View {
         )
     }
 
-    private func save() {
+    private func save() -> Bool {
         let id = server?.id ?? UUID().uuidString
         let config = SMBServerConfig(
             id: id,
@@ -361,8 +383,14 @@ private struct SMBServerEditSheet: View {
             lastScanDate: server?.lastScanDate,
             lastScanTitleCount: server?.lastScanTitleCount
         )
-        SMBCredentialStore.save(password, forServerID: id)
-        SMBServerStore.shared.upsert(config)
+        let previousPassword = server.map { SMBCredentialStore.password(forServerID: $0.id, profileScope: profileID) }
+        let newPassword = server == nil && password.isEmpty && config.authKind != .credentials ? nil : password
+        guard SMBServerStore.shared.upsert(config, profileID: profileID, replacing: server, password: newPassword) else { return false }
+        if let server, server.hostAndPort != config.hostAndPort || server.authKind != config.authKind
+            || server.username != config.username || server.domain != config.domain || previousPassword != password {
+            SMBSessionManager.shared.serverConnectionChanged(server.id, profileID: profileID)
+        }
+        return true
     }
 }
 
@@ -371,17 +399,21 @@ private struct SMBServerEditSheet: View {
 private struct SMBShareSelectionSheet: View {
     let server: SMBServerConfig
     let accentColor: Color
+    let profileID: String
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.amoled) private var amoled = false
     @AppStorage(SettingsKey.bodyColor) private var bodyColor = SettingsBackground.charcoal.rawValue
     @ObservedObject private var sessionManager = SMBSessionManager.shared
     @State private var selectedShares: Set<String>
+    @State private var savedServer: SMBServerConfig
 
-    init(server: SMBServerConfig, accentColor: Color) {
+    init(server: SMBServerConfig, accentColor: Color, profileID: String) {
         self.server = server
         self.accentColor = accentColor
+        self.profileID = profileID
         _selectedShares = State(initialValue: Set(server.selectedShares))
+        _savedServer = State(initialValue: server)
     }
 
     var body: some View {
@@ -457,10 +489,13 @@ private struct SMBShareSelectionSheet: View {
     }
 
     private func startScan() {
-        var updated = server
+        var updated = savedServer
         updated.selectedShares = Array(selectedShares)
-        SMBServerStore.shared.upsert(updated)
-        sessionManager.scan(updated)
+        let store = SMBServerStore.shared
+        guard store.upsert(updated, profileID: profileID, replacing: savedServer),
+              let current = store.server(id: updated.id) else { return }
+        savedServer = current
+        sessionManager.scan(current, profileID: profileID)
     }
 
     @ViewBuilder

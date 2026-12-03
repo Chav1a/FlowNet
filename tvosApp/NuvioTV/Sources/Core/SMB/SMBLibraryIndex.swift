@@ -47,12 +47,22 @@ final class SMBLibraryIndex: ObservableObject {
 
     @Published private(set) var titlesByServerID: [String: [SMBIndexedTitle]] = [:]
 
-    private init() {
-        titlesByServerID = Self.load()
-    }
+    private var loadedProfileID: String?
+
+    private init() { reload() }
 
     func reload() {
-        titlesByServerID = Self.load()
+        guard let profileID = ProfileSettings.activeProfileID else {
+            loadedProfileID = nil
+            titlesByServerID = [:]
+            return
+        }
+        var titles: [String: [SMBIndexedTitle]] = [:]
+        let admitted = ProfileSettings.commitPreferences(for: profileID) { suite in
+            titles = Self.load(profileID: profileID, in: suite, migrate: true) ?? [:]
+        }
+        loadedProfileID = admitted ? profileID : nil
+        titlesByServerID = admitted ? titles : [:]
     }
 
     /// All indexed titles across every server, ordered by
@@ -62,6 +72,7 @@ final class SMBLibraryIndex: ObservableObject {
     /// normal operation (`SMBServerStore.remove` clears the matching index
     /// entry), but a title must never simply vanish if they ever diverge.
     func titles() -> [SMBIndexedTitle] {
+        guard let loadedProfileID, loadedProfileID == ProfileSettings.activeProfileID else { return [] }
         let orderedServerIDs = SMBServerStore.shared.servers.map(\.id)
         let ordered = orderedServerIDs.flatMap { titlesByServerID[$0] ?? [] }
         let knownIDs = Set(orderedServerIDs)
@@ -81,51 +92,54 @@ final class SMBLibraryIndex: ObservableObject {
             ?? []
     }
 
-    func replace(titles: [SMBIndexedTitle], forServerID serverID: String) {
-        titlesByServerID[serverID] = titles
-        persist()
-    }
-
-    func removeAll(forServerID serverID: String) {
-        titlesByServerID.removeValue(forKey: serverID)
-        persist()
-    }
-
-    /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's files.
-    nonisolated static let storageDirectoryName = "smbLibraryIndex"
-    private static var storageKey: String {
-        let profileId = ProfileSettings.activeProfileID ?? "default"
-        return "smbLibraryIndex.\(profileId)"
-    }
-
-    private func persist() {
-        guard let data = try? JSONEncoder().encode(titlesByServerID) else { return }
-        if LargePayloadStore.write(data, key: Self.storageKey, directory: Self.storageDirectoryName, owner: ProfileSettings.activeProfileID) {
-            ProfileSettings.current.removeObject(forKey: SettingsKey.smbLibraryIndex)
-            UserDefaults.standard.removeObject(forKey: SettingsKey.smbLibraryIndex)
+    /// Called by the server store while admission is held for the captured suite.
+    func save(_ titles: [SMBIndexedTitle]?, forServerID serverID: String, profileID: String, in suite: UserDefaults) -> Bool {
+        guard var indexed = Self.load(profileID: profileID, in: suite, migrate: false) else { return false }
+        if titles == nil, indexed[serverID] == nil { return true }
+        indexed[serverID] = titles
+        guard let data = try? JSONEncoder().encode(indexed),
+              LargePayloadStore.write(data, key: Self.storageKey(for: profileID), directory: Self.storageDirectoryName, owner: profileID) else {
+            return false
         }
+        Self.removeLegacy(profileID: profileID, in: suite)
+        return true
+    }
+
+    func indexChanged(for profileID: String) {
+        guard ProfileSettings.activeProfileID == profileID else { return }
+        reload()
         NotificationCenter.default.post(name: Self.changedNotification, object: nil)
     }
 
-    private static func load() -> [String: [SMBIndexedTitle]] {
-        let key = storageKey
-        let data: Data? = {
-            if let fileData = LargePayloadStore.read(key: key, directory: storageDirectoryName) {
-                return fileData
-            }
-            guard let legacy = ProfileSettings.current.data(forKey: SettingsKey.smbLibraryIndex) ?? UserDefaults.standard.data(forKey: SettingsKey.smbLibraryIndex) else {
-                return nil
-            }
-            if LargePayloadStore.write(legacy, key: key, directory: storageDirectoryName, owner: ProfileSettings.activeProfileID) {
-                ProfileSettings.current.removeObject(forKey: SettingsKey.smbLibraryIndex)
-                UserDefaults.standard.removeObject(forKey: SettingsKey.smbLibraryIndex)
-            }
-            return legacy
-        }()
-        guard let data,
-              let decoded = try? JSONDecoder().decode([String: [SMBIndexedTitle]].self, from: data) else {
-            return [:]
+    /// The same directory and exact profile key are used by the retirement sweep.
+    nonisolated static let storageDirectoryName = "smbLibraryIndex"
+
+    nonisolated static func storageKey(for profileID: String) -> String {
+        "smbLibraryIndex.\(profileID)"
+    }
+
+    private static func load(profileID: String, in suite: UserDefaults, migrate: Bool) -> [String: [SMBIndexedTitle]]? {
+        let key = storageKey(for: profileID)
+        if let data = LargePayloadStore.read(key: key, directory: storageDirectoryName) {
+            return try? JSONDecoder().decode([String: [SMBIndexedTitle]].self, from: data)
+        }
+        // A failed file read must not permit replacing an existing profile index.
+        guard LargePayloadStore.keysIfReadable(directory: storageDirectoryName)?.contains(key) == false else { return nil }
+        let legacy = suite.object(forKey: SettingsKey.smbLibraryIndex)
+            ?? (profileID == Profile.mainID ? UserDefaults.standard.object(forKey: SettingsKey.smbLibraryIndex) : nil)
+        guard let legacy else { return [:] }
+        guard let data = legacy as? Data,
+              let decoded = try? JSONDecoder().decode([String: [SMBIndexedTitle]].self, from: data) else { return nil }
+        if migrate, LargePayloadStore.write(data, key: key, directory: storageDirectoryName, owner: profileID) {
+            removeLegacy(profileID: profileID, in: suite)
         }
         return decoded
+    }
+
+    private static func removeLegacy(profileID: String, in suite: UserDefaults) {
+        suite.removeObject(forKey: SettingsKey.smbLibraryIndex)
+        if profileID == Profile.mainID {
+            UserDefaults.standard.removeObject(forKey: SettingsKey.smbLibraryIndex)
+        }
     }
 }

@@ -56,19 +56,24 @@ final class SMBSessionManager: ObservableObject {
     private var browsers: [String: SMBBrowser] = [:]
     private var scanTasks: [String: Task<Void, Never>] = [:]
     private var connectionGenerations: [String: Int] = [:]
+    private var scanIDs: [String: UUID] = [:]
+    private var sessionGeneration: UInt64?
 
     private init() {}
 
     func connectionState(for serverID: String) -> SMBConnectionState {
-        connectionStates[serverID] ?? .disconnected
+        guard sessionGeneration == ProfileContextGeneration.generation else { return .disconnected }
+        return connectionStates[serverID] ?? .disconnected
     }
 
     func testState(for serverID: String) -> SMBTestState {
-        testStates[serverID] ?? .idle
+        guard sessionGeneration == ProfileContextGeneration.generation else { return .idle }
+        return testStates[serverID] ?? .idle
     }
 
     func scanState(for serverID: String) -> SMBScanState {
-        scanStates[serverID] ?? .idle
+        guard sessionGeneration == ProfileContextGeneration.generation else { return .idle }
+        return scanStates[serverID] ?? .idle
     }
 
     // MARK: - Connect / Disconnect
@@ -79,7 +84,9 @@ final class SMBSessionManager: ObservableObject {
     /// independent hosts, so they race concurrently; skips a server already
     /// `.connecting`/`.connected`, and one that's offline just ends up
     /// `.failed` — same outcome as a manual Connect that fails.
-    func connectAll() async {
+    func connectAll(profileID: String, contextGeneration generation: UInt64) async {
+        guard isCurrentProfile(profileID, generation: generation), !Task.isCancelled else { return }
+        prepareSessions(for: generation)
         await withTaskGroup(of: Void.self) { group in
             for server in SMBServerStore.shared.servers {
                 switch connectionState(for: server.id) {
@@ -87,11 +94,12 @@ final class SMBSessionManager: ObservableObject {
                     continue
                 case .disconnected, .failed:
                     group.addTask { [weak self] in
-                        await self?.connect(server)
+                        await self?.connect(server, profileID: profileID, contextGeneration: generation)
                     }
                 }
             }
         }
+        guard isCurrentProfile(profileID, generation: generation), !Task.isCancelled else { return }
         // Shares picked before a fresh install, restored by settings sync, or
         // never scanned: scan once connected, so their titles show in Library.
         for server in SMBServerStore.shared.servers {
@@ -99,7 +107,7 @@ final class SMBSessionManager: ObservableObject {
             if case .scanning = scanState(for: server.id) { continue }
             let indexedTitles = SMBLibraryIndex.shared.titlesByServerID[server.id]?.count ?? 0
             guard Self.needsFirstScanHere(server, indexedTitles: indexedTitles) else { continue }
-            scan(server)
+            scan(server, profileID: profileID)
         }
     }
 
@@ -110,21 +118,46 @@ final class SMBSessionManager: ObservableObject {
             && (server.lastScanDate == nil || (server.lastScanTitleCount ?? 0) > 0)
     }
 
-    func connect(_ server: SMBServerConfig) async {
+    private func isCurrentProfile(_ profileID: String, generation: UInt64) -> Bool {
+        ProfileSettings.activeProfileID == profileID && ProfileContextGeneration.generation == generation
+            && !ProfileRetirement.isRetired(profileID)
+    }
+
+    private func prepareSessions(for generation: UInt64) {
+        guard sessionGeneration != generation else { return }
+        sessionGeneration = generation
+        for task in scanTasks.values { task.cancel() }
+        scanTasks.removeAll()
+        scanIDs.removeAll()
+        connectionStates.removeAll()
+        testStates.removeAll()
+        scanStates.removeAll()
+        let oldBrowsers = Array(browsers.values)
+        browsers.removeAll()
+        Task {
+            for browser in oldBrowsers { await browser.disconnect() }
+        }
+    }
+
+    func connect(_ server: SMBServerConfig, profileID: String, contextGeneration: UInt64) async {
+        guard isCurrentProfile(profileID, generation: contextGeneration), !Task.isCancelled,
+              SMBServerStore.shared.server(id: server.id) == server else { return }
+        prepareSessions(for: contextGeneration)
+        cancelScan(forServerID: server.id)
         let generation = (connectionGenerations[server.id] ?? 0) &+ 1
         connectionGenerations[server.id] = generation
         connectionStates[server.id] = .connecting
-        let browser = SMBBrowser(host: server.host, port: server.port, auth: authMode(for: server))
+        let browser = SMBBrowser(host: server.host, port: server.port, auth: authMode(for: server, profileID: profileID))
         do {
             try await browser.connect()
             guard connectionGenerations[server.id] == generation,
-                  !Task.isCancelled else {
+                  isCurrentProfile(profileID, generation: contextGeneration), !Task.isCancelled else {
                 await browser.disconnect()
                 return
             }
             let shares = try await browser.shares()
             guard connectionGenerations[server.id] == generation,
-                  !Task.isCancelled else {
+                  isCurrentProfile(profileID, generation: contextGeneration), !Task.isCancelled else {
                 await browser.disconnect()
                 return
             }
@@ -132,38 +165,57 @@ final class SMBSessionManager: ObservableObject {
             connectionStates[server.id] = .connected(shares: shares)
         } catch {
             await browser.disconnect()
-            if connectionGenerations[server.id] == generation, !Task.isCancelled {
+            if connectionGenerations[server.id] == generation,
+               isCurrentProfile(profileID, generation: contextGeneration), !Task.isCancelled {
                 connectionStates[server.id] = .failed(error.localizedDescription)
             }
         }
     }
 
-    func disconnect(_ server: SMBServerConfig) async {
-        connectionGenerations[server.id] = (connectionGenerations[server.id] ?? 0) &+ 1
-        scanTasks[server.id]?.cancel()
-        scanTasks[server.id] = nil
-        let browser = browsers.removeValue(forKey: server.id)
-        connectionStates[server.id] = .disconnected
-        testStates[server.id] = .idle
-        scanStates[server.id] = .idle
-        if let browser {
-            await browser.disconnect()
+    func disconnect(_ server: SMBServerConfig, profileID: String, contextGeneration: UInt64) async {
+        guard isCurrentProfile(profileID, generation: contextGeneration),
+              sessionGeneration == contextGeneration,
+              SMBServerStore.shared.server(id: server.id)?.matchesSettings(server) == true else { return }
+        if let browser = invalidateConnection(for: server.id) { await browser.disconnect() }
+    }
+
+    func serverConnectionChanged(_ id: String, profileID: String) {
+        guard ProfileSettings.activeProfileID == profileID,
+              sessionGeneration == ProfileContextGeneration.generation else { return }
+        if let browser = invalidateConnection(for: id) {
+            Task { await browser.disconnect() }
         }
+    }
+
+    private func invalidateConnection(for id: String) -> SMBBrowser? {
+        connectionGenerations[id] = (connectionGenerations[id] ?? 0) &+ 1
+        cancelScan(forServerID: id)
+        connectionStates[id] = .disconnected
+        testStates[id] = .idle
+        scanStates[id] = .idle
+        return browsers.removeValue(forKey: id)
     }
 
     /// "Test connection": only meaningful once connected — round-trips an
     /// SMB2 Echo so a silently dropped session shows as failed rather than
     /// stale "Connected" state.
-    func test(_ server: SMBServerConfig) async {
-        guard let browser = browsers[server.id] else { return }
+    func test(_ server: SMBServerConfig, profileID: String, contextGeneration: UInt64) async {
+        guard isCurrentProfile(profileID, generation: contextGeneration),
+              sessionGeneration == contextGeneration, let browser = browsers[server.id] else { return }
+        let generation = connectionGenerations[server.id]
         testStates[server.id] = .testing
         let started = DispatchTime.now()
         do {
             try await browser.echo()
+            guard isCurrentProfile(profileID, generation: contextGeneration),
+                  connectionGenerations[server.id] == generation, !Task.isCancelled else { return }
             let elapsedMs = Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)
             testStates[server.id] = .reachable(latencyMs: elapsedMs)
         } catch {
-            testStates[server.id] = .failed(error.localizedDescription)
+            if isCurrentProfile(profileID, generation: contextGeneration),
+               connectionGenerations[server.id] == generation, !Task.isCancelled {
+                testStates[server.id] = .failed(error.localizedDescription)
+            }
         }
     }
 
@@ -172,21 +224,29 @@ final class SMBSessionManager: ObservableObject {
     /// Recursively walks `server.selectedShares` and indexes matched titles.
     /// Only meaningful once connected. Cancels a prior in-flight scan for the
     /// same server.
-    func scan(_ server: SMBServerConfig) {
-        guard let browser = browsers[server.id] else { return }
-        scanTasks[server.id]?.cancel()
+    func scan(_ server: SMBServerConfig, profileID: String) {
+        let generation = ProfileContextGeneration.generation
+        guard isCurrentProfile(profileID, generation: generation), sessionGeneration == generation,
+              let browser = browsers[server.id], SMBServerStore.shared.server(id: server.id) == server else { return }
+        cancelScan(forServerID: server.id)
+        let scanID = UUID()
+        scanIDs[server.id] = scanID
         scanStates[server.id] = .scanning(found: 0, currentPath: "")
-        // Fork (FlowNet TV): the titles and the scan date belong to the profile the scan started in.
-        let profileID = ProfileSettings.activeProfileID
 
         scanTasks[server.id] = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if scanIDs[server.id] == scanID {
+                    scanIDs[server.id] = nil
+                    scanTasks[server.id] = nil
+                    if case .scanning = scanStates[server.id] { scanStates[server.id] = .idle }
+                }
+            }
             do {
-                let scanResult = try await SMBLibraryScanner.scan(
-                    server: server,
-                    browser: browser
-                ) { found, path in
+                let scanResult = try await SMBLibraryScanner.scan(server: server, browser: browser) { found, path in
                     Task { @MainActor in
+                        guard self.scanIDs[server.id] == scanID,
+                              self.isCurrentProfile(profileID, generation: generation) else { return }
                         self.scanStates[server.id] = .scanning(found: found, currentPath: path)
                     }
                 }
@@ -194,17 +254,12 @@ final class SMBSessionManager: ObservableObject {
 
                 let resolution = await SMBLibraryResolver.resolve(scanResult.files, serverID: server.id)
                 try Task.checkCancellation()
-                guard ProfileSettings.activeProfileID == profileID else {
-                    self.scanStates[server.id] = .idle
-                    return
-                }
-
-                SMBLibraryIndex.shared.replace(titles: resolution.titles, forServerID: server.id)
-
-                var updatedServer = server
-                updatedServer.lastScanDate = resolution.completedAt
-                updatedServer.lastScanTitleCount = resolution.titles.count
-                SMBServerStore.shared.upsert(updatedServer)
+                guard scanIDs[server.id] == scanID, isCurrentProfile(profileID, generation: generation),
+                      SMBServerStore.shared.server(id: server.id) == server else { return }
+                guard SMBServerStore.shared.recordScan(
+                    for: server, profileID: profileID, titles: resolution.titles, completedAt: resolution.completedAt
+                ) else { throw CocoaError(.fileWriteUnknown) }
+                guard scanIDs[server.id] == scanID, isCurrentProfile(profileID, generation: generation) else { return }
 
                 scanStates[server.id] = .done(
                     SMBScanReport(
@@ -217,21 +272,25 @@ final class SMBSessionManager: ObservableObject {
             } catch is CancellationError {
                 // A new scan or a disconnect superseded this one; leave state to them.
             } catch {
-                scanStates[server.id] = .failed(error.localizedDescription)
+                if scanIDs[server.id] == scanID, isCurrentProfile(profileID, generation: generation), !Task.isCancelled {
+                    scanStates[server.id] = .failed(error.localizedDescription)
+                }
             }
         }
     }
 
     func cancelScan(forServerID serverID: String) {
+        scanIDs[serverID] = nil
         scanTasks[serverID]?.cancel()
         scanTasks[serverID] = nil
+        if case .scanning = scanStates[serverID] { scanStates[serverID] = .idle }
     }
 
     // MARK: - Auth
 
     /// Builds the auth mode "Connect" already verified, from a saved server
     /// config's non-secret fields plus its Keychain password.
-    func authMode(for server: SMBServerConfig) -> SMBAuthMode {
+    func authMode(for server: SMBServerConfig, profileID: String = ProfileSettings.activeProfileScope) -> SMBAuthMode {
         switch server.authKind {
         case .anonymous:
             return .anonymous
@@ -240,7 +299,7 @@ final class SMBSessionManager: ObservableObject {
         case .credentials:
             return .user(
                 name: server.username,
-                password: SMBCredentialStore.password(forServerID: server.id),
+                password: SMBCredentialStore.password(forServerID: server.id, profileScope: profileID),
                 domain: server.domain
             )
         }

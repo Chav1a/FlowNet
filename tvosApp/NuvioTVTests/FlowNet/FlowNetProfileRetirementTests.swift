@@ -814,6 +814,136 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertTrue(ProfileDataEraser.ownedKeychainItems(profileID: sibling, keychain: keychain)?.isEmpty == false)
     }
 
+    @MainActor
+    func testSMBScanCompletionPreservesEditsAndSiblingIndex() throws {
+        let owner = profile(), sibling = profile()
+        let previousID = ProfileSettings.activeProfileID
+        let wasPrimary = ProfileSettings.isPrimaryProfileStore(ProfileSettings.current)
+        let store = SMBServerStore.shared
+        let index = SMBLibraryIndex.shared
+        defer {
+            for id in [owner, sibling] {
+                UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(id)")
+                LargePayloadStore.remove(key: SMBLibraryIndex.storageKey(for: id), directory: SMBLibraryIndex.storageDirectoryName)
+            }
+            if let previousID { ProfileSettings.setActiveProfile(previousID, isPrimary: wasPrimary) }
+            else { ProfileSettings.clearActiveProfile() }
+            store.reload()
+            index.reload()
+        }
+
+        let original = SMBServerConfig(id: "same-server", displayName: "Owner", host: "owner.test", selectedShares: ["Movies"])
+        let ownerTitle = SMBIndexedTitle(contentId: "tt1000001", type: "movie", year: 2020, files: [])
+        let siblingTitle = SMBIndexedTitle(contentId: "tt1000002", type: "movie", year: 2021, files: [])
+        let finished = Date(timeIntervalSince1970: 1234)
+        ProfileSettings.setActiveProfile(owner, isPrimary: false)
+        XCTAssertTrue(store.upsert(original, profileID: owner))
+        XCTAssertTrue(store.recordScan(for: original, profileID: owner, titles: [ownerTitle], completedAt: finished))
+        let captured = try XCTUnwrap(store.server(id: original.id))
+
+        var edited = original
+        edited.selectedShares = ["New share"]
+        // A scan finishing while Settings is open must not make a legitimate edit stale.
+        XCTAssertTrue(store.upsert(edited, profileID: owner, replacing: original))
+        XCTAssertEqual(store.server(id: original.id)?.lastScanDate, finished)
+        XCTAssertFalse(store.recordScan(for: captured, profileID: owner, titles: [siblingTitle], completedAt: Date()))
+        XCTAssertEqual(store.server(id: original.id)?.selectedShares, ["New share"])
+        XCTAssertEqual(index.titles(), [ownerTitle])
+
+        ProfileSettings.setActiveProfile(sibling, isPrimary: false)
+        XCTAssertTrue(index.titles().isEmpty)
+        let other = SMBServerConfig(id: original.id, displayName: "Sibling", host: "sibling.test", selectedShares: ["Other"])
+        XCTAssertTrue(store.upsert(other, profileID: sibling))
+        XCTAssertTrue(store.recordScan(for: other, profileID: sibling, titles: [siblingTitle], completedAt: finished))
+        XCTAssertFalse(store.recordScan(for: captured, profileID: owner, titles: [], completedAt: Date()))
+        XCTAssertFalse(store.remove(captured, profileID: owner))
+        XCTAssertEqual(store.server(id: other.id)?.host, other.host)
+        XCTAssertEqual(index.titles(), [siblingTitle])
+        XCTAssertEqual(try JSONDecoder().decode([String: [SMBIndexedTitle]].self, from: XCTUnwrap(
+            LargePayloadStore.read(key: SMBLibraryIndex.storageKey(for: owner), directory: SMBLibraryIndex.storageDirectoryName)
+        ))[original.id], [ownerTitle])
+    }
+
+    @MainActor
+    func testSMBConfigurationAndIndexRejectRetiredOrUnreadableAuthority() throws {
+        let owner = profile(), sibling = profile()
+        let previousID = ProfileSettings.activeProfileID
+        let wasPrimary = ProfileSettings.isPrimaryProfileStore(ProfileSettings.current)
+        let store = SMBServerStore.shared
+        defer {
+            for id in [owner, sibling] { UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(id)") }
+            if let previousID { ProfileSettings.setActiveProfile(previousID, isPrimary: wasPrimary) }
+            else { ProfileSettings.clearActiveProfile() }
+            store.reload()
+            SMBLibraryIndex.shared.reload()
+        }
+
+        let server = SMBServerConfig(id: "server", displayName: "SMB", host: "smb.test")
+        ProfileSettings.setActiveProfile(sibling, isPrimary: false)
+        XCTAssertTrue(store.upsert(server, profileID: sibling))
+        let siblingSuite = ProfileSettings.store(for: sibling)
+        let saved = try XCTUnwrap(siblingSuite.data(forKey: SettingsKey.smbServers))
+        ProfileSettings.setActiveProfile(owner, isPrimary: false)
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        XCTAssertFalse(store.upsert(server, profileID: owner, password: "late"))
+        XCTAssertFalse(store.recordScan(for: server, profileID: owner, titles: [], completedAt: Date()))
+        XCTAssertNil(ProfileSettings.store(for: owner).object(forKey: SettingsKey.smbServers))
+
+        ProfileSettings.setActiveProfile(sibling, isPrimary: false)
+        let validRegistry = try Data(contentsOf: registry)
+        defer {
+            try? validRegistry.write(to: registry)
+            ProfileRetirement.reloadForTesting()
+        }
+        try Data("invalid".utf8).write(to: registry)
+        ProfileRetirement.reloadForTesting()
+        XCTAssertFalse(store.upsert(server, profileID: sibling, password: "late"))
+        XCTAssertFalse(store.remove(server, profileID: sibling))
+        XCTAssertEqual(siblingSuite.data(forKey: SettingsKey.smbServers), saved)
+    }
+
+    func testSMBRetirementRetriesExactCredentialAndVerifiesIndex() async throws {
+        let owner = profile(), sibling = profile()
+        let serverID = "same.server"
+        let ownerAccount = "\(serverID).\(owner)", siblingAccount = "\(serverID).\(sibling)"
+        let directory = SMBLibraryIndex.storageDirectoryName
+        let keys = [owner, sibling].map { SMBLibraryIndex.storageKey(for: $0) }
+        let data = Data("{}".utf8)
+        defer { for key in keys { LargePayloadStore.remove(key: key, directory: directory) } }
+        for key in keys { XCTAssertTrue(LargePayloadStore.write(data, key: key, directory: directory)) }
+
+        var accounts: Set<String> = [ownerAccount, siblingAccount]
+        var allowDelete = false
+        let keychain = ProfileDataEraser.Keychain(
+            accounts: { $0 == SMBCredentialStore.service ? Array(accounts) : [] },
+            delete: { service, account in
+                XCTAssertEqual(service, SMBCredentialStore.service)
+                XCTAssertEqual(account, ownerAccount)
+                guard allowDelete else { return false }
+                accounts.remove(account)
+                return true
+            }
+        )
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
+        XCTAssertEqual(accounts, [ownerAccount, siblingAccount])
+
+        allowDelete = true
+        await ProfileDataEraser.sweepRetiredProfiles(
+            keychain: keychain,
+            payloadKeys: { $0 == directory ? nil : LargePayloadStore.keysIfReadable(directory: $0) },
+            settingsDomain: { _ in [:] }
+        )
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
+        XCTAssertEqual(accounts, [siblingAccount])
+
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })
+        XCTAssertTrue(ProfileRetirement.pendingSweep().isEmpty)
+        XCTAssertNil(LargePayloadStore.read(key: keys[0], directory: directory))
+        XCTAssertEqual(LargePayloadStore.read(key: keys[1], directory: directory), data)
+    }
+
     private func snapshotURL(for id: String, at location: FileManager.SearchPathDirectory) throws -> URL {
         let base = try XCTUnwrap(FileManager.default.urls(for: location, in: .userDomainMask).first)
         let parent = location == .documentDirectory ? base : base.appendingPathComponent("Nuvio", isDirectory: true)

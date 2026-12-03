@@ -907,13 +907,15 @@ struct ContentView: View {
             resolveInitialScreenIfNeeded()
         }
         .onReceive(profileViewModel.$activeProfile.receive(on: RunLoop.main)) { profile in
-            guard profile != nil else { return }
+            guard let profile, ProfileSettings.activeProfileID == profile.id else { return }
+            let smbContextGeneration = ProfileContextGeneration.generation
             SMBServerStore.shared.reload()
+            SMBLibraryIndex.shared.reload()
             JellyfinServerStore.shared.reload()
             PlexServerStore.shared.reload()
             PlexLibraryIndex.shared.reload()
             Task(priority: .utility) {
-                await SMBSessionManager.shared.connectAll()
+                await SMBSessionManager.shared.connectAll(profileID: profile.id, contextGeneration: smbContextGeneration)
                 await JellyfinSessionManager.shared.connectAll()
                 await PlexSessionManager.shared.connectAll()
             }
