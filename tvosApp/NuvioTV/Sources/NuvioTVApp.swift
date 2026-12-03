@@ -20,9 +20,17 @@ import AetherEngine
 struct NuvioTVApp: App {
     init() {
         // Fork (FlowNet TV): the one-time clean slate of the independent FlowNet, before anything reads
-        // a profile (never inside the unit tests, which run in this app).
-        if NSClassFromString("XCTestCase") == nil, let environment = FlowNetFreshStart.appEnvironment() {
-            FlowNetFreshStart.runIfNeeded(environment)
+        // a profile (never inside the unit tests, which run in this app). If it can't finish, nothing
+        // else starts: no profile opens, so nothing obsolete is adopted and nothing new is created
+        // that the next launch's retry could remove. Only the background refresh is registered, as
+        // BGTaskScheduler requires; it does nothing then.
+        if NSClassFromString("XCTestCase") == nil {
+            let outcome = FlowNetFreshStart.appEnvironment().map(FlowNetFreshStart.runIfNeeded) ?? .failed(["environment"])
+            if case .failed(let reasons) = outcome {
+                FlowNetFreshStart.launchFailure = reasons
+                TopShelfBackgroundRefresh.register()
+                return
+            }
         }
         // Fork (FlowNet TV): profiles deleted in an earlier session are erased once more, before a
         // profile is opened, so nothing written for them after their deletion survives.
@@ -77,6 +85,8 @@ struct NuvioTVApp: App {
             // settings, which skews tests that count those requests.
             if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
                 Color.black
+            } else if let reasons = FlowNetFreshStart.launchFailure {
+                FreshStartFailureView(reasons: reasons)
             } else {
                 ContentView()
                     .environmentObject(atvloadlyService)

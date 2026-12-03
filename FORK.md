@@ -50,10 +50,15 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
     stay pending until nothing they owned remains (`ProfileDataEraser.sweepRetiredProfiles`).
     Avatars are monograms in a choice of eight colours, drawn on the Apple TV.
   - **Fresh start** (`Core/Accounts/FlowNetFreshStart.swift`): the first launch of this build on
-    an Apple TV that ran an earlier one removes, once and before any profile is read, what the
-    app kept on the device: its preferences, its files and the App Group's, and its device-only
-    Keychain items. Nothing from a Nuvio Account or a Local Account is imported. iCloud Keychain
-    items and iCloud key-value data are left alone.
+    an Apple TV that ran an earlier one removes, once and before any profile is read, what earlier
+    builds kept: device-only items of the Keychain services FlowNet and NuvioTVOS used (listed
+    explicitly, with the Local Account archive and quarantine prefixes), the bundle's preferences,
+    profile suites and archive domains, the contents of Documents, Application Support, Caches and
+    tmp, the `Library` folders earlier builds made, and the App Group's data. Each item is deleted,
+    already absent, or failed; the completion marker is written, and read back, only when nothing
+    failed. Otherwise the app shows that it couldn't finish and opens nothing else, so nothing is
+    adopted or created, and the next launch tries again. Synchronizable Keychain items, other
+    services, other preference domains and iCloud key-value data are never touched.
   - **iCloud Settings Sync is off** until the independent one replaces it: the inherited sync's
     keys (`nuvio.icloud.*`) hold what earlier builds wrote for a Nuvio or Local Account, so it
     would import that into Main and overwrite it. `ICloudSettingsSyncManager.isActive` is false,

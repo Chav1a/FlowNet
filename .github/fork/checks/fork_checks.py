@@ -528,15 +528,21 @@ class ProfilesAndAppStyle(unittest.TestCase):
     def test_the_app_opens_on_independent_profiles(self):
         app = read("tvosApp/NuvioTV/Sources/NuvioTVApp.swift")
         init = region(app, "    init() {", "\n    }\n")
-        self.assertIn("FlowNetFreshStart.runIfNeeded(environment)", init)
+        self.assertIn("FlowNetFreshStart.appEnvironment().map(FlowNetFreshStart.runIfNeeded)", init)
+        # A clean slate that couldn't finish opens nothing else.
+        self.assertIn("FlowNetFreshStart.launchFailure = reasons", init)
         self.assertIn('NSClassFromString("XCTestCase") == nil', init)
         self.assertNotIn("case login", app)
         resolve = region(app, "    private func resolveInitialScreenIfNeeded() {", "\n    }\n")
         self.assertIn("activeScreen = .profileSelection", resolve)
         fresh = read("tvosApp/NuvioTV/Sources/Core/Accounts/FlowNetFreshStart.swift")
-        # The clean slate never reaches iCloud Keychain or iCloud key-value data.
-        self.assertNotIn("kSecAttrSynchronizable as String", fresh)
+        # The clean slate never reaches iCloud Keychain or iCloud key-value data: every Keychain query
+        # names device-only items, and the completion marker is written only after verified cleanup.
+        self.assertEqual(fresh.count("kSecAttrSynchronizable as String: kCFBooleanFalse"), 2)
+        self.assertNotIn("kSecAttrSynchronizable as String: kCFBooleanTrue", fresh)
+        self.assertNotIn("kSecAttrSynchronizableAny", fresh)
         self.assertNotIn("NSUbiquitousKeyValueStore", fresh)
+        self.assertLess(fresh.index("guard failures.isEmpty else"), fresh.index("defaults.set(true, forKey: markerKey)"))
 
     def test_profile_ownership_invariants_are_enforced_in_the_source(self):
         models = read("tvosApp/NuvioTV/Sources/DomainModels.swift")

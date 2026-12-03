@@ -55,6 +55,11 @@ enum TopShelfBackgroundRefresh {
     }
 
     private static func handle(_ task: BGTask) {
+        // Fork (FlowNet TV): nothing is published while the clean slate is unfinished.
+        guard FlowNetFreshStart.launchFailure == nil else {
+            task.setTaskCompleted(success: false)
+            return
+        }
         schedule()
         let work = Task { @MainActor in await refresh() }
         task.expirationHandler = { work.cancel() }

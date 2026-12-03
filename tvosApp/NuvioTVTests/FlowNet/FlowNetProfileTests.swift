@@ -330,6 +330,58 @@ final class FlowNetFreshStartTests: XCTestCase {
         try super.tearDownWithError()
     }
 
+    /// A Keychain of (service, account) items whose listing or deletions can fail.
+    private final class FakeKeychain {
+        var items: [(service: String, account: String)]
+        var listFails = false
+        var refusedServices: Set<String> = []
+        private(set) var deleted: [String] = []
+
+        init(_ items: [(service: String, account: String)]) { self.items = items }
+
+        var keychain: FlowNetFreshStart.Keychain {
+            FlowNetFreshStart.Keychain(
+                list: { [unowned self] in
+                    self.listFails ? .failure(.init(status: errSecInteractionNotAllowed)) : .success(self.items)
+                },
+                delete: { [unowned self] service, account in
+                    if self.refusedServices.contains(service) { return errSecInteractionNotAllowed }
+                    guard let index = self.items.firstIndex(where: { $0.service == service && $0.account == account }) else {
+                        return errSecItemNotFound
+                    }
+                    self.items.remove(at: index)
+                    self.deleted.append(service)
+                    return errSecSuccess
+                }
+            )
+        }
+    }
+
+    /// Refuses to delete items with the given names, as a file the app can't write would.
+    private final class RefusingFileManager: FileManager {
+        var refused: Set<String> = []
+        override func removeItem(at url: URL) throws {
+            if refused.contains(url.lastPathComponent) { throw CocoaError(.fileWriteNoPermission) }
+            try super.removeItem(at: url)
+        }
+    }
+
+    private struct Install {
+        var environment: FlowNetFreshStart.Environment
+        let standard: UserDefaults
+        let bundle: String
+        let suite: String
+        let otherDomain: String
+        let documents: URL
+        let caches: URL
+        let obsoleteFolder: URL
+        let otherFolder: URL
+        let group: UserDefaults
+        let groupDirectory: URL
+        let keychain: FakeKeychain
+        let fileManager: RefusingFileManager
+    }
+
     private func scratchDomain(_ label: String) -> String {
         let name = "flownet.tests.freshStart.\(label).\(UUID().uuidString)"
         scratchDomains.append(name)
@@ -342,63 +394,176 @@ final class FlowNetFreshStartTests: XCTestCase {
         return url
     }
 
-    func testFirstRunClearsOnlyTheAppsOwnDataOnce() throws {
+    private func file(_ name: String, in directory: URL) {
+        FileManager.default.createFile(atPath: directory.appendingPathComponent(name).path, contents: Data("x".utf8))
+    }
+
+    /// An Apple TV that ran an earlier build: obsolete data everywhere, plus data that isn't FlowNet's.
+    private func earlierInstall() throws -> Install {
         let standardName = scratchDomain("standard")
         let standard = try XCTUnwrap(UserDefaults(suiteName: standardName))
-        let bundleDomain = scratchDomain("bundle")
-        let suiteDomain = scratchDomain("suite")
-        let groupName = scratchDomain("group")
-        let group = try XCTUnwrap(UserDefaults(suiteName: groupName))
-        try XCTUnwrap(UserDefaults(suiteName: bundleDomain)).set("old", forKey: "flownet.account.mode")
-        try XCTUnwrap(UserDefaults(suiteName: suiteDomain)).set("old", forKey: "nuvio.profiles")
-        group.set("feed", forKey: "topshelf.feed")
+        let bundle = scratchDomain("bundle")
+        let suite = "nuvio.tv.profile.settings.\(UUID().uuidString)"
+        scratchDomains.append(suite)
+        let otherDomain = scratchDomain("other")
+        try XCTUnwrap(UserDefaults(suiteName: bundle)).set("nuvio", forKey: "flownet.account.mode")
+        try XCTUnwrap(UserDefaults(suiteName: suite)).set("old", forKey: "nuvio.tv.settings.tmdbApiKey")
+        try XCTUnwrap(UserDefaults(suiteName: otherDomain)).set("keep", forKey: "unrelated")
 
-        let preferences = try directory("Preferences")
-        for domain in [suiteDomain, bundleDomain, "com.apple.system.thing"] {
-            FileManager.default.createFile(atPath: preferences.appendingPathComponent("\(domain).plist").path, contents: Data())
+        let preferences = try directory("Library/Preferences")
+        for domain in [bundle, suite, otherDomain, "com.apple.system.thing"] {
+            file("\(domain).plist", in: preferences)
         }
         let documents = try directory("Documents")
-        FileManager.default.createFile(atPath: documents.appendingPathComponent("library.json").path, contents: Data("x".utf8))
-        let nested = try directory("Documents/Nuvio")
-        FileManager.default.createFile(atPath: nested.appendingPathComponent("nuvio-profiles.json").path, contents: Data("[]".utf8))
+        file("library.json", in: documents)
+        file("nuvio-profiles.json", in: try directory("Documents/Nuvio"))
+        let caches = try directory("Library/Caches")
+        file("payload.bin", in: caches)
+        file("com.apple.keep", in: caches)
+        let obsoleteFolder = try directory("Library/FlowNetLocalAccount")
+        file("archived.json", in: obsoleteFolder)
+        let otherFolder = try directory("Library/SomethingElse")
+        file("keep.txt", in: otherFolder)
+
+        let groupName = scratchDomain("group")
+        let group = try XCTUnwrap(UserDefaults(suiteName: groupName))
+        group.set("feed", forKey: "topshelf.feed")
         let groupDirectory = try directory("Group")
-        FileManager.default.createFile(atPath: groupDirectory.appendingPathComponent("feed.json").path, contents: Data())
+        file("feed.json", in: groupDirectory)
         _ = try directory("Group/Library")
 
-        var keychainQueries: [[String: Any]] = []
+        let keychain = FakeKeychain([
+            ("com.nuvio.app.tv.auth", "session"),
+            ("com.nuvio.tv.jellyfin", "server.1"),
+            ("tv.nuvio.provider-credentials.v1", "tmdb.1"),
+            ("flownet.orphaned|com.nuvio.tv.plex", "account.1"),
+            ("com.example.other-app-service", "keep"),
+            ("flownet.newznab.icloud", "keep"),
+        ])
+        let fileManager = RefusingFileManager()
         let environment = FlowNetFreshStart.Environment(
             standardDefaults: standard,
-            bundleDomain: bundleDomain,
+            bundleDomain: bundle,
             preferencesDirectory: preferences,
-            dataDirectories: [documents],
+            contentDirectories: [documents, caches],
+            obsoleteItems: [obsoleteFolder, root.appendingPathComponent("Library/Nuvio")],
+            groupID: groupName,
             groupDefaults: group,
             groupDirectory: groupDirectory,
-            deleteKeychainItems: { query in
-                keychainQueries.append(query)
-                return errSecSuccess
-            }
+            keychain: keychain.keychain,
+            fileManager: fileManager
         )
+        return Install(environment: environment, standard: standard, bundle: bundle, suite: suite,
+                       otherDomain: otherDomain, documents: documents, caches: caches,
+                       obsoleteFolder: obsoleteFolder, otherFolder: otherFolder, group: group,
+                       groupDirectory: groupDirectory, keychain: keychain, fileManager: fileManager)
+    }
 
-        XCTAssertTrue(FlowNetFreshStart.runIfNeeded(environment))
+    private func names(_ directory: URL) -> Set<String> {
+        Set((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+    }
 
-        // Preferences: the suites and the bundle domain are gone; Apple's are never touched.
-        XCTAssertNil(UserDefaults(suiteName: suiteDomain)?.object(forKey: "nuvio.profiles"))
-        XCTAssertNil(UserDefaults(suiteName: bundleDomain)?.object(forKey: "flownet.account.mode"))
-        // Files: the folders stay, their contents go; the App Group keeps its Library folder.
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: documents.path), [])
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: groupDirectory.path), ["Library"])
-        XCTAssertNil(group.object(forKey: "topshelf.feed"))
-        // Keychain: device-only items of this app; no query can reach iCloud Keychain.
-        XCTAssertEqual(keychainQueries.count, 2)
-        for query in keychainQueries {
-            XCTAssertEqual(Set(query.keys), [kSecClass as String])
+    func testFirstRunRemovesOnlyObsoleteDataAndNeverRunsAgain() throws {
+        let install = try earlierInstall()
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .completed)
+
+        XCTAssertNil(UserDefaults(suiteName: install.bundle)?.object(forKey: "flownet.account.mode"))
+        XCTAssertNil(UserDefaults(suiteName: install.suite)?.object(forKey: "nuvio.tv.settings.tmdbApiKey"))
+        XCTAssertEqual(names(install.documents), [])
+        XCTAssertEqual(names(install.caches), ["com.apple.keep"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: install.obsoleteFolder.path))
+        XCTAssertEqual(names(install.groupDirectory), ["Library"])
+        XCTAssertNil(install.group.object(forKey: "topshelf.feed"))
+        XCTAssertEqual(Set(install.keychain.deleted), ["com.nuvio.app.tv.auth", "com.nuvio.tv.jellyfin",
+                                                         "tv.nuvio.provider-credentials.v1", "flownet.orphaned|com.nuvio.tv.plex"])
+        // What isn't FlowNet's obsolete data stays.
+        XCTAssertEqual(UserDefaults(suiteName: install.otherDomain)?.string(forKey: "unrelated"), "keep")
+        XCTAssertEqual(names(install.otherFolder), ["keep.txt"])
+        XCTAssertEqual(install.keychain.items.map(\.service), ["com.example.other-app-service", "flownet.newznab.icloud"])
+        XCTAssertTrue(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+
+        // Independent data created afterwards is never touched again.
+        file("new.json", in: install.documents)
+        install.keychain.items.append(("com.nuvio.tv.jellyfin", "server.\(UUID().uuidString)"))
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .alreadyComplete)
+        XCTAssertEqual(names(install.documents), ["new.json"])
+        XCTAssertEqual(install.keychain.items.count, 3)
+    }
+
+    func testDataThatIsAlreadyGoneCountsAsRemoved() throws {
+        var install = try earlierInstall()
+        install.keychain.items = [("com.nuvio.tv.smb", "server.1")]
+        // Listed, but gone by the time it is deleted.
+        install.environment.keychain = FlowNetFreshStart.Keychain(
+            list: { .success([(service: "com.nuvio.tv.smb", account: "server.1")]) },
+            delete: { _, _ in errSecItemNotFound }
+        )
+        try FileManager.default.removeItem(at: install.obsoleteFolder)
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .completed)
+        XCTAssertTrue(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+    }
+
+    func testAFileThatCantBeDeletedLeavesItUnfinishedUntilARelaunchSucceeds() throws {
+        let install = try earlierInstall()
+        install.fileManager.refused = ["library.json"]
+
+        guard case .failed(let reasons) = FlowNetFreshStart.runIfNeeded(install.environment) else {
+            return XCTFail("a failed deletion must not complete the clean slate")
         }
-        XCTAssertTrue(standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertTrue(reasons.contains { $0.hasPrefix("file library.json") }, "\(reasons)")
+        XCTAssertFalse(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        // Everything else went in that attempt.
+        XCTAssertEqual(names(install.documents), ["library.json"])
+        XCTAssertTrue(install.keychain.items.allSatisfy { !FlowNetFreshStart.isObsoleteKeychainService($0.service) })
 
-        // Never again on this install.
-        FileManager.default.createFile(atPath: documents.appendingPathComponent("new.json").path, contents: Data())
-        XCTAssertFalse(FlowNetFreshStart.runIfNeeded(environment))
-        XCTAssertEqual(keychainQueries.count, 2)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: documents.path), ["new.json"])
+        // The next launch, where nothing new was created meanwhile, finishes the job.
+        install.fileManager.refused = []
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .completed)
+        XCTAssertEqual(names(install.documents), [])
+        XCTAssertTrue(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+    }
+
+    func testAKeychainItemThatCantBeDeletedLeavesItUnfinished() throws {
+        let install = try earlierInstall()
+        install.keychain.refusedServices = ["tv.nuvio.provider-credentials.v1"]
+
+        guard case .failed(let reasons) = FlowNetFreshStart.runIfNeeded(install.environment) else {
+            return XCTFail("a failed Keychain deletion must not complete the clean slate")
+        }
+        XCTAssertEqual(reasons, ["keychain.delete tv.nuvio.provider-credentials.v1 \(errSecInteractionNotAllowed)"])
+        XCTAssertFalse(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertTrue(install.keychain.items.contains { $0.service == "tv.nuvio.provider-credentials.v1" })
+
+        install.keychain.refusedServices = []
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .completed)
+        XCTAssertFalse(install.keychain.items.contains { $0.service == "tv.nuvio.provider-credentials.v1" })
+    }
+
+    func testAKeychainThatCantBeListedLeavesItUnfinished() throws {
+        let install = try earlierInstall()
+        install.keychain.listFails = true
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment),
+                       .failed(["keychain.list \(errSecInteractionNotAllowed)"]))
+        XCTAssertFalse(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+
+        install.keychain.listFails = false
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .completed)
+    }
+
+    func testOnlyFlowNetsObsoleteServicesAndDomainsAreEligible() {
+        for service in ["com.nuvio.app.tv.auth", "com.nuvio.tv.usenet", "flownet.localAccount.archive|com.nuvio.tv.smb",
+                        "flownet.nuvioAccount.archive|com.nuvio.app.tv.auth", "flownet.orphaned|com.nuvio.tv.plex"] {
+            XCTAssertTrue(FlowNetFreshStart.isObsoleteKeychainService(service), service)
+        }
+        for service in ["flownet.newznab.icloud", "com.example.other", "com.nuvio.tv", "com.nuvio.tv.usenet.extra", ""] {
+            XCTAssertFalse(FlowNetFreshStart.isObsoleteKeychainService(service), service)
+        }
+        XCTAssertTrue(FlowNetFreshStart.isObsoletePreferenceDomain("chav1a.flownet", bundleDomain: "chav1a.flownet"))
+        XCTAssertTrue(FlowNetFreshStart.isObsoletePreferenceDomain("nuvio.tv.profile.settings.2", bundleDomain: "chav1a.flownet"))
+        XCTAssertFalse(FlowNetFreshStart.isObsoletePreferenceDomain("com.apple.Accessibility", bundleDomain: "chav1a.flownet"))
+        XCTAssertFalse(FlowNetFreshStart.isObsoletePreferenceDomain("group.chav1a.flownet", bundleDomain: "chav1a.flownet"))
     }
 }
