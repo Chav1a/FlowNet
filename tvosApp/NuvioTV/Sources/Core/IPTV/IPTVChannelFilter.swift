@@ -61,8 +61,8 @@ struct IPTVCategoryPreferences: Codable {
 enum IPTVCategoryPreferencesStore {
     private static let keyPrefix = "iptv.categoryPreferences.v1."
 
-    static func load(defaults: UserDefaults, sourceID: UUID) -> IPTVCategoryPreferences {
-        guard let data = defaults.data(forKey: key(for: sourceID)),
+    static func load(profileID: String, sourceID: UUID) -> IPTVCategoryPreferences {
+        guard let data = ProfileSettings.store(for: profileID).data(forKey: key(for: sourceID)),
               let preferences = try? JSONDecoder().decode(IPTVCategoryPreferences.self, from: data) else {
             return .empty
         }
@@ -96,10 +96,10 @@ enum IPTVCategoryPreferencesStore {
         by offset: Int,
         among groupIDs: [String],
         visibleGroupIDs: [String]? = nil,
-        defaults: UserDefaults,
+        profileID: String,
         sourceID: UUID
     ) {
-        var preferences = load(defaults: defaults, sourceID: sourceID)
+        var preferences = load(profileID: profileID, sourceID: sourceID)
         let available = Set(groupIDs.filter { $0 != "Alle" })
         var ordered: [String] = []
         var seen = Set<String>()
@@ -119,45 +119,44 @@ enum IPTVCategoryPreferencesStore {
               let destinationIndex = ordered.firstIndex(of: movementOrder[destination]) else { return }
         ordered.swapAt(sourceIndex, destinationIndex)
         preferences.order = ordered
-        save(preferences, defaults: defaults, sourceID: sourceID)
+        save(preferences, profileID: profileID, sourceID: sourceID)
     }
 
     static func setHidden(
         _ hidden: Bool,
         for groupID: String,
-        defaults: UserDefaults,
+        profileID: String,
         sourceID: UUID
     ) {
-        var preferences = load(defaults: defaults, sourceID: sourceID)
+        var preferences = load(profileID: profileID, sourceID: sourceID)
         if hidden {
             preferences.hiddenGroupIDs.insert(groupID)
         } else {
             preferences.hiddenGroupIDs.remove(groupID)
         }
-        save(preferences, defaults: defaults, sourceID: sourceID)
+        save(preferences, profileID: profileID, sourceID: sourceID)
     }
 
     @discardableResult
     static func rename(
         _ name: String,
         for groupID: String,
-        defaults: UserDefaults,
+        profileID: String,
         sourceID: UUID
     ) -> Bool {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return false }
-        var preferences = load(defaults: defaults, sourceID: sourceID)
+        var preferences = load(profileID: profileID, sourceID: sourceID)
         if name == groupID {
             preferences.customNames.removeValue(forKey: groupID)
         } else {
             preferences.customNames[groupID] = name
         }
-        save(preferences, defaults: defaults, sourceID: sourceID)
-        return true
+        return save(preferences, profileID: profileID, sourceID: sourceID)
     }
 
-    static func remove(sourceID: UUID, defaults: UserDefaults) {
-        defaults.removeObject(forKey: key(for: sourceID))
+    static func remove(sourceID: UUID, profileID: String) {
+        ProfileSettings.commitPreferences(for: profileID) { $0.removeObject(forKey: key(for: sourceID)) }
     }
 
     static func removeAll(defaults: UserDefaults) {
@@ -166,9 +165,10 @@ enum IPTVCategoryPreferencesStore {
         }
     }
 
-    private static func save(_ preferences: IPTVCategoryPreferences, defaults: UserDefaults, sourceID: UUID) {
-        guard let data = try? JSONEncoder().encode(preferences) else { return }
-        defaults.set(data, forKey: key(for: sourceID))
+    @discardableResult
+    private static func save(_ preferences: IPTVCategoryPreferences, profileID: String, sourceID: UUID) -> Bool {
+        guard let data = try? JSONEncoder().encode(preferences) else { return false }
+        return ProfileSettings.commitPreferences(for: profileID) { $0.set(data, forKey: key(for: sourceID)) }
     }
 
     private static func key(for sourceID: UUID) -> String {
@@ -263,16 +263,20 @@ enum IPTVInlinePreviewPolicy {
 enum IPTVSelectedSourceStore {
     private static let key = "iptv_selected_source_id"
 
-    static func load(defaults: UserDefaults) -> UUID? {
-        guard let raw = defaults.string(forKey: key) else { return nil }
+    static func load(profileID: String) -> UUID? {
+        guard let raw = ProfileSettings.store(for: profileID).string(forKey: key) else { return nil }
         return UUID(uuidString: raw)
     }
 
-    static func save(_ sourceID: UUID?, defaults: UserDefaults) {
-        if let sourceID {
-            defaults.set(sourceID.uuidString, forKey: key)
-        } else {
-            defaults.removeObject(forKey: key)
+    static func save(_ sourceID: UUID?, profileID: String) {
+        ProfileSettings.commitPreferences(for: profileID) { suite in
+            if let sourceID {
+                suite.set(sourceID.uuidString, forKey: key)
+            } else {
+                remove(from: suite)
+            }
         }
     }
+
+    static func remove(from defaults: UserDefaults) { defaults.removeObject(forKey: key) }
 }

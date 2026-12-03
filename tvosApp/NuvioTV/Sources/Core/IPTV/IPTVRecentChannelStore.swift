@@ -4,13 +4,15 @@ import Foundation
 struct IPTVRecentChannelStore {
     private static let key = "nuvio.tv.iptv.recentChannel.v1"
     private static let limit = 32
-    let defaults: UserDefaults
+    let profileID: String
 
     /// The newest key, preserving the original single-channel API.
     func load() -> String? { loadAll().first }
 
     /// Newest first. A string value is the previous persisted format.
-    func loadAll() -> [String] {
+    func loadAll() -> [String] { Self.loadAll(from: ProfileSettings.store(for: profileID)) }
+
+    private static func loadAll(from defaults: UserDefaults) -> [String] {
         if let values = defaults.stringArray(forKey: Self.key) { return Self.deduplicated(values) }
         if let value = defaults.string(forKey: Self.key) { return [value] }
         return []
@@ -32,18 +34,22 @@ struct IPTVRecentChannelStore {
 
     /// Saves a key as the newest entry, migrating the old string representation.
     func save(_ value: String?) {
-        guard let value else {
-            defaults.removeObject(forKey: Self.key)
-            return
+        ProfileSettings.commitPreferences(for: profileID) { suite in
+            if let value {
+                suite.set(Self.deduplicated([value] + Self.loadAll(from: suite)), forKey: Self.key)
+            } else {
+                Self.remove(from: suite)
+            }
         }
-        defaults.set(Self.deduplicated([value] + loadAll()), forKey: Self.key)
     }
 
     func removeIfOwned(by sourceID: UUID) {
         let prefix = "\(sourceID.uuidString):"
-        let remaining = loadAll().filter { !$0.hasPrefix(prefix) }
-        if remaining.isEmpty { defaults.removeObject(forKey: Self.key) }
-        else { defaults.set(remaining, forKey: Self.key) }
+        ProfileSettings.commitPreferences(for: profileID) { suite in
+            let remaining = Self.loadAll(from: suite).filter { !$0.hasPrefix(prefix) }
+            if remaining.isEmpty { Self.remove(from: suite) }
+            else { suite.set(remaining, forKey: Self.key) }
+        }
     }
 
     private static func deduplicated(_ values: [String]) -> [String] {

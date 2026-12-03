@@ -130,7 +130,7 @@ struct IPTVSourceStore {
     /// Retirement calls this after write admission has closed and drained.
     /// Returns true only when the profile's source item has been verified absent.
     @discardableResult
-    static func removeProfile(_ profileID: String, defaults: UserDefaults? = nil) -> Bool {
+    static func removeProfile(_ profileID: String) -> Bool {
         guard !profileID.isEmpty else { return false }
         let storage = defaultStorage
         var erased = false
@@ -138,8 +138,10 @@ struct IPTVSourceStore {
             pendingRemovals.insert(profileID)
             erased = removeMarked(profileID, storage: storage)
         }
-        let settings = defaults ?? ProfileSettings.store(for: profileID)
-        IPTVFavoritesStore(defaults: settings).save([])
+        let settings = ProfileSettings.store(for: profileID)
+        guard settings !== UserDefaults.standard else { return false }
+        IPTVFavoritesStore.removeAll(from: settings)
+        IPTVSelectedSourceStore.remove(from: settings)
         IPTVRecentChannelStore.remove(from: settings)
         IPTVCategoryPreferencesStore.removeAll(defaults: settings)
         return erased

@@ -249,21 +249,20 @@ final class IPTVChannelFilterTests: XCTestCase {
     }
 
     func testSelectedSourceStoreRoundTripsAndClears() {
-        let suite = "IPTVSelectedSourceStoreTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = "iptv-selected-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(suite)") }
 
-        XCTAssertNil(IPTVSelectedSourceStore.load(defaults: defaults))
+        XCTAssertNil(IPTVSelectedSourceStore.load(profileID: suite))
 
         let first = UUID()
-        IPTVSelectedSourceStore.save(first, defaults: defaults)
-        XCTAssertEqual(IPTVSelectedSourceStore.load(defaults: defaults), first)
+        IPTVSelectedSourceStore.save(first, profileID: suite)
+        XCTAssertEqual(IPTVSelectedSourceStore.load(profileID: suite), first)
 
         let second = UUID()
-        IPTVSelectedSourceStore.save(second, defaults: defaults)
-        XCTAssertEqual(IPTVSelectedSourceStore.load(defaults: defaults), second)
+        IPTVSelectedSourceStore.save(second, profileID: suite)
+        XCTAssertEqual(IPTVSelectedSourceStore.load(profileID: suite), second)
 
-        IPTVSelectedSourceStore.save(nil, defaults: defaults)
-        XCTAssertNil(IPTVSelectedSourceStore.load(defaults: defaults))
+        IPTVSelectedSourceStore.save(nil, profileID: suite)
+        XCTAssertNil(IPTVSelectedSourceStore.load(profileID: suite))
     }
 }

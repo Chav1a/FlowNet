@@ -98,10 +98,9 @@ final class IPTVProfileCleanupTests: XCTestCase {
         try store.save([removedSource], profileID: removed)
         try store.save([keptSource], profileID: kept)
         for (id, src) in [(removed, removedSource), (kept, keptSource)] {
-            let defaults = ProfileSettings.store(for: id)
             let key = IPTVFavoritesStore.key(sourceID: src.id, channelID: "channel")
-            IPTVFavoritesStore(defaults: defaults).save([key])
-            IPTVRecentChannelStore(defaults: defaults).save(key)
+            IPTVFavoritesStore(profileID: id).save([key])
+            IPTVRecentChannelStore(profileID: id).save(key)
         }
         return (removedSource, keptSource)
     }
@@ -110,12 +109,12 @@ final class IPTVProfileCleanupTests: XCTestCase {
                                                              file: StaticString = #filePath, line: UInt = #line) throws {
         let store = IPTVSourceStore()
         XCTAssertEqual(try store.load(profileID: removed), [], "a retired profile must not read its sources", file: file, line: line)
-        XCTAssertTrue(IPTVFavoritesStore(defaults: ProfileSettings.store(for: removed)).load().isEmpty, file: file, line: line)
-        XCTAssertNil(IPTVRecentChannelStore(defaults: ProfileSettings.store(for: removed)).load(), file: file, line: line)
+        XCTAssertTrue(IPTVFavoritesStore(profileID: removed).load().isEmpty, file: file, line: line)
+        XCTAssertNil(IPTVRecentChannelStore(profileID: removed).load(), file: file, line: line)
 
         XCTAssertEqual(try store.load(profileID: kept), [keptSource], file: file, line: line)
-        XCTAssertEqual(IPTVFavoritesStore(defaults: ProfileSettings.store(for: kept)).load().count, 1, file: file, line: line)
-        XCTAssertNotNil(IPTVRecentChannelStore(defaults: ProfileSettings.store(for: kept)).load(), file: file, line: line)
+        XCTAssertEqual(IPTVFavoritesStore(profileID: kept).load().count, 1, file: file, line: line)
+        XCTAssertNotNil(IPTVRecentChannelStore(profileID: kept).load(), file: file, line: line)
     }
 
     func testDeletingAProfileTakesItsIPTVSourcesAlong() throws {
@@ -347,6 +346,85 @@ final class IPTVProfileCleanupTests: XCTestCase {
         IPTVSourceStore.retryPendingRemovals()
         XCTAssertEqual(backend.data[removed], originalBytes)
         XCTAssertTrue(IPTVSourceStore.pendingRemovals.contains(removed))
+    }
+
+    func testCapturedPreferencesCannotRecreateASweptProfile() async throws {
+        let (original, sibling) = try seed()
+        let owner = removed
+        let favorites = IPTVFavoritesStore(profileID: owner)
+        let recent = IPTVRecentChannelStore(profileID: owner)
+        let lateKey = IPTVFavoritesStore.key(sourceID: original.id, channelID: "late")
+        IPTVSelectedSourceStore.save(original.id, profileID: owner)
+        IPTVSelectedSourceStore.save(sibling.id, profileID: kept)
+        XCTAssertTrue(IPTVCategoryPreferencesStore.rename("Custom", for: "News", profileID: owner, sourceID: original.id))
+        XCTAssertTrue(IPTVCategoryPreferencesStore.rename("Sibling", for: "News", profileID: kept, sourceID: sibling.id))
+        XCTAssertEqual(IPTVSelectedSourceStore.load(profileID: owner), original.id)
+
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        await sweep()
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+
+        favorites.save([lateKey])
+        favorites.saveOrder([lateKey])
+        recent.save(lateKey)
+        IPTVSelectedSourceStore.save(original.id, profileID: owner)
+        IPTVCategoryPreferencesStore.setHidden(true, for: "News", profileID: owner, sourceID: original.id)
+        XCTAssertFalse(IPTVCategoryPreferencesStore.rename("Late", for: "News", profileID: owner, sourceID: original.id))
+
+        XCTAssertTrue(favorites.load().isEmpty)
+        XCTAssertTrue(favorites.loadOrder().isEmpty)
+        XCTAssertNil(recent.load())
+        XCTAssertNil(IPTVSelectedSourceStore.load(profileID: owner))
+        XCTAssertTrue(UserDefaults.standard.persistentDomain(forName: "nuvio.tv.profile.settings.\(owner)")?.isEmpty ?? true)
+        try assertRemovedProfileIsEmptyAndKeptOneIntact(sibling)
+        XCTAssertEqual(IPTVSelectedSourceStore.load(profileID: kept), sibling.id)
+        XCTAssertEqual(IPTVCategoryPreferencesStore.load(profileID: kept, sourceID: sibling.id).customNames["News"], "Sibling")
+    }
+
+    func testUnavailableAuthorityLeavesIPTVPreferencesIntact() throws {
+        let (original, _) = try seed()
+        let favorites = IPTVFavoritesStore(profileID: removed)
+        let recent = IPTVRecentChannelStore(profileID: removed)
+        let key = try XCTUnwrap(recent.load())
+        favorites.saveOrder([key])
+        IPTVSelectedSourceStore.save(original.id, profileID: removed)
+        XCTAssertTrue(IPTVCategoryPreferencesStore.rename("Custom", for: "News", profileID: removed, sourceID: original.id))
+        try Data("invalid".utf8).write(to: registry)
+        ProfileRetirement.reloadForTesting()
+
+        favorites.save([])
+        favorites.saveOrder([])
+        recent.removeIfOwned(by: original.id)
+        IPTVSelectedSourceStore.save(nil, profileID: removed)
+        IPTVCategoryPreferencesStore.remove(sourceID: original.id, profileID: removed)
+
+        XCTAssertEqual(favorites.load(), [key])
+        XCTAssertEqual(favorites.loadOrder(), [key])
+        XCTAssertEqual(recent.load(), key)
+        XCTAssertEqual(IPTVSelectedSourceStore.load(profileID: removed), original.id)
+        XCTAssertEqual(IPTVCategoryPreferencesStore.load(profileID: removed, sourceID: original.id).customNames["News"], "Custom")
+    }
+
+    func testProfileErasureWaitsUntilAnAdmittedPreferenceMutationReturns() async throws {
+        let (original, sibling) = try seed()
+        let owner = removed
+        let keychain = ProfileDataEraser.Keychain(accounts: { _ in [] }, delete: { _, _ in true })
+        let drained = expectation(description: "cleanup is scheduled after the preference write")
+        let saved = ProfileSettings.commitPreferences(for: owner) { suite in
+            ProfileDataEraser.erase(profileID: owner, keychain: keychain, scheduleAfterDrain: { _ in drained.fulfill() })
+            XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
+            XCTAssertFalse(ProfileRetirement.markSwept(owner))
+            XCTAssertNotNil(backend.data[owner], "physical erasure cannot overtake an admitted write")
+            suite.set(original.id.uuidString, forKey: "iptv_selected_source_id")
+        }
+        XCTAssertFalse(saved, "retirement took effect while the write was admitted")
+        await fulfillment(of: [drained], timeout: 5)
+        XCTAssertEqual(IPTVSelectedSourceStore.load(profileID: owner), original.id)
+
+        await sweep()
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        XCTAssertNil(IPTVSelectedSourceStore.load(profileID: owner))
+        try assertRemovedProfileIsEmptyAndKeptOneIntact(sibling)
     }
 
     private func sweep() async {

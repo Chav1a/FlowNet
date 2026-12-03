@@ -4,9 +4,8 @@ import XCTest
 final class IPTVRecentChannelStoreTests: XCTestCase {
     func testRecentChannelIsScopedAndRemovedOnlyWithItsSource() throws {
         let domain = "iptv-recent-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let store = IPTVRecentChannelStore(defaults: defaults)
+        defer { UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(domain)") }
+        let store = IPTVRecentChannelStore(profileID: domain)
         let source = UUID()
         let key = IPTVFavoritesStore.key(sourceID: source, channelID: "https://example.test/live?token=secret")
         store.save(key)
@@ -22,12 +21,11 @@ final class IPTVRecentChannelStoreTests: XCTestCase {
 
     func testLegacyStringLoadsAndMigratesOnRecord() throws {
         let domain = "iptv-recent-legacy-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let store = IPTVRecentChannelStore(defaults: defaults)
+        defer { UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(domain)") }
+        let store = IPTVRecentChannelStore(profileID: domain)
         let first = IPTVFavoritesStore.key(sourceID: UUID(), channelID: "one")
         let second = IPTVFavoritesStore.key(sourceID: UUID(), channelID: "two")
-        defaults.set(first, forKey: "nuvio.tv.iptv.recentChannel.v1")
+        ProfileSettings.store(for: domain).set(first, forKey: "nuvio.tv.iptv.recentChannel.v1")
         XCTAssertEqual(store.loadAll(), [first])
         store.save(second)
         XCTAssertEqual(store.loadAll(), [second, first])
@@ -35,9 +33,8 @@ final class IPTVRecentChannelStoreTests: XCTestCase {
 
     func testHistoryIsNewestFirstDeduplicatedAndCapped() throws {
         let domain = "iptv-recent-order-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let store = IPTVRecentChannelStore(defaults: defaults)
+        defer { UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(domain)") }
+        let store = IPTVRecentChannelStore(profileID: domain)
         let keys = (0..<34).map { IPTVFavoritesStore.key(sourceID: UUID(), channelID: "channel-\($0)") }
         for key in keys { store.save(key) }
         store.save(keys[33])
@@ -48,9 +45,8 @@ final class IPTVRecentChannelStoreTests: XCTestCase {
 
     func testRemovingSourceRetainsOtherSourceHistory() throws {
         let domain = "iptv-recent-removal-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let store = IPTVRecentChannelStore(defaults: defaults)
+        defer { UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(domain)") }
+        let store = IPTVRecentChannelStore(profileID: domain)
         let removedSource = UUID()
         let keptSource = UUID()
         let kept = IPTVFavoritesStore.key(sourceID: keptSource, channelID: "kept")

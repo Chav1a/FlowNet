@@ -707,7 +707,7 @@ struct IPTVLiveView: View {
             return
         }
         categoryPreferences = IPTVCategoryPreferencesStore.load(
-            defaults: ProfileSettings.store(for: profileID),
+            profileID: profileID,
             sourceID: sourceID
         )
         recomputeCategories()
@@ -1132,7 +1132,7 @@ struct IPTVLiveView: View {
             by: offset,
             among: preparedLineup.baseCategoryGroups,
             visibleGroupIDs: cachedCategoryChooserGroups,
-            defaults: ProfileSettings.store(for: profileID),
+            profileID: profileID,
             sourceID: selectedID
         )
         loadCategoryPreferences(for: selectedID)
@@ -1143,7 +1143,7 @@ struct IPTVLiveView: View {
         IPTVCategoryPreferencesStore.setHidden(
             hidden,
             for: groupID,
-            defaults: ProfileSettings.store(for: profileID),
+            profileID: profileID,
             sourceID: selectedID
         )
         if hidden && selectedCategory == groupID {
@@ -1174,7 +1174,7 @@ struct IPTVLiveView: View {
               IPTVCategoryPreferencesStore.rename(
                 categoryNameDraft,
                 for: groupID,
-                defaults: ProfileSettings.store(for: profileID),
+                profileID: profileID,
                 sourceID: selectedID
               ) else { return false }
         loadCategoryPreferences(for: selectedID)
@@ -1545,7 +1545,7 @@ struct IPTVLiveView: View {
             favorites.insert(key)
             if !favoriteOrder.contains(key) { favoriteOrder.append(key) }
         }
-        let store = IPTVFavoritesStore(defaults: ProfileSettings.store(for: profileID))
+        let store = IPTVFavoritesStore(profileID: profileID)
         store.save(favorites)
         store.saveOrder(favoriteOrder)
         if activeSidebarItem == .favorites {
@@ -1567,7 +1567,7 @@ struct IPTVLiveView: View {
         var reorderedVisible = slots.map { favoriteOrder[$0] }
         reorderedVisible.swapAt(index, index + direction)
         for (slot, reorderedKey) in zip(slots, reorderedVisible) { favoriteOrder[slot] = reorderedKey }
-        IPTVFavoritesStore(defaults: ProfileSettings.store(for: profileID)).saveOrder(favoriteOrder)
+        IPTVFavoritesStore(profileID: profileID).saveOrder(favoriteOrder)
         if activeSidebarItem == .favorites {
             recomputeVisibleChannels()
         }
@@ -1575,7 +1575,7 @@ struct IPTVLiveView: View {
 
     private func recordRecent(channelID: String) {
         guard let key = favoriteKeys[channelID], recentChannelKeys.first != key else { return }
-        let recent = IPTVRecentChannelStore(defaults: ProfileSettings.store(for: profileID))
+        let recent = IPTVRecentChannelStore(profileID: profileID)
         recent.save(key)
         recentChannelKeys = recent.loadAll()
         if activeSidebarItem == .recent {
@@ -1601,21 +1601,21 @@ struct IPTVLiveView: View {
         do {
             sources = try store.load(profileID: profileID)
             sourcesLoaded = true
-            favorites = IPTVFavoritesStore(defaults: ProfileSettings.store(for: profileID)).load()
-            favoriteOrder = IPTVFavoritesStore(defaults: ProfileSettings.store(for: profileID)).loadOrder()
-            let recent = IPTVRecentChannelStore(defaults: ProfileSettings.store(for: profileID))
+            favorites = IPTVFavoritesStore(profileID: profileID).load()
+            favoriteOrder = IPTVFavoritesStore(profileID: profileID).loadOrder()
+            let recent = IPTVRecentChannelStore(profileID: profileID)
             recentChannelKeys = recent.loadAll()
 
             let now = Date()
             let cached = loadedCache.validEntry(profileID: profileID, sources: sources, now: now)
-            let savedSourceID = IPTVSelectedSourceStore.load(defaults: ProfileSettings.store(for: profileID))
+            let savedSourceID = IPTVSelectedSourceStore.load(profileID: profileID)
             if loadingSource != nil, loadTask != nil { return }
             if let source = sources.first(where: { $0.id == selectedID })
                 ?? cached?.source
                 ?? sources.first(where: { $0.id == savedSourceID })
                 ?? sources.first {
                 selectedID = source.id
-                IPTVSelectedSourceStore.save(source.id, defaults: ProfileSettings.store(for: profileID))
+                IPTVSelectedSourceStore.save(source.id, profileID: profileID)
                 if successfullyLoadedSource == source,
                    let successfullyLoadedAt,
                    now.timeIntervalSince(successfullyLoadedAt) < LoadedCache.lineupLifetime {
@@ -1668,7 +1668,7 @@ struct IPTVLiveView: View {
         inlinePreviewChannelID = nil
         stopInlinePreview(releaseAetherEngine: true)
         selectedID = nil
-        IPTVSelectedSourceStore.save(nil, defaults: ProfileSettings.store(for: profileID))
+        IPTVSelectedSourceStore.save(nil, profileID: profileID)
         selectedChannelID = nil
         loadCategoryPreferences(for: nil)
     }
@@ -1873,9 +1873,9 @@ struct IPTVLiveView: View {
                 selectedGuideProgramme = nil
                 selectedGuideChannelID = nil
                 selectedID = source.id
-                IPTVSelectedSourceStore.save(source.id, defaults: ProfileSettings.store(for: profileID))
+                IPTVSelectedSourceStore.save(source.id, profileID: sourceOwner)
                 favoriteKeys = lineup.favoriteKeys
-                let favoriteStore = IPTVFavoritesStore(defaults: ProfileSettings.store(for: profileID))
+                let favoriteStore = IPTVFavoritesStore(profileID: sourceOwner)
                 favoriteOrder = favoriteStore.reconciledOrder(favoriteOrder, playlistOrder: lineup.orderedFavoriteKeys, favorites: favorites)
                 favoriteStore.saveOrder(favoriteOrder)
                 searchText = ""
@@ -1912,21 +1912,20 @@ struct IPTVLiveView: View {
                 successfullyLoadedSource = nil
                 successfullyLoadedAt = nil
             }
-            let settings = ProfileSettings.store(for: profileID)
-            IPTVCategoryPreferencesStore.remove(sourceID: source.id, defaults: settings)
+            IPTVCategoryPreferencesStore.remove(sourceID: source.id, profileID: profileID)
             favorites = IPTVFavoritesStore.removingSource(source.id, from: favorites)
-            let favoriteStore = IPTVFavoritesStore(defaults: settings)
+            let favoriteStore = IPTVFavoritesStore(profileID: profileID)
             favoriteStore.save(favorites)
             favoriteOrder = favoriteOrder.filter { favorites.contains($0) }
             favoriteStore.saveOrder(favoriteOrder)
-            let recent = IPTVRecentChannelStore(defaults: settings)
+            let recent = IPTVRecentChannelStore(profileID: profileID)
             recent.removeIfOwned(by: source.id)
             recentChannelKeys = recent.loadAll()
             if selectedID == source.id {
                 resetLoadedStateForEmptySources()
                 if let nextSource = updated.first {
                     selectedID = nextSource.id
-                    IPTVSelectedSourceStore.save(nextSource.id, defaults: ProfileSettings.store(for: profileID))
+                    IPTVSelectedSourceStore.save(nextSource.id, profileID: profileID)
                     loadCategoryPreferences(for: nextSource.id)
                     load(nextSource)
                 }
@@ -1950,7 +1949,7 @@ struct IPTVLiveView: View {
         inlinePreviewChannelID = nil
         stopInlinePreview(releaseAetherEngine: true)
         selectedID = source.id
-        IPTVSelectedSourceStore.save(source.id, defaults: ProfileSettings.store(for: profileID))
+        IPTVSelectedSourceStore.save(source.id, profileID: profileID)
         loadCategoryPreferences(for: source.id)
         load(source)
     }

@@ -6,25 +6,39 @@ import CryptoKit
 struct IPTVFavoritesStore {
     private static let storageKey = "nuvio.tv.iptv.favorites.v1"
     private static let orderStorageKey = "nuvio.tv.iptv.favorites.order.v1"
-    let defaults: UserDefaults
+    let profileID: String
+    private var defaults: UserDefaults { ProfileSettings.store(for: profileID) }
 
     func load() -> Set<String> {
         Set(defaults.stringArray(forKey: Self.storageKey) ?? [])
     }
 
     func save(_ favorites: Set<String>) {
-        defaults.set(favorites.sorted(), forKey: Self.storageKey)
-        saveOrder(loadOrder().filter { favorites.contains($0) })
+        ProfileSettings.commitPreferences(for: profileID) { suite in
+            suite.set(favorites.sorted(), forKey: Self.storageKey)
+            let order = suite.stringArray(forKey: Self.orderStorageKey) ?? []
+            suite.set(Self.unique(order.filter { favorites.contains($0) }), forKey: Self.orderStorageKey)
+        }
     }
 
     func loadOrder() -> [String] {
-        var seen = Set<String>()
-        return (defaults.stringArray(forKey: Self.orderStorageKey) ?? []).filter { seen.insert($0).inserted }
+        Self.unique(defaults.stringArray(forKey: Self.orderStorageKey) ?? [])
     }
 
     func saveOrder(_ order: [String]) {
+        ProfileSettings.commitPreferences(for: profileID) {
+            $0.set(Self.unique(order), forKey: Self.orderStorageKey)
+        }
+    }
+
+    static func removeAll(from defaults: UserDefaults) {
+        defaults.removeObject(forKey: storageKey)
+        defaults.removeObject(forKey: orderStorageKey)
+    }
+
+    private static func unique(_ order: [String]) -> [String] {
         var seen = Set<String>()
-        defaults.set(order.filter { seen.insert($0).inserted }, forKey: Self.orderStorageKey)
+        return order.filter { seen.insert($0).inserted }
     }
 
     /// Keeps stored order, inserts legacy favorites in playlist order, and drops stale keys.

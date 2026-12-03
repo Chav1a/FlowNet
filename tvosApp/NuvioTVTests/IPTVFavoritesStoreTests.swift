@@ -5,24 +5,25 @@ final class IPTVFavoritesStoreTests: XCTestCase {
     func testFavoritesAreScopedAndDoNotExposeChannelIdentifiers() throws {
         let suiteOne = "iptv-favorites-\(UUID().uuidString)"
         let suiteTwo = "iptv-favorites-\(UUID().uuidString)"
-        let one = try XCTUnwrap(UserDefaults(suiteName: suiteOne))
-        let two = try XCTUnwrap(UserDefaults(suiteName: suiteTwo))
-        defer { one.removePersistentDomain(forName: suiteOne); two.removePersistentDomain(forName: suiteTwo) }
+        defer {
+            for id in [suiteOne, suiteTwo] {
+                UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(id)")
+            }
+        }
         let source = UUID()
         let other = UUID()
         let key = IPTVFavoritesStore.key(sourceID: source, channelID: "https://example.test/live?token=secret")
         let otherKey = IPTVFavoritesStore.key(sourceID: other, channelID: "channel")
         XCTAssertFalse(key.contains("secret"))
-        IPTVFavoritesStore(defaults: one).save([key, otherKey])
-        XCTAssertTrue(IPTVFavoritesStore(defaults: two).load().isEmpty)
-        XCTAssertEqual(IPTVFavoritesStore.removingSource(source, from: IPTVFavoritesStore(defaults: one).load()), [otherKey])
+        IPTVFavoritesStore(profileID: suiteOne).save([key, otherKey])
+        XCTAssertTrue(IPTVFavoritesStore(profileID: suiteTwo).load().isEmpty)
+        XCTAssertEqual(IPTVFavoritesStore.removingSource(source, from: IPTVFavoritesStore(profileID: suiteOne).load()), [otherKey])
     }
 
     func testFavoriteOrderPersistsAndReconcilesLegacyPlaylistOrder() throws {
         let suite = "iptv-favorite-order-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = IPTVFavoritesStore(defaults: defaults)
+        defer { UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(suite)") }
+        let store = IPTVFavoritesStore(profileID: suite)
         let favorites: Set<String> = ["legacy-a", "legacy-b", "moved", "stale"]
         store.saveOrder(["stale", "moved"])
 
@@ -35,9 +36,8 @@ final class IPTVFavoritesStoreTests: XCTestCase {
 
     func testLegacyOrderBuildsInPlaylistOrderAsSourcesLoadAndSurvivesReload() throws {
         let suite = "iptv-favorite-sources-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = IPTVFavoritesStore(defaults: defaults)
+        defer { UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(suite)") }
+        let store = IPTVFavoritesStore(profileID: suite)
         let favorites: Set<String> = ["source-a-2", "source-a-1", "source-b-2", "source-b-1"]
 
         var order = store.reconciledOrder([], playlistOrder: ["source-a-2", "source-a-1"], favorites: favorites)
@@ -52,9 +52,9 @@ final class IPTVFavoritesStoreTests: XCTestCase {
 
     func testDuplicatePersistedOrderKeysAreDeduplicated() throws {
         let suite = "iptv-favorite-duplicates-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = ProfileSettings.store(for: suite)
+        defer { defaults.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(suite)") }
         defaults.set(["same", "same", "other"], forKey: "nuvio.tv.iptv.favorites.order.v1")
-        XCTAssertEqual(IPTVFavoritesStore(defaults: defaults).loadOrder(), ["same", "other"])
+        XCTAssertEqual(IPTVFavoritesStore(profileID: suite).loadOrder(), ["same", "other"])
     }
 }

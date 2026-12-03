@@ -13042,6 +13042,18 @@ enum ProfileSettings {
         return suite
     }
 
+    /// Keeps the suite mutation in flight until it returns. The retirement sweep
+    /// removes and verifies the entire suite after admitted writers drain.
+    @discardableResult
+    static func commitPreferences(for profileID: String, _ write: (UserDefaults) -> Void) -> Bool {
+        ProfileRetirement.commit(owner: profileID) {
+            let suite = store(for: profileID)
+            guard suite !== UserDefaults.standard else { return false }
+            write(suite)
+            return true
+        } undo: {}
+    }
+
     /// Resolves a cached profile suite without treating `.standard` as the
     /// active profile. Credential services also pass explicit IDs while a
     /// profile is being activated, before its suite marker is written.
