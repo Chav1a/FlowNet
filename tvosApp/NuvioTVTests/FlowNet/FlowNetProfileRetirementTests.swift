@@ -62,7 +62,7 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         // The deletion lands after the write has passed the first check, before it is written.
         let early = profile()
         let earlyKept = ProfileRetirement.commit(owner: early, write: {
-            ProfileDataEraser.erase(profileID: early)
+            ProfileDataEraser.erase(profileID: early, scheduleAfterDrain: { _ in })
             return LargePayloadStore.write(Data("{}".utf8), key: "bingeGroups.\(early)", directory: directory)
         }, undo: {
             LargePayloadStore.remove(key: "bingeGroups.\(early)", directory: directory)
@@ -71,7 +71,8 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         let late = profile()
         let lateKept = ProfileRetirement.commit(owner: late, write: {
             let written = LargePayloadStore.write(Data("{}".utf8), key: "bingeGroups.\(late)", directory: directory)
-            ProfileDataEraser.erase(profileID: late)
+            ProfileDataEraser.erase(profileID: late, scheduleAfterDrain: { _ in })
+            XCTAssertNotNil(LargePayloadStore.read(key: "bingeGroups.\(late)", directory: directory))
             LargePayloadStore.write(Data("{}".utf8), key: "bingeGroups.\(late)", directory: directory)
             return written
         }, undo: {
@@ -82,6 +83,100 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertFalse(lateKept)
         XCTAssertNil(LargePayloadStore.read(key: "bingeGroups.\(early)", directory: directory))
         XCTAssertNil(LargePayloadStore.read(key: "bingeGroups.\(late)", directory: directory))
+    }
+
+    func testCleanupWaitsForBothWritersAndSweepsFailedCompensationAfterDrain() async {
+        let retired = profile()
+        let other = profile()
+        let guest = profile()
+        let directory = BingeGroupStore.storageDirectoryName
+        let key = "bingeGroups.\(retired)"
+        saveBingeGroup(for: retired)
+        saveBingeGroup(for: other)
+
+        let firstAdmitted = expectation(description: "first writer admitted")
+        let secondAdmitted = expectation(description: "second writer admitted")
+        let drained = expectation(description: "cleanup scheduled when the last writer finishes")
+        let secondFinished = expectation(description: "second writer finished")
+        let releaseFirst = DispatchSemaphore(value: 0)
+        let releaseSecond = DispatchSemaphore(value: 0)
+        defer {
+            releaseFirst.signal()
+            releaseSecond.signal()
+        }
+
+        let first = Task.detached {
+            ProfileRetirement.commit(owner: retired) {
+                firstAdmitted.fulfill()
+                guard releaseFirst.wait(timeout: .now() + 10) == .success else { return false }
+                return !Task.isCancelled
+            } undo: {}
+        }
+        DispatchQueue.global(qos: .utility).async {
+            let kept = ProfileRetirement.commit(owner: retired) {
+                secondAdmitted.fulfill()
+                guard releaseSecond.wait(timeout: .now() + 10) == .success else { return false }
+                return LargePayloadStore.write(Data("{}".utf8), key: key, directory: directory)
+            } undo: {
+                // A failed compensation leaves the payload for the verified sweep.
+            }
+            XCTAssertFalse(kept)
+            secondFinished.fulfill()
+        }
+        await fulfillment(of: [firstAdmitted, secondAdmitted], timeout: 5)
+
+        let keychain = memoryKeychain([])
+        ProfileDataEraser.erase(profileID: retired, keychain: keychain, scheduleAfterDrain: { id in
+            XCTAssertEqual(id, retired)
+            drained.fulfill()
+        })
+        XCTAssertTrue(ProfileRetirement.retire(other))
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })
+
+        XCTAssertTrue(ProfileRetirement.isRetired(retired))
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [retired])
+        XCTAssertNotNil(LargePayloadStore.read(key: key, directory: directory))
+        XCTAssertNil(LargePayloadStore.read(key: "bingeGroups.\(other)", directory: directory))
+        XCTAssertFalse(ProfileRetirement.markSwept(retired))
+        XCTAssertFalse(ProfileRetirement.commit(owner: retired, write: {
+            XCTFail("retirement must close admission")
+            return true
+        }, undo: {}))
+        saveBingeGroup(for: guest)
+        XCTAssertNotNil(BingeGroupStore.load(seriesId: "tt0000001", profileId: guest))
+
+        first.cancel()
+        releaseFirst.signal()
+        let firstKept = await first.value
+        XCTAssertFalse(firstKept)
+        XCTAssertFalse(ProfileRetirement.beginSweep(retired, whenDrained: {}))
+        XCTAssertNotNil(LargePayloadStore.read(key: key, directory: directory))
+
+        releaseSecond.signal()
+        await fulfillment(of: [secondFinished, drained], timeout: 5)
+        XCTAssertNotNil(LargePayloadStore.read(key: key, directory: directory))
+        ProfileRetirement.reloadForTesting()
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [retired])
+
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, payloadKeys: { _ in nil },
+                                                     settingsDomain: { _ in [:] })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [retired], "erasure alone cannot acknowledge the sweep")
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })
+        XCTAssertNil(LargePayloadStore.read(key: key, directory: directory))
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        XCTAssertTrue(ProfileRetirement.isRetired(retired))
+        XCTAssertNotNil(BingeGroupStore.load(seriesId: "tt0000001", profileId: guest))
+    }
+
+    func testFailedWriteReleasesAdmissionAndAllowsSweep() {
+        let id = profile()
+        XCTAssertFalse(ProfileRetirement.commit(owner: id, write: { false }, undo: {
+            XCTFail("a live owner must never be compensated")
+        }))
+        XCTAssertTrue(ProfileRetirement.retire(id))
+        XCTAssertTrue(ProfileRetirement.beginSweep(id, whenDrained: {}))
+        defer { ProfileRetirement.endSweep(id) }
+        XCTAssertFalse(ProfileRetirement.beginSweep(id, whenDrained: {}), "one sweep owns this id at a time")
     }
 
     func testOtherProfilesAndMainKeepWritingAndMainCanNeverBeRetired() {
@@ -361,7 +456,10 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertTrue(ProfileRetirement.isRetired(kids))
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids])
 
+        XCTAssertFalse(ProfileRetirement.markSwept(kids), "completion requires a sweep reservation")
+        XCTAssertTrue(ProfileRetirement.beginSweep(kids, whenDrained: {}))
         XCTAssertTrue(ProfileRetirement.markSwept(kids))
+        ProfileRetirement.endSweep(kids)
         ProfileRetirement.reloadForTesting()
         XCTAssertTrue(ProfileRetirement.isRetired(kids), "swept profiles stay retired")
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
@@ -408,6 +506,10 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         try invalid.write(to: registry)
         ProfileRetirement.reloadForTesting()
         XCTAssertThrowsError(try manager.getProfiles())
+        XCTAssertFalse(ProfileRetirement.commit(owner: id, write: {
+            XCTFail("unavailable retirement authority must close admission")
+            return true
+        }, undo: { XCTFail("a rejected write cannot require compensation") }))
         XCTAssertFalse(ProfileRetirement.retire(id))
         XCTAssertEqual(try Data(contentsOf: registry), invalid)
     }

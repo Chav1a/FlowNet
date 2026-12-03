@@ -273,12 +273,10 @@ public class ProfileManager {
         // Fork (FlowNet TV): the durable commit point. Until the retirement is written, nothing is
         // removed; once it is, the profile is gone even if the app ends now (see ProfileRetirement).
         guard ProfileRetirement.retire(id) else { throw ProfileManagerError.deletionNotRecorded }
+        defer { ProfileDataEraser.erase(profileID: id) }
         var profiles = try getProfiles()
         profiles.removeAll(where: { $0.id == id })
-        let saved = Result { try saveProfiles(profiles) }
-        try? ProfilePinStore.removePin(for: id)
-        ProfileDataEraser.erase(profileID: id)
-        try saved.get()
+        try saveProfiles(profiles)
     }
 
     /// Adds Main on first use or when a successfully decoded list has no Main.

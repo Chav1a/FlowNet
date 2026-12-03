@@ -4,13 +4,8 @@ import Security
 /// Fork (FlowNet TV): removes everything this Apple TV keeps for one profile, when the profile is
 /// deleted. Each store erases only that profile's data; other profiles are untouched.
 ///
-/// The id is retired first (`ProfileRetirement`), so work that captured it can't store data for it
-/// again, and erased second. Retired profiles are erased once more at the next launch
-/// (`sweepRetiredProfiles`), which also retries anything a failed deletion left.
-///
-/// Not main-actor isolated: `ProfileManager.deleteProfile` calls it, and every store it reaches
-/// guards its own state with a lock (or is a Keychain or file operation), none of them on the main
-/// actor. Stores' locks are taken one after another, never nested here.
+/// Retirement closes write admission before cleanup. If a write is still in
+/// flight, its owner stays pending and cleanup is scheduled when it drains.
 enum ProfileDataEraser {
     /// Keychain services whose items belong to one profile. Their accounts are
     /// "<item>.<profile id>" (a server id, a provider, "account", "owner", "server.<id>"), written
@@ -53,11 +48,15 @@ enum ProfileDataEraser {
     ]
 
     static func erase(profileID id: String, keychain: Keychain = .system,
-                      continueWatchingFileManager: FileManager = .default) {
-        guard !id.isEmpty, id != Profile.mainID else { return }
-        // Before anything is removed: from now on no store keeps data written for this id. A
-        // deletion has retired it already (its commit point); retiring again changes nothing.
-        guard ProfileRetirement.retire(id) else { return }
+                      continueWatchingFileManager: FileManager = .default,
+                      scheduleAfterDrain: @escaping @Sendable (String) -> Void = { scheduleSweep($0) }) {
+        guard ProfileRetirement.retire(id),
+              ProfileRetirement.beginSweep(id, whenDrained: { scheduleAfterDrain(id) }) else { return }
+        defer { ProfileRetirement.endSweep(id) }
+        eraseStores(profileID: id, keychain: keychain, continueWatchingFileManager: continueWatchingFileManager)
+    }
+
+    private static func eraseStores(profileID id: String, keychain: Keychain, continueWatchingFileManager: FileManager) {
         // Watch state: Continue Watching (with its progress ledger, removals and collection
         // origins), watched marks, library, collections.
         ContinueWatchingStore.eraseProfile(id, fileManager: continueWatchingFileManager)
@@ -65,7 +64,7 @@ enum ProfileDataEraser {
         LibraryStore.eraseProfile(id)
         CollectionsStore.eraseProfile(id)
         CalendarManualFollowStore.clear(profileID: id)
-        // Sources and their credentials.
+        // Sources and their credentials, including the profile PIN.
         IPTVSourceStore.removeProfile(id)
         BuiltInUsenetStore.removeProfile(id)
         ProfileAccountLogins.remove(for: id)
@@ -79,23 +78,38 @@ enum ProfileDataEraser {
         ProfileSettings.eraseProfile(id)
     }
 
-    /// At launch, before a profile is opened: erases again each profile deleted since the last
-    /// sweep. A write that wasn't guarded, a deletion that failed, or a write the app ended before
-    /// undoing is caught here. A profile stays pending until every inventory succeeds and finds
-    /// nothing of it: a failed inventory is never taken for an empty one.
+    /// Retries pending owners independently. Busy owners are scheduled on drain,
+    /// and an unsuccessful inventory leaves the retirement pending.
     static func sweepRetiredProfiles(keychain: Keychain = .system,
                                      payloadKeys: (String) -> Set<String>? = LargePayloadStore.keysIfReadable,
                                      settingsDomain: (String) -> [String: Any]? = ProfileDataEraser.settingsDomain,
                                      continueWatchingFileManager: FileManager = .default) async {
-        for id in ProfileRetirement.pendingSweep() where id != Profile.mainID {
-            erase(profileID: id, keychain: keychain, continueWatchingFileManager: continueWatchingFileManager)
-            guard ownedKeychainItems(profileID: id, keychain: keychain)?.isEmpty == true,
-                  await AISubtitleTranslationCache.shared.removeAll(profileScope: id),
-                  ContinueWatchingStore.isProfileErased(id, fileManager: continueWatchingFileManager),
-                  ownedPayloads(profileID: id, keys: payloadKeys)?.isEmpty == true,
-                  settingsDomain(id)?.isEmpty == true else { continue }
-            ProfileRetirement.markSwept(id)
+        for id in ProfileRetirement.pendingSweep() {
+            guard !Task.isCancelled else { return }
+            await sweep(id, keychain: keychain, payloadKeys: payloadKeys, settingsDomain: settingsDomain,
+                        continueWatchingFileManager: continueWatchingFileManager)
         }
+    }
+
+    private static func scheduleSweep(_ id: String) {
+        Task.detached(priority: .utility) { await sweep(id) }
+    }
+
+    private static func sweep(_ id: String, keychain: Keychain = .system,
+                              payloadKeys: (String) -> Set<String>? = LargePayloadStore.keysIfReadable,
+                              settingsDomain: (String) -> [String: Any]? = ProfileDataEraser.settingsDomain,
+                              continueWatchingFileManager: FileManager = .default) async {
+        guard !Task.isCancelled, ProfileRetirement.beginSweep(id, whenDrained: { scheduleSweep(id) }) else { return }
+        defer { ProfileRetirement.endSweep(id) }
+
+        eraseStores(profileID: id, keychain: keychain, continueWatchingFileManager: continueWatchingFileManager)
+        guard ownedKeychainItems(profileID: id, keychain: keychain)?.isEmpty == true,
+              await AISubtitleTranslationCache.shared.removeAll(profileScope: id),
+              !Task.isCancelled,
+              ContinueWatchingStore.isProfileErased(id, fileManager: continueWatchingFileManager),
+              ownedPayloads(profileID: id, keys: payloadKeys)?.isEmpty == true,
+              settingsDomain(id)?.isEmpty == true else { return }
+        ProfileRetirement.markSwept(id)
     }
 
     /// The profile's settings suite as stored (`ProfileSettings` keeps it under the suite prefix).

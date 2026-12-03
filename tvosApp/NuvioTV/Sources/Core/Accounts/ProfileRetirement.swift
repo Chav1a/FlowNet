@@ -16,6 +16,8 @@ enum ProfileRetirement {
     nonisolated(unsafe) private static var cached: State?
 
     nonisolated(unsafe) private static var writers: [String: Int] = [:]
+    nonisolated(unsafe) private static var afterDrain: [String: @Sendable () -> Void] = [:]
+    nonisolated(unsafe) private static var activeSweeps: Set<String> = []
     private static let establishedKey = "flownet.profiles.retirementFile.v1"
 
     /// `Application Support/FlowNet/retired-profiles.json`.
@@ -34,6 +36,7 @@ enum ProfileRetirement {
         return update { state in
             state.retired.insert(id)
             state.pendingSweep.insert(id)
+            return true
         }
     }
 
@@ -51,46 +54,76 @@ enum ProfileRetirement {
         return (try? loadedLocked().pendingSweep.sorted()) ?? []
     }
 
-    /// The sweep found nothing left of `id`. It stays retired.
+    /// Reserves cleanup for a retired owner. With admission closed, once its
+    /// writers drain there can be no new admitted write before verification.
+    static func beginSweep(_ id: String, whenDrained: @escaping @Sendable () -> Void) -> Bool {
+        lock.withLock {
+            guard let state = try? loadedLocked(), state.pendingSweep.contains(id) else { return false }
+            if writers[id] != nil {
+                if afterDrain[id] == nil { afterDrain[id] = whenDrained }
+                return false
+            }
+            return activeSweeps.insert(id).inserted
+        }
+    }
+
+    static func endSweep(_ id: String) {
+        lock.withLock { _ = activeSweeps.remove(id) }
+    }
+
+    /// Acknowledges a verified sweep while its reservation is still held.
     @discardableResult
     static func markSwept(_ id: String) -> Bool {
         update { state in
-            if writers[id] == nil { state.pendingSweep.remove(id) }
+            guard activeSweeps.contains(id), writers[id] == nil else { return false }
+            return state.pendingSweep.remove(id) != nil
         }
     }
 
-    /// Runs `write` for data owned by `owner` (nil: not owned by one profile). Refuses a retired
-    /// owner, and undoes the write when the owner was retired while it ran. Returns whether the
-    /// data was written and kept.
+    /// Admits a write for its captured owner. Retirement closes admission
+    /// immediately. A write already admitted can finish, with best-effort undo,
+    /// before the pending sweep removes and verifies any residue.
     @discardableResult
     static func commit(owner: String?, write: () -> Bool, undo: () -> Void) -> Bool {
-        guard let owner, !owner.isEmpty else { return write() }
-        lock.lock()
-        guard let state = try? loadedLocked(), !state.retired.contains(owner) else {
-            lock.unlock()
-            return false
+        guard let owner else { return write() }
+        guard !owner.isEmpty, !Task.isCancelled else { return false }
+
+        let admitted = lock.withLock {
+            guard let state = try? loadedLocked(), !state.retired.contains(owner) else { return false }
+            writers[owner, default: 0] += 1
+            return true
         }
-        writers[owner, default: 0] += 1
-        lock.unlock()
-        defer {
-            lock.lock()
-            if writers[owner] == 1 { writers.removeValue(forKey: owner) }
-            else { writers[owner, default: 1] -= 1 }
-            lock.unlock()
-        }
+        guard admitted else { return false }
+        defer { finishWrite(for: owner) }
+        guard !Task.isCancelled else { return false }
+
         let written = write()
-        guard isRetired(owner) else { return written }
-        undo()
-        return false
+        let retired = lock.withLock { try? loadedLocked().retired.contains(owner) }
+        guard let retired else { return false }
+        if retired { undo() }
+        return written && !retired
+    }
+
+    private static func finishWrite(for owner: String) {
+        let resume: (@Sendable () -> Void)? = lock.withLock {
+            guard let count = writers[owner] else { return nil }
+            if count > 1 {
+                writers[owner] = count - 1
+                return nil
+            }
+            writers.removeValue(forKey: owner)
+            return afterDrain.removeValue(forKey: owner)
+        }
+        resume?()
     }
 
     /// Applies `change` and writes the record; the change is kept only when the write succeeded.
-    private static func update(_ change: (inout State) -> Void) -> Bool {
+    private static func update(_ change: (inout State) -> Bool) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard var state = try? loadedLocked() else { return false }
         let before = state
-        change(&state)
+        guard change(&state) else { return false }
         guard state != before else { return true }
         do {
             try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(),

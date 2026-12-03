@@ -46,12 +46,13 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
     never listed again, even if the app ended before the new list was saved. Saves that captured
     the id earlier (queued Plex index writes, Jellyfin
     sync checkpoints, library, watched, progress, calendar, remote-library and stream stores) write
-    through `LargePayloadStore.write(owner:)` or `ProfileRetirement.commit`, which refuses a retired
-    owner and undoes a write that the deletion overtook; Continue Watching commits under its own
-    lock. Plex, Jellyfin and SMB syncs and sign-ins check, before saving, that the profile they
-    started in is still active. At the next launch, retired profiles are erased once more and
-    stay pending until every inventory (Keychain, files, settings) succeeds and finds nothing of
-    them: a failed listing never counts as empty (`ProfileDataEraser.sweepRetiredProfiles`).
+    through `LargePayloadStore.write(owner:)` or `ProfileRetirement.commit`. Retirement closes
+    admission for that owner. Physical erasure waits for its admitted writes and any best-effort
+    undo to finish. A busy owner remains pending while other profiles proceed, and the final
+    writer schedules cleanup. Incomplete cleanup is retried at launch. Only a successful sweep
+    that verifies absence clears the pending entry (`ProfileDataEraser.sweepRetiredProfiles`).
+    Continue Watching uses its own write lock. Plex, Jellyfin and SMB syncs and sign-ins also
+    check whether their original profile is still active before saving.
     Settings suites of profiles that aren't listed are retired and erased too, once the list was
     read successfully (`eraseOrphanedProfiles`).
     Avatars are monograms in a choice of eight colours, drawn on the Apple TV.
