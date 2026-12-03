@@ -98,15 +98,21 @@ public class ProfileManager {
 
     private let profilesURL: URL?
 
-    public init(baseDir: String) throws {
-        ProfilePinStore.prepareForUse()
+    private let readPin: (String) throws -> String?
+
+    public convenience init(baseDir: String) throws {
+        try self.init(baseDir: baseDir, readPin: ProfilePinStore.pin(for:))
+    }
+
+    init(baseDir: String, readPin: @escaping (String) throws -> String?) throws {
+        self.readPin = readPin
         let baseURL = URL(fileURLWithPath: baseDir, isDirectory: true)
         try FileManager.default.createDirectory(at: baseURL, withIntermediateDirectories: true)
         profilesURL = baseURL.appendingPathComponent("nuvio-profiles.json")
     }
 
     private init(userDefaultsBacked: Void) {
-        ProfilePinStore.prepareForUse()
+        readPin = ProfilePinStore.pin(for:)
         profilesURL = nil
     }
 
@@ -174,7 +180,15 @@ public class ProfileManager {
         return profiles.first
     }
 
-    public func switchProfile(id: String) throws {
+    public func switchProfile(id: String, pin: String? = nil) throws {
+        guard let profile = try getProfiles().first(where: { $0.id == id }) else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        if let stored = try readPin(id) {
+            guard let pin, Self.constantTimeEquals(stored, pin) else { throw ProfilePinError.invalidFormat }
+        } else if profile.isPinProtected {
+            throw ProfilePinError.keychain(errSecItemNotFound)
+        }
         UserDefaults.standard.set(Self.sanitizedProfileId(id), forKey: Self.activeProfileIDKey)
     }
 
@@ -221,7 +235,7 @@ public class ProfileManager {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
 
         let pin = try Self.validatedPin(pin)
-        let previousPin = ProfilePinStore.pin(for: id)
+        let previousPin = try readPin(id)
         if let pin {
             try ProfilePinStore.save(pin, for: id)
         } else {
@@ -242,12 +256,13 @@ public class ProfileManager {
     }
 
     public func verifyPin(id: String, pin: String) throws -> Bool {
-        guard let storedPin = ProfilePinStore.pin(for: id) else { return false }
+        guard let storedPin = try readPin(id) else { return false }
         return Self.constantTimeEquals(storedPin, pin)
     }
 
     public func hasPin(id: String) -> Bool {
-        ProfilePinStore.hasPin(for: id)
+        do { return try readPin(id) != nil }
+        catch { return true }
     }
 
     private func saveProfiles(_ profiles: [Profile]) throws {
@@ -338,30 +353,18 @@ private enum ProfilePinError: LocalizedError {
 /// orphaned Keychain items after an app reinstall, when the profile database no longer exists.
 private enum ProfilePinStore {
     private static let service = "com.nuvio.tv.profile-pin"
-    private static let initializedKey = "nuvio.profilePins.keychainInitialized"
-
-    static func prepareForUse() {
-        guard !UserDefaults.standard.bool(forKey: initializedKey) else { return }
-        SecItemDelete([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service
-        ] as CFDictionary)
-        UserDefaults.standard.set(true, forKey: initializedKey)
-    }
-
-    static func hasPin(for profileId: String) -> Bool {
-        pin(for: profileId) != nil
-    }
-
-    static func pin(for profileId: String) -> String? {
+    static func pin(for profileId: String) throws -> String? {
         var query = keychainQuery(for: profileId)
         query[kSecReturnData as String] = kCFBooleanTrue
         query[kSecMatchLimit as String] = kSecMatchLimitOne
-
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw ProfilePinError.keychain(status) }
+        guard let data = item as? Data, data.count == 4,
+              data.allSatisfy({ (48...57).contains($0) }),
+              let pin = String(data: data, encoding: .utf8) else { throw ProfilePinError.keychain(errSecDecode) }
+        return pin
     }
 
     static func save(_ pin: String, for profileId: String) throws {
@@ -775,8 +778,13 @@ public class ProfileViewModel: ObservableObject {
         }
     }
 
+    var canResumeActiveProfileWithoutPIN: Bool {
+        guard let profile = activeProfile, !profile.isPinProtected, let profileManager else { return false }
+        return !profileManager.hasPin(id: profile.id)
+    }
+
     public func requestSwitch(to profile: Profile) {
-        if profile.isPinProtected {
+        if profile.isPinProtected || profileManager?.hasPin(id: profile.id) == true {
             self.pendingProfileId = profile.id
             self.isPinEntryVisible = true
         } else {
@@ -790,18 +798,9 @@ public class ProfileViewModel: ObservableObject {
     }
 
     private func switchProfile(id: String, pin: String?) {
-        if profileManager?.hasPin(id: id) == true {
-            guard let pin, !pin.isEmpty, verifyProfilePin(id: id, pin: pin) else {
-                pinError = "Incorrect PIN"
-                return
-            }
-        }
-        completeSwitch(id: id)
-    }
-
-    private func completeSwitch(id: String) {
         do {
-            try profileManager?.switchProfile(id: id)
+            guard let profileManager else { return }
+            try profileManager.switchProfile(id: id, pin: pin)
             loadActiveProfile()
             isPinEntryVisible = false
             pendingProfileId = nil

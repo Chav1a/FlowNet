@@ -945,8 +945,7 @@ struct ContentView: View {
         let autoSelectLast = Self.remembersLastProfile
             && !Self.requiresProfileSelectionOnEveryReturn
         if autoSelectLast,
-           let activeProfile = profileViewModel.activeProfile,
-           !activeProfile.isPinProtected {
+           profileViewModel.canResumeActiveProfileWithoutPIN {
             beginProfileGate()
             activeScreen = .main
             resumePendingDeepLinkIfPossible()
@@ -1001,7 +1000,7 @@ struct ContentView: View {
         } else {
             let hasExceededGracePeriod = Date().timeIntervalSince(backgroundedAt)
                 >= Self.profileSelectionBackgroundGracePeriod
-            if autoSelectLast && profileViewModel.activeProfile?.isPinProtected == false {
+            if autoSelectLast && profileViewModel.canResumeActiveProfileWithoutPIN {
                 shouldRequireSelection = false
             } else {
                 shouldRequireSelection = hasExceededGracePeriod || !autoSelectLast

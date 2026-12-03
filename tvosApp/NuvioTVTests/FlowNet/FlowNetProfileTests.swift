@@ -57,7 +57,7 @@ final class FlowNetProfileTests: XCTestCase {
     }
 
     private func makeViewModel() throws -> (ProfileManager, ProfileViewModel) {
-        let manager = try ProfileManager(baseDir: tempDir.path)
+        let manager = try ProfileManager(baseDir: tempDir.path, readPin: { _ in nil })
         return (manager, ProfileViewModel(profileManager: manager))
     }
 
@@ -78,6 +78,21 @@ final class FlowNetProfileTests: XCTestCase {
         // A restart finds Main again, once.
         let (_, reloaded) = try makeViewModel()
         XCTAssertEqual(reloaded.profiles.map(\.id), [Profile.mainID])
+    }
+
+    func testUnavailablePINLookupCannotSwitchOrClearProtection() throws {
+        var unavailable = false
+        let manager = try ProfileManager(baseDir: tempDir.path, readPin: { _ in
+            if unavailable { throw CocoaError(.fileReadNoPermission) }
+            return "1234"
+        })
+        let guest = try createProfile("Guest", in: manager)
+        XCTAssertThrowsError(try manager.switchProfile(id: guest.id))
+        unavailable = true
+        XCTAssertThrowsError(try manager.switchProfile(id: guest.id, pin: "1234"))
+        XCTAssertNotEqual(UserDefaults.standard.string(forKey: "nuvio.active_profile_id"), guest.id)
+        unavailable = false
+        XCTAssertNoThrow(try manager.switchProfile(id: guest.id, pin: "1234"))
     }
 
     func testMainCanNeverBeDeleted() throws {
