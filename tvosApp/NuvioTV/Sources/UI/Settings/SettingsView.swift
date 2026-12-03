@@ -498,6 +498,7 @@ struct SettingsView: View {
         case .playback:
             PlaybackSettingsView(
                 accentColor: accentColor,
+                profileID: activeProfile?.id,
                 languageFocus: $focusedLanguagePreference,
                 onAudioLanguage: {
                     focusedLanguagePreference = .audio
@@ -508,6 +509,7 @@ struct SettingsView: View {
                     presentedLanguagePicker = .subtitles
                 }
             )
+            .id(activeProfile?.id ?? "none")
         case .subtitles:
             SubtitleStyleSettingsView(accentColor: accentColor)
         case .advanced:

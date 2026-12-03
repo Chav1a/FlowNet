@@ -174,14 +174,16 @@ final class HeroRatingsTests: XCTestCase {
     }
 
     func testHeroCacheIdentityChangesWithRatingConfigurationWithoutExposingApiKey() {
-        let defaults = isolatedDefaults()
+        let (defaults, scope) = TestProviderCredentials.isolatedStore("hero-credentials")
+        defer { TestProviderCredentials.remove(scope: scope, store: defaults) }
         let meta = NuvioMeta(id: "tt0007", name: "G", type: "movie")
         let secret = "hero-ratings-secret-\(UUID().uuidString)"
-        defaults.set(secret, forKey: SettingsKey.mdbListApiKey)
+        XCTAssertTrue(TestProviderCredentials.set(secret, forKey: SettingsKey.mdbListApiKey, in: defaults, scope: scope))
         let first = AddonRatingsService.heroRatingsCacheKey(for: meta, defaults: defaults)
         XCTAssertFalse(first.contains(secret))
 
-        defaults.set("changed-\(UUID().uuidString)", forKey: SettingsKey.mdbListApiKey)
+        XCTAssertTrue(TestProviderCredentials.set("changed-\(UUID().uuidString)", forKey: SettingsKey.mdbListApiKey,
+                                                  in: defaults, scope: scope))
         let changedCredential = AddonRatingsService.heroRatingsCacheKey(for: meta, defaults: defaults)
         XCTAssertNotEqual(first, changedCredential)
 

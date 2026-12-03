@@ -825,7 +825,8 @@ struct IntegrationSettingsView: View {
     private func metadataPresentations<Content: View>(_ content: Content) -> some View {
         content
         .sheet(isPresented: $showingTmdbOptions) {
-            TmdbOptionsSheet(accentColor: accentColor)
+            TmdbOptionsSheet(accentColor: accentColor, profileID: profileID)
+                .defaultAppStorage(profileStore)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .sheet(isPresented: $showingAniListOptions) {
@@ -833,7 +834,8 @@ struct IntegrationSettingsView: View {
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .sheet(isPresented: $showingMdbListOptions) {
-            MdbListOptionsSheet(accentColor: accentColor)
+            MdbListOptionsSheet(accentColor: accentColor, profileID: profileID)
+                .defaultAppStorage(profileStore)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
     }

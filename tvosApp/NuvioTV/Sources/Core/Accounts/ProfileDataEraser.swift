@@ -72,6 +72,7 @@ enum ProfileDataEraser {
         removeKeychainItems(profileID: id, keychain: keychain)
         PlexCredentialStore.forgetCachedValues()
         AISubtitleKeyStore.forgetCachedValues(profileScope: id)
+        ProviderCredentialStore.forgetRetiredCredentials(profileScope: id)
         // Media servers' synced libraries and indexes, interrupted Jellyfin syncs, stream memory.
         RemoteLibraryStore.clearAll(for: id)
         guard removeJellyfinSyncCheckpoints(profileID: id) else { return }
@@ -164,7 +165,12 @@ enum ProfileDataEraser {
             owned += accounts.filter { keychainAccount($0, belongsTo: id) }.map { (service: service, account: $0) }
         }
         guard let newznab = keychain.accounts(BuiltInUsenetStore.service),
+              let providers = keychain.accounts(ProviderCredentialStore.service),
               let pins = keychain.accounts(ProfilePinStore.service) else { return nil }
+        let ownedProviderAccounts = Set(ProviderCredentialStore.keys.map {
+            ProviderCredentialStore.account(forKey: $0, profileScope: id)
+        })
+        owned += providers.filter(ownedProviderAccounts.contains).map { (ProviderCredentialStore.service, $0) }
         let configuration = BuiltInUsenetStore.account(for: id)
         if newznab.contains(configuration) { owned.append((BuiltInUsenetStore.service, configuration)) }
         owned += pins.filter { $0 == id }.map { (ProfilePinStore.service, $0) }
@@ -230,10 +236,8 @@ enum ProfileDataEraser {
         )
     }
 
-    /// Deletes every item of `profileKeychainServices` that belongs to the profile. The items are
-    /// listed rather than looked up through the profile's server lists, so a token whose server
-    /// entry is already gone goes too. Returns how many were deleted; one that couldn't be is
-    /// found again by the launch sweep.
+    /// Deletes inventoried device-local items belonging to the profile, even if the
+    /// corresponding server or provider setting is gone. Failed deletes remain for the sweep.
     @discardableResult
     static func removeKeychainItems(profileID id: String, keychain: Keychain = .system) -> Int {
         guard !id.isEmpty, id != Profile.mainID else { return 0 }

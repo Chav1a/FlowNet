@@ -5,6 +5,7 @@ import AetherEngine
 
 struct PlaybackSettingsView: View {
     let accentColor: Color
+    let profileID: String?
     let languageFocus: FocusState<LanguagePickerKind?>.Binding
     let onAudioLanguage: () -> Void
     let onSubtitleLanguages: () -> Void
@@ -118,17 +119,19 @@ struct PlaybackSettingsView: View {
 
     /// The active profile's Seekr key, as the field shows it.
     private func loadSeekrApiKey() {
+        guard profileID == ProfileSettings.activeProfileID else { return }
         seekrApiKey = ProviderCredentialStore.string(
             forKey: SettingsKey.seekrApiKey,
-            in: ProfileSettings.current,
-            profileScope: ProfileSettings.activeProfileScope
+            in: ProfileSettings.store(for: profileID),
+            profileScope: profileID ?? "default"
         ) ?? ""
     }
 
     private func commitSeekrApiKey() {
+        guard profileID == ProfileSettings.activeProfileID else { return }
         let key = seekrApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let store = ProfileSettings.current
-        let profileScope = ProfileSettings.activeProfileScope
+        let store = ProfileSettings.store(for: profileID)
+        let profileScope = profileID ?? "default"
         if ProviderCredentialStore.set(
             key.isEmpty ? nil : key,
             forKey: SettingsKey.seekrApiKey,
@@ -158,10 +161,12 @@ struct PlaybackSettingsView: View {
         }
         seekrKeyCheckTask = Task { @MainActor in
             if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, profileID == ProfileSettings.activeProfileID,
+                  !ProfileRetirement.isRetired(profileID ?? "default") else { return }
             seekrKeyCheck = .checking
             let valid = await SeekrTrickplay.validate(apiKey: key)
-            guard !Task.isCancelled,
+            guard !Task.isCancelled, profileID == ProfileSettings.activeProfileID,
+                  !ProfileRetirement.isRetired(profileID ?? "default"),
                   seekrApiKey.trimmingCharacters(in: .whitespacesAndNewlines) == key else { return }
             seekrKeyCheck = valid.map { $0 ? SeekrKeyCheck.valid : SeekrKeyCheck.invalid } ?? .unreachable
         }
@@ -335,6 +340,7 @@ struct PlaybackSettingsView: View {
                 .onChange(of: seekrApiKey) { _, _ in
                     checkSeekrApiKey(afterNanoseconds: 1_000_000_000)
                 }
+                .onDisappear { seekrKeyCheckTask?.cancel() }
             }
 
             SettingsGroup(

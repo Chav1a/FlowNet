@@ -64,7 +64,8 @@ final class SystemProviderCredentialKeychain: ProviderCredentialKeychain {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: false,
         ]
     }
 }
@@ -111,15 +112,27 @@ enum ProviderCredentialStore {
         keychain: ProviderCredentialKeychain
     ) -> String? {
         guard keys.contains(key) else { return store.string(forKey: key) }
+        guard let scope = profileScope ?? ProfileSettings.knownCredentialScope(for: store) else { return nil }
+        // A legacy read can migrate a mirror, retry deletion or update the credential cache.
+        var value: String?
+        let kept = ProfileRetirement.commit(owner: scope) {
+            value = readCredential(forKey: key, in: store, profileScope: scope, keychain: keychain)
+            return true
+        } undo: {}
+        return kept ? value : nil
+    }
+
+    private static func readCredential(
+        forKey key: String, in store: UserDefaults, profileScope: String, keychain: ProviderCredentialKeychain
+    ) -> String? {
         lock.lock()
         defer { lock.unlock() }
-        let account = account(forKey: key, in: store, profileScope: profileScope)
+        let account = account(forKey: key, profileScope: profileScope)
         let missingKey = missingCacheKey(account: account, keychain: keychain)
         if inProgressAccounts.contains(account) { return cachedValues[account] }
         inProgressAccounts.insert(account)
         defer { inProgressAccounts.remove(account) }
-        let resolvedScope = profileScope ?? ProfileSettings.credentialScope(for: store)
-        let isPrimaryProfile = ProfileSettings.isPrimaryCredentialScope(resolvedScope)
+        let isPrimaryProfile = ProfileSettings.isPrimaryCredentialScope(profileScope)
         let deletionMarker = pendingDeletionMarker(for: account)
         let clearMarker = explicitClearMarker(for: account)
         if standardDefaults.bool(forKey: clearMarker) {
@@ -188,9 +201,11 @@ enum ProviderCredentialStore {
         keychain: ProviderCredentialKeychain = SystemProviderCredentialKeychain.shared
     ) -> Bool {
         guard keys.contains(key) else { return true }
+        guard let scope = profileScope ?? ProfileSettings.knownCredentialScope(for: store),
+              !ProfileRetirement.isRetired(scope) else { return false }
         lock.lock()
         defer { lock.unlock() }
-        let account = account(forKey: key, in: store, profileScope: profileScope)
+        let account = account(forKey: key, profileScope: scope)
         if standardDefaults.bool(forKey: explicitClearMarker(for: account))
             || standardDefaults.bool(forKey: pendingDeletionMarker(for: account)) {
             return true
@@ -225,16 +240,25 @@ enum ProviderCredentialStore {
         keychain: ProviderCredentialKeychain,
         notifyChange: Bool = true
     ) -> Bool {
-        guard keys.contains(key) else { return false }
+        guard keys.contains(key),
+              let scope = profileScope ?? ProfileSettings.knownCredentialScope(for: store) else { return false }
+        return ProfileRetirement.commit(owner: scope) {
+            setCredential(value, forKey: key, in: store, profileScope: scope, keychain: keychain, notifyChange: notifyChange)
+        } undo: {}
+    }
+
+    private static func setCredential(
+        _ value: String?, forKey key: String, in store: UserDefaults, profileScope: String,
+        keychain: ProviderCredentialKeychain, notifyChange: Bool
+    ) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        let account = account(forKey: key, in: store, profileScope: profileScope)
+        let account = account(forKey: key, profileScope: profileScope)
         let missingKey = missingCacheKey(account: account, keychain: keychain)
         guard !inProgressAccounts.contains(account) else { return false }
         inProgressAccounts.insert(account)
         defer { inProgressAccounts.remove(account) }
-        let resolvedScope = profileScope ?? ProfileSettings.credentialScope(for: store)
-        let isPrimaryProfile = ProfileSettings.isPrimaryCredentialScope(resolvedScope)
+        let isPrimaryProfile = ProfileSettings.isPrimaryCredentialScope(profileScope)
         let deletionMarker = pendingDeletionMarker(for: account)
         let clearMarker = explicitClearMarker(for: account)
         let previousValue: String? = {
@@ -289,11 +313,11 @@ enum ProviderCredentialStore {
         profileScope: String,
         keychain: ProviderCredentialKeychain = SystemProviderCredentialKeychain.shared
     ) -> Bool {
-        guard keys.contains(key),
+        guard keys.contains(key), !ProfileRetirement.isRetired(profileScope),
               !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         lock.lock()
         defer { lock.unlock() }
-        let account = account(forKey: key, in: store, profileScope: profileScope)
+        let account = account(forKey: key, profileScope: profileScope)
         guard !standardDefaults.bool(forKey: explicitClearMarker(for: account)) else { return false }
         switch keychain.read(service: service, account: account) {
         case .value, .failed:
@@ -314,16 +338,21 @@ enum ProviderCredentialStore {
         }
     }
 
-    /// Removes credentials from this profile and leaves a tombstone when
-    /// Keychain is temporarily unavailable so a reused profile ID stays signed out.
+    /// Clears a live profile and retains the existing markers for failed Keychain deletes.
     @discardableResult
     static func removeAll(in store: UserDefaults, profileScope: String) -> Bool {
+        ProfileRetirement.commit(owner: profileScope) {
+            clearCredentials(in: store, profileScope: profileScope)
+        } undo: {}
+    }
+
+    private static func clearCredentials(in store: UserDefaults, profileScope: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         var succeeded = true
         var changed = false
         for key in keys {
-            let account = account(forKey: key, in: store, profileScope: profileScope)
+            let account = account(forKey: key, profileScope: profileScope)
             let hadKeychainValue: Bool = {
                 if case .value = SystemProviderCredentialKeychain.shared.read(service: service, account: account) {
                     return true
@@ -334,7 +363,7 @@ enum ProviderCredentialStore {
                 || (ProfileSettings.isPrimaryCredentialScope(profileScope)
                     && store !== standardDefaults
                     && standardDefaults.object(forKey: key) != nil)
-            if set(
+            if setCredential(
                 nil,
                 forKey: key,
                 in: store,
@@ -342,6 +371,9 @@ enum ProviderCredentialStore {
                 keychain: SystemProviderCredentialKeychain.shared,
                 notifyChange: false
             ) == false {
+                // Settings reset still clears the local mirror. The existing marker blocks
+                // reads of a Keychain item whose deletion needs to be retried.
+                removeDefaultsValue(forKey: key, from: store)
                 succeeded = false
             } else if hadKeychainValue || hadLegacyValue {
                 changed = true
@@ -351,8 +383,22 @@ enum ProviderCredentialStore {
         return succeeded
     }
 
-    private static func account(forKey key: String, in store: UserDefaults, profileScope: String?) -> String {
-        "\(profileScope ?? ProfileSettings.credentialScope(for: store)):\(key)"
+    /// ProfileDataEraser separately inventories and deletes the device-local Keychain items.
+    /// Once admission is closed and drained, only this profile's local bookkeeping is discarded.
+    static func forgetRetiredCredentials(profileScope: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        for key in keys {
+            let account = account(forKey: key, profileScope: profileScope)
+            cachedValues.removeValue(forKey: account)
+            missingAccounts = missingAccounts.filter { !$0.hasSuffix("|" + account) }
+            removeDefaultsValue(forKey: pendingDeletionMarker(for: account), from: standardDefaults)
+            removeDefaultsValue(forKey: explicitClearMarker(for: account), from: standardDefaults)
+        }
+    }
+
+    static func account(forKey key: String, profileScope: String) -> String {
+        "\(profileScope):\(key)"
     }
 
     private static func pendingDeletionMarker(for account: String) -> String {

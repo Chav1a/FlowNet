@@ -2,6 +2,10 @@ import SwiftUI
 
 struct TmdbOptionsSheet: View {
     let accentColor: Color
+    let profileID: String?
+
+    private var credentialStore: UserDefaults { ProfileSettings.store(for: profileID) }
+    private var credentialScope: String { profileID ?? "default" }
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.amoled) private var amoled = false
@@ -242,19 +246,18 @@ struct TmdbOptionsSheet: View {
     }
 
     private func normalizeTmdbApiKey() {
+        guard profileID == ProfileSettings.activeProfileID else { return }
         let normalized = tmdbApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let store = ProfileSettings.current
-        let profileScope = ProfileSettings.activeProfileScope
         guard ProviderCredentialStore.set(
             normalized.isEmpty ? nil : normalized,
             forKey: SettingsKey.tmdbApiKey,
-            in: store,
-            profileScope: profileScope
+            in: credentialStore,
+            profileScope: credentialScope
         ) else {
             tmdbApiKey = ProviderCredentialStore.string(
                 forKey: SettingsKey.tmdbApiKey,
-                in: store,
-                profileScope: profileScope
+                in: credentialStore,
+                profileScope: credentialScope
             ) ?? ""
             return
         }
@@ -265,10 +268,11 @@ struct TmdbOptionsSheet: View {
     }
 
     private func loadTmdbApiKey() {
+        guard profileID == ProfileSettings.activeProfileID else { return }
         tmdbApiKey = ProviderCredentialStore.string(
             forKey: SettingsKey.tmdbApiKey,
-            in: ProfileSettings.current,
-            profileScope: ProfileSettings.activeProfileScope
+            in: credentialStore,
+            profileScope: credentialScope
         ) ?? ""
     }
 
@@ -357,6 +361,10 @@ private struct RatingProviderOrderRow: View {
 
 struct MdbListOptionsSheet: View {
     let accentColor: Color
+    let profileID: String?
+
+    private var credentialStore: UserDefaults { ProfileSettings.store(for: profileID) }
+    private var credentialScope: String { profileID ?? "default" }
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.amoled) private var amoled = false
@@ -597,8 +605,9 @@ struct MdbListOptionsSheet: View {
 
     /// A key, or the connected MDBList account: either one can fetch ratings.
     private var mdbListHasCredential: Bool {
-        !mdbListApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || MdbListRuntimeSession.isAuthenticated()
+        guard profileID == ProfileSettings.activeProfileID, !ProfileRetirement.isRetired(credentialScope) else { return false }
+        return !mdbListApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || MdbListRuntimeSession.isAuthenticated(in: credentialStore, profileScope: credentialScope)
     }
 
     private var mdbListControlsEnabled: Bool {
@@ -606,19 +615,18 @@ struct MdbListOptionsSheet: View {
     }
 
     private func normalizeMdbListApiKey() {
+        guard profileID == ProfileSettings.activeProfileID else { return }
         let normalized = mdbListApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let store = ProfileSettings.current
-        let profileScope = ProfileSettings.activeProfileScope
         guard ProviderCredentialStore.set(
             normalized.isEmpty ? nil : normalized,
             forKey: SettingsKey.mdbListApiKey,
-            in: store,
-            profileScope: profileScope
+            in: credentialStore,
+            profileScope: credentialScope
         ) else {
             mdbListApiKey = ProviderCredentialStore.string(
                 forKey: SettingsKey.mdbListApiKey,
-                in: store,
-                profileScope: profileScope
+                in: credentialStore,
+                profileScope: credentialScope
             ) ?? ""
             return
         }
@@ -629,10 +637,11 @@ struct MdbListOptionsSheet: View {
     }
 
     private func loadMdbListApiKey() {
+        guard profileID == ProfileSettings.activeProfileID else { return }
         mdbListApiKey = ProviderCredentialStore.string(
             forKey: SettingsKey.mdbListApiKey,
-            in: ProfileSettings.current,
-            profileScope: ProfileSettings.activeProfileScope
+            in: credentialStore,
+            profileScope: credentialScope
         ) ?? ""
     }
 }

@@ -13046,12 +13046,15 @@ enum ProfileSettings {
     /// active profile. Credential services also pass explicit IDs while a
     /// profile is being activated, before its suite marker is written.
     static func credentialScope(for store: UserDefaults) -> String {
+        knownCredentialScope(for: store) ?? "default"
+    }
+
+    /// A detached suite must not fall back to the shared default credential namespace.
+    static func knownCredentialScope(for store: UserDefaults) -> String? {
         if store === UserDefaults.standard { return "default" }
         storesLock.lock()
         defer { storesLock.unlock() }
-        if let activeProfileID, current === store { return activeProfileID }
-        if let match = stores.first(where: { $0.value === store }) { return match.key }
-        return "default"
+        return stores.first(where: { $0.value === store })?.key
     }
 
     private static let storesLock = NSLock()
@@ -13184,7 +13187,6 @@ enum ProfileSettings {
     static func eraseProfile(_ id: String) {
         guard !id.isEmpty, id != activeProfileID else { return }
         let profileDefaults = store(for: id)
-        _ = ProviderCredentialStore.removeAll(in: profileDefaults, profileScope: id)
         HomeCatalogPayloadStore.removeAll(in: profileDefaults, profileID: id)
         SimklAuthStore.clearAuth(profileScope: id, store: profileDefaults, tokenStorage: SimklKeychainTokenStorage())
         WeTrakrAuthStore.clearAuth(profileScope: id, store: profileDefaults, tokenStorage: WeTrakrKeychainTokenStorage())

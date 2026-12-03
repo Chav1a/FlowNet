@@ -188,8 +188,7 @@ struct AdvancedSettingsView: View {
         let defaults = ProfileSettings.store(for: profileID)
         PlaybackTimelineRecorder.setEnabled(false)
         defaults.removeObject(forKey: PlaybackTimelineRecorder.enabledKey)
-        _ = ProviderCredentialStore.removeAll(in: defaults, profileScope: ProfileSettings.activeProfileScope)
-        ProviderCredentialStore.keys.forEach { defaults.removeObject(forKey: $0) }
+        _ = ProviderCredentialStore.removeAll(in: defaults, profileScope: profileScope)
         SettingsKey.all
             .filter {
                 !SettingsKey.syncedViaAddonRPC.contains($0)

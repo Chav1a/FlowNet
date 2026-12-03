@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class MdbListScrobbleTests: XCTestCase {
     private var defaults: UserDefaults!
-    private var suiteName: String!
+    private var credentialScope: String!
     private var tokenStorage: MdbListMemoryTokenStorage!
     private var client: MdbListAPIClient!
 
@@ -13,11 +13,11 @@ final class MdbListScrobbleTests: XCTestCase {
         super.setUp()
         ProfileSettings.clearActiveProfile()
         WatchedStore.setActiveProfile(nil)
-        suiteName = "MdbListScrobbleTests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
-        defaults.removePersistentDomain(forName: suiteName)
+        let (store, scope) = TestProviderCredentials.isolatedStore("mdblist-scrobble")
+        defaults = store
+        credentialScope = scope
         defaults.set(TraktWatchProgressSource.mdblist.rawValue, forKey: SettingsKey.traktWatchProgressSource)
-        defaults.set("test-api-key", forKey: SettingsKey.mdbListApiKey)
+        XCTAssertTrue(TestProviderCredentials.set("test-api-key", forKey: SettingsKey.mdbListApiKey, in: store, scope: scope))
         tokenStorage = MdbListMemoryTokenStorage()
 
         let configuration = URLSessionConfiguration.ephemeral
@@ -29,9 +29,9 @@ final class MdbListScrobbleTests: XCTestCase {
         ProfileSettings.clearActiveProfile()
         WatchedStore.setActiveProfile(nil)
         MdbListURLProtocolStub.handler = nil
-        defaults.removePersistentDomain(forName: suiteName)
+        TestProviderCredentials.remove(scope: credentialScope, store: defaults)
         defaults = nil
-        suiteName = nil
+        credentialScope = nil
         tokenStorage = nil
         client = nil
         super.tearDown()
