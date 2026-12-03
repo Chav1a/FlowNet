@@ -87,6 +87,7 @@ public class ProfileManager {
     static let profilesChangedNotification = Notification.Name("nuvio.tv.profiles.changed")
 
     private static let profilesKey = "nuvio.profiles"
+    private static let profilesFileName = "nuvio-profiles.json"
     private static let activeProfileIDKey = "nuvio.active_profile_id"
     public static let maxProfiles = 6
     private static let maxProfileIdCharacters = 64
@@ -97,6 +98,7 @@ public class ProfileManager {
     }
 
     private let profilesURL: URL?
+    private var requiresExistingList = false
 
     private let readPin: (String) throws -> String?
 
@@ -108,7 +110,7 @@ public class ProfileManager {
         self.readPin = readPin
         let baseURL = URL(fileURLWithPath: baseDir, isDirectory: true)
         try FileManager.default.createDirectory(at: baseURL, withIntermediateDirectories: true)
-        profilesURL = baseURL.appendingPathComponent("nuvio-profiles.json")
+        profilesURL = baseURL.appendingPathComponent(Self.profilesFileName)
     }
 
     private init(userDefaultsBacked: Void) {
@@ -116,8 +118,51 @@ public class ProfileManager {
         profilesURL = nil
     }
 
-    fileprivate static func userDefaultsBacked() -> ProfileManager {
-        ProfileManager(userDefaultsBacked: ())
+    /// Inspect known file locations before opening a preferences-backed list
+    /// or creating a new one. An unreadable file might hold the only current list.
+    static func openProfileStorage(in candidates: [URL], fileManager: FileManager = .default) throws -> ProfileManager {
+        var seen = Set<URL>()
+        let directories = candidates.map(\.standardizedFileURL).filter { seen.insert($0).inserted }
+        for directory in directories {
+            let file = directory.appendingPathComponent(profilesFileName)
+            let data: Data
+            do {
+                data = try Data(contentsOf: file)
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                continue
+            }
+            // The first existing file in the established search order is primary.
+            // A lower-priority file may be a stale copy left by an older build.
+            _ = try decodeProfiles(data)
+            return ProfileManager(existingDirectory: directory)
+        }
+
+        let preferences = ProfileManager(userDefaultsBacked: ())
+        if UserDefaults.standard.object(forKey: profilesKey) != nil {
+            _ = try preferences.getProfiles()
+            return preferences
+        }
+
+        for directory in directories {
+            do {
+                try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+                let probe = directory.appendingPathComponent(".profile-storage-probe-\(UUID().uuidString)")
+                try Data().write(to: probe, options: .atomic)
+                try? fileManager.removeItem(at: probe)
+                return try ProfileManager(baseDir: directory.path)
+            } catch {
+                // Some tvOS signing configurations restrict writes to app directories.
+                // All lists were verified absent before trying these locations.
+                continue
+            }
+        }
+        return preferences
+    }
+
+    private init(existingDirectory: URL) {
+        profilesURL = existingDirectory.appendingPathComponent(Self.profilesFileName)
+        readPin = ProfilePinStore.pin(for:)
+        requiresExistingList = true
     }
 
     public func getProfiles() throws -> [Profile] {
@@ -126,22 +171,26 @@ public class ProfileManager {
         if let profilesURL {
             do {
                 data = try Data(contentsOf: profilesURL)
-            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-                // A missing primary may have an older defaults mirror. Never use a
-                // mirror to authorize deletion of data belonging to unlisted IDs.
-                guard let mirror = UserDefaults.standard.object(forKey: Self.profilesKey) else { return [] }
-                guard let bytes = mirror as? Data else { throw CocoaError(.fileReadCorruptFile) }
-                data = bytes
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile && !requiresExistingList {
+                return []
             }
         } else {
-            guard let mirror = UserDefaults.standard.object(forKey: Self.profilesKey) else { return [] }
-            guard let bytes = mirror as? Data else { throw CocoaError(.fileReadCorruptFile) }
+            guard let stored = UserDefaults.standard.object(forKey: Self.profilesKey) else {
+                if requiresExistingList { throw CocoaError(.fileReadNoSuchFile) }
+                return []
+            }
+            guard let bytes = stored as? Data else { throw CocoaError(.fileReadCorruptFile) }
             data = bytes
         }
+        requiresExistingList = true
+        return try Self.decodeProfiles(data).filter { !ProfileRetirement.isRetired($0.id) }
+    }
+
+    private static func decodeProfiles(_ data: Data) throws -> [Profile] {
         let profiles = try JSONDecoder().decode([StoredProfile].self, from: data).map { $0.toProfile() }
-        guard profiles.allSatisfy({ !$0.id.isEmpty && $0.id == Self.sanitizedProfileId($0.id) }),
+        guard profiles.allSatisfy({ !$0.id.isEmpty && $0.id == sanitizedProfileId($0.id) }),
               Set(profiles.map(\.id)).count == profiles.count else { throw CocoaError(.fileReadCorruptFile) }
-        return profiles.filter { !ProfileRetirement.isRetired($0.id) }
+        return profiles
     }
 
     public func createProfile(input: CreateProfileInput) throws -> Profile {
@@ -207,8 +256,7 @@ public class ProfileManager {
         try saved.get()
     }
 
-    /// Fork (FlowNet TV): creates Main when the list is empty (first launch, or an unreadable list),
-    /// and puts it back first if the list somehow lost it.
+    /// Adds Main on first use or when a successfully decoded list has no Main.
     public func ensureMainProfile() throws {
         var profiles = try getProfiles()
         guard !profiles.contains(where: \.isMain) else { return }
@@ -280,6 +328,7 @@ public class ProfileManager {
             try data.write(to: profilesURL, options: [.atomic])
         }
         UserDefaults.standard.set(data, forKey: Self.profilesKey)
+        requiresExistingList = true
     }
 
     private static func sanitizedProfiles(_ profiles: [Profile]) -> [Profile] {
@@ -464,7 +513,7 @@ public class ProfileViewModel: ObservableObject {
 
     public var canAddProfile: Bool {
         guard let manager = profileManager else {
-            return profiles.count < ProfileManager.maxProfiles
+            return false
         }
         return manager.canCreateProfile
     }
@@ -473,23 +522,11 @@ public class ProfileViewModel: ObservableObject {
     /// card or PIN confirmation). Screens navigate on this, not on `$activeProfile`.
     public let profileChosen = PassthroughSubject<Profile, Never>()
 
-    private let profileManager: ProfileManager?
+    private var profileManager: ProfileManager?
     private var profilesObserver: Any?
 
     public init(profileManager: ProfileManager? = nil) {
-        if let manager = profileManager {
-            self.profileManager = manager
-        } else {
-            do {
-                self.profileManager = try Self.makeDefaultProfileManager()
-            } catch {
-                print("Failed to initialize ProfileManager: \(error)")
-                // A profile picker must never become a read-only shell. Some
-                // unsigned/sideload signing combinations expose no writable
-                // file URL even though app preferences remain persistent.
-                self.profileManager = ProfileManager.userDefaultsBacked()
-            }
-        }
+        self.profileManager = profileManager
         lastActiveProfileId = UserDefaults.standard.string(forKey: Self.lastActiveProfileIDKey)
         loadProfiles()
         loadActiveProfile()
@@ -535,14 +572,8 @@ public class ProfileViewModel: ObservableObject {
         var candidates: [URL] = []
 
         #if os(tvOS) && !targetEnvironment(simulator)
-        // Physical tvOS containers typically deny writes to Application Support
-        // (NSCocoaErrorDomain Code=513 / EPERM). Keep using an existing
-        // Application Support store if present, otherwise probe Library/Nuvio
-        // and Caches first to avoid noisy launch failures.
-        if let appSupportURL,
-           fileManager.fileExists(atPath: appSupportURL.appendingPathComponent("profiles.json").path) {
-            candidates.append(appSupportURL)
-        }
+        // Some physical tvOS containers restrict Application Support writes.
+        // Prefer Library/Nuvio when multiple candidates are available.
         candidates.append(libraryNuvioURL)
         if let cachesURL { candidates.append(cachesURL) }
         candidates.append(homeCachesURL)
@@ -560,42 +591,7 @@ public class ProfileViewModel: ObservableObject {
         candidates.append(tmpURL)
         #endif
 
-        var attemptedPaths = Set<String>()
-        var lastError: Error?
-
-        for candidate in candidates {
-            let path = candidate.standardizedFileURL.path
-            guard attemptedPaths.insert(path).inserted else { continue }
-
-            do {
-                try fileManager.createDirectory(at: candidate, withIntermediateDirectories: true)
-
-                let probeURL = candidate.appendingPathComponent(".profile-storage-probe-\(UUID().uuidString)")
-                try Data().write(to: probeURL, options: .atomic)
-                try? fileManager.removeItem(at: probeURL)
-
-                // Keep profiles from development/older builds when that file
-                // is readable, but never make startup depend on Documents.
-                let profilesURL = candidate.appendingPathComponent("nuvio-profiles.json")
-                if !fileManager.fileExists(atPath: profilesURL.path) {
-                    for legacyCandidate in candidates {
-                        let legacyURL = legacyCandidate.appendingPathComponent("nuvio-profiles.json")
-                        if legacyURL.path != profilesURL.path,
-                           fileManager.fileExists(atPath: legacyURL.path) {
-                            try? fileManager.copyItem(at: legacyURL, to: profilesURL)
-                            break
-                        }
-                    }
-                }
-
-                return try ProfileManager(baseDir: candidate.path)
-            } catch {
-                lastError = error
-                print("Profile storage unavailable at \(path): \(error)")
-            }
-        }
-
-        throw lastError ?? CocoaError(.fileNoSuchFile)
+        return try ProfileManager.openProfileStorage(in: candidates, fileManager: fileManager)
     }
 
     deinit {
@@ -606,13 +602,9 @@ public class ProfileViewModel: ObservableObject {
 
     /// Loads the profile list, creating Main first when there is none (first launch).
     public func loadProfiles() {
-        guard let manager = profileManager else {
-            if profiles.isEmpty {
-                profiles = [Profile(id: Profile.mainID, name: "Main")]
-            }
-            return
-        }
         do {
+            if profileManager == nil { profileManager = try Self.makeDefaultProfileManager() }
+            guard let manager = profileManager else { throw CocoaError(.fileReadUnknown) }
             try manager.ensureMainProfile()
             profiles = try manager.getProfiles()
             profileLoadError = nil
@@ -657,13 +649,7 @@ public class ProfileViewModel: ObservableObject {
     }
 
     public func loadActiveProfile() {
-        guard let manager = profileManager else {
-            let profile = profiles.first
-            // Scope watch history and settings to this profile before the UI reads them.
-            scopeStores(to: profile)
-            self.activeProfile = profile
-            return
-        }
+        guard profileLoadError == nil, let manager = profileManager else { return }
         do {
             let profile = try manager.getActiveProfile()
             // Scope watch history and settings to this profile before the UI reads them.
