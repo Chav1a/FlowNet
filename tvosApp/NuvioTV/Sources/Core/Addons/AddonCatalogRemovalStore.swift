@@ -100,78 +100,84 @@ enum AddonCatalogRemovalStore {
         knownManifestIDs: [String: String] = [:], in settings: UserDefaults,
         isLocalEdit: Bool = true
     ) {
-        lock.lock()
-        defer { lock.unlock() }
-        let installed = Set(current.compactMap { normalized($0.url) })
-        let previousURLs = Set(previous.compactMap { normalized($0.url) })
-        let removed = previousURLs.subtracting(installed)
-        var outstanding = pending(in: settings).subtracting(installed)
-        if isLocalEdit { outstanding.formUnion(removed) }
-        if outstanding.isEmpty { settings.removeObject(forKey: pendingKey) }
-        else { settings.set(Array(outstanding), forKey: pendingKey) }
-        if installed != previousURLs {
-            settings.set(generation(in: settings) &+ 1, forKey: generationKey)
-        }
-        var value = receipts(in: settings).filter { !installed.contains($0.key) }
-        guard !removed.isEmpty || value != receipts(in: settings) else { return }
-        let rows = TVHomeCatalogOrder.snapshotRows(in: settings)
-        var identities = identities(in: settings)
-        for row in rows {
-            if let raw = row.manifestURL, let url = normalized(raw), let id = row.addonId {
-                identities[url] = id
+        TVHomeCatalogOrder.commitCatalogPreferences(in: settings) {
+            lock.lock()
+            defer { lock.unlock() }
+            let installed = Set(current.compactMap { normalized($0.url) })
+            let previousURLs = Set(previous.compactMap { normalized($0.url) })
+            let removed = previousURLs.subtracting(installed)
+            var outstanding = pending(in: settings).subtracting(installed)
+            if isLocalEdit { outstanding.formUnion(removed) }
+            if outstanding.isEmpty { settings.removeObject(forKey: pendingKey) }
+            else { settings.set(Array(outstanding), forKey: pendingKey) }
+            if installed != previousURLs {
+                settings.set(generation(in: settings) &+ 1, forKey: generationKey)
             }
+            var value = receipts(in: settings).filter { !installed.contains($0.key) }
+            guard !removed.isEmpty || value != receipts(in: settings) else { return }
+            let rows = TVHomeCatalogOrder.snapshotRows(in: settings)
+            var identities = identities(in: settings)
+            for row in rows {
+                if let raw = row.manifestURL, let url = normalized(raw), let id = row.addonId {
+                    identities[url] = id
+                }
+            }
+            for (raw, id) in knownManifestIDs {
+                if let url = normalized(raw) { identities[url] = id }
+            }
+            if let cinemeta = normalized(CinemetaCatalogRepository.cinemetaManifestURL), removed.contains(cinemeta) {
+                identities[cinemeta] = CinemetaCatalogRepository.cinemetaAddonId
+            }
+            let retainedIDs = Set(identities.filter { installed.contains($0.key) }.map(\.value))
+            for url in removed {
+                var ids = value[url] ?? Set<String>()
+                if let id = identities[url], !retainedIDs.contains(id) { ids.insert(id) }
+                value[url] = ids
+            }
+            // Another installed configuration can provide the same add-on ID.
+            for url in Array(value.keys) { value[url]?.subtract(retainedIDs) }
+            saveIdentities(identities.filter { installed.contains($0.key) }, in: settings)
+            save(value, in: settings)
+            guard !removed.isEmpty else { return }
+            purge(rows: rows, removed: context(in: settings), retainedIDs: retainedIDs, in: settings)
         }
-        for (raw, id) in knownManifestIDs {
-            if let url = normalized(raw) { identities[url] = id }
-        }
-        if let cinemeta = normalized(CinemetaCatalogRepository.cinemetaManifestURL), removed.contains(cinemeta) {
-            identities[cinemeta] = CinemetaCatalogRepository.cinemetaAddonId
-        }
-        let retainedIDs = Set(identities.filter { installed.contains($0.key) }.map(\.value))
-        for url in removed {
-            var ids = value[url] ?? Set<String>()
-            if let id = identities[url], !retainedIDs.contains(id) { ids.insert(id) }
-            value[url] = ids
-        }
-        // Another installed configuration can provide the same add-on ID.
-        for url in Array(value.keys) { value[url]?.subtract(retainedIDs) }
-        saveIdentities(identities.filter { installed.contains($0.key) }, in: settings)
-        save(value, in: settings)
-        guard !removed.isEmpty else { return }
-        purge(rows: rows, removed: context(in: settings), retainedIDs: retainedIDs, in: settings)
     }
 
     /// Generic profile settings can also contain hero/catalog selections. Apply
     /// the same removal intent after importing them, not just the catalog RPC.
     static func reconcile(in settings: UserDefaults, profileID: String? = nil) {
-        lock.lock()
-        defer { lock.unlock() }
-        if let profileID { settings.set(profileID, forKey: ProfileSettings.profileScopeKey) }
-        let removed = context(in: settings)
-        guard !removed.manifestURLs.isEmpty else { return }
-        let installed = Set(CinemetaCatalogRepository.configuredStreamAddonPreferences(in: settings).compactMap { normalized($0.url) })
-        let retainedIDs = Set(identities(in: settings).filter { installed.contains($0.key) }.map(\.value))
-        purge(rows: TVHomeCatalogOrder.snapshotRows(in: settings), removed: removed, retainedIDs: retainedIDs, in: settings)
+        TVHomeCatalogOrder.commitCatalogPreferences(in: settings) {
+            lock.lock()
+            defer { lock.unlock() }
+            if let profileID, ProfileSettings.catalogScope(for: settings) != profileID { return }
+            let removed = context(in: settings)
+            guard !removed.manifestURLs.isEmpty else { return }
+            let installed = Set(CinemetaCatalogRepository.configuredStreamAddonPreferences(in: settings).compactMap { normalized($0.url) })
+            let retainedIDs = Set(identities(in: settings).filter { installed.contains($0.key) }.map(\.value))
+            purge(rows: TVHomeCatalogOrder.snapshotRows(in: settings), removed: removed, retainedIDs: retainedIDs, in: settings)
+        }
     }
 
     /// A newly installed URL may intentionally reuse an old add-on ID. Resolve
     /// that from its actual manifest, never from its display name.
     static func didDiscover(addonID: String, manifestURL: String, in settings: UserDefaults) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let url = normalized(manifestURL),
-              CinemetaCatalogRepository.configuredStreamAddonPreferences(in: settings)
-                .contains(where: { normalized($0.url) == url }) else { return }
-        var identities = identities(in: settings)
-        if identities[url] != addonID {
-            identities[url] = addonID
-            saveIdentities(identities, in: settings)
+        TVHomeCatalogOrder.commitCatalogPreferences(in: settings) {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let url = normalized(manifestURL),
+                  CinemetaCatalogRepository.configuredStreamAddonPreferences(in: settings)
+                    .contains(where: { normalized($0.url) == url }) else { return }
+            var identities = identities(in: settings)
+            if identities[url] != addonID {
+                identities[url] = addonID
+                saveIdentities(identities, in: settings)
+            }
+            var value = receipts(in: settings)
+            let old = value
+            value.removeValue(forKey: url)
+            for source in Array(value.keys) { value[source]?.remove(addonID) }
+            if value != old { save(value, in: settings) }
         }
-        var value = receipts(in: settings)
-        let old = value
-        value.removeValue(forKey: url)
-        for source in Array(value.keys) { value[source]?.remove(addonID) }
-        if value != old { save(value, in: settings) }
     }
 
     private static func purge(

@@ -10027,7 +10027,7 @@ struct TVHomeView: View {
         let pinned = fresh.filter(\.isPinnedCollection)
         let unpinned = fresh.filter { !$0.isPinnedCollection }
         let merged = homeOrderedSections(pinned + catalogRows + unpinned)
-        TVHomeCatalogOrder.scheduleSnapshotWrite(merged)
+        TVHomeCatalogOrder.scheduleSnapshotWrite(merged, profileID: identity.profileId)
         // Compare ids *and* folder tile shapes / titles so edits like switching
         // Poster ↔ Landscape actually re-render Home (id-only checks skip them).
         let currentSignature = collectionSectionsSignature(store.sections)
@@ -12132,7 +12132,7 @@ enum TVHomeCatalogOrder {
     static let changedNotification = Notification.Name("nuvio.tv.homeCatalogOrder.changed")
     static let snapshotChangedNotification = Notification.Name("nuvio.tv.homeCatalogSnapshot.changed")
     static let forceRefreshNotification = Notification.Name("nuvio.tv.homeCatalog.forceRefresh")
-    private static let snapshotDirectoryName = "catalogSnapshots"
+    static let snapshotDirectoryName = "catalogSnapshots"
     private static let snapshotWriter = TVHomeCatalogSnapshotWriter()
     private static let snapshotPersistenceQueue = DispatchQueue(label: "nuvio.tv.catalogSnapshot.persistence", qos: .utility)
     private static let snapshotCacheLock = NSLock()
@@ -12141,6 +12141,10 @@ enum TVHomeCatalogOrder {
 
     static func waitForSnapshotPersistenceForTesting() {
         snapshotPersistenceQueue.sync {}
+    }
+
+    static func enqueueBeforeSnapshotPersistenceForTesting(_ work: @escaping @Sendable () -> Void) {
+        snapshotPersistenceQueue.async(execute: work)
     }
 
     static func invalidateSnapshotCache(for storageKey: String? = nil) {
@@ -12155,9 +12159,25 @@ enum TVHomeCatalogOrder {
         }
     }
 
-    private static func snapshotStorageKey(for settings: UserDefaults) -> String {
-        let profileID = settings.string(forKey: ProfileSettings.profileScopeKey) ?? (ProfileSettings.activeProfileID ?? "default")
-        return "homeCatalogTitles_\(profileID)"
+    static func snapshotStorageKey(for profileID: String) -> String { "homeCatalogTitles_\(profileID)" }
+
+    static func eraseProfileSnapshot(_ id: String) {
+        let key = snapshotStorageKey(for: id)
+        LargePayloadStore.remove(key: key, directory: snapshotDirectoryName)
+        invalidateSnapshotCache(for: key)
+    }
+
+    private static func catalogOwner(in settings: UserDefaults, scope: String) -> String? {
+        settings === UserDefaults.standard ? nil : scope
+    }
+
+    @discardableResult
+    static func commitCatalogPreferences(in settings: UserDefaults, _ mutation: () -> Void) -> Bool {
+        guard let scope = ProfileSettings.catalogScope(for: settings) else { return false }
+        return ProfileRetirement.commit(owner: catalogOwner(in: settings, scope: scope)) {
+            mutation()
+            return true
+        } undo: {}
     }
 
     static func cleanCatalogTitle(_ name: String, addonName: String?) -> String {
@@ -12271,10 +12291,12 @@ enum TVHomeCatalogOrder {
         HomeCatalogPayloadStore.remove(forKey: SettingsKey.homeCatalogExplicitEnabled)
         HomeCatalogPayloadStore.remove(forKey: SettingsKey.homeCatalogCustomTitles)
         HomeCatalogPayloadStore.remove(forKey: SettingsKey.homeCatalogDeleted)
-        ProfileSettings.current.removeObject(forKey: SettingsKey.homeCatalogTitles)
-        let storageKey = snapshotStorageKey(for: ProfileSettings.current)
-        LargePayloadStore.remove(key: storageKey, directory: snapshotDirectoryName)
-        invalidateSnapshotCache(for: storageKey)
+        let settings = ProfileSettings.current
+        commitCatalogPreferences(in: settings) {
+            guard let scope = ProfileSettings.catalogScope(for: settings) else { return }
+            settings.removeObject(forKey: SettingsKey.homeCatalogTitles)
+            eraseProfileSnapshot(scope)
+        }
         NotificationCenter.default.post(name: changedNotification, object: nil)
         NotificationCenter.default.post(name: snapshotChangedNotification, object: nil)
     }
@@ -12402,33 +12424,39 @@ enum TVHomeCatalogOrder {
         }
     }
 
-    private static func recordCollectionVisibility(_ id: String, isEnabled: Bool) {
-        let settings = ProfileSettings.current
-        var pending = pendingCollectionVisibility(in: settings)
-        pending[id] = isEnabled
-        savePendingCollectionVisibility(pending, in: settings)
+    @discardableResult
+    private static func recordCollectionVisibility(
+        _ id: String, isEnabled: Bool, in settings: UserDefaults = ProfileSettings.current
+    ) -> Bool {
+        commitCatalogPreferences(in: settings) {
+            var pending = pendingCollectionVisibility(in: settings)
+            pending[id] = isEnabled
+            savePendingCollectionVisibility(pending, in: settings)
+        }
     }
 
     /// A missing remote item is not an acknowledgement. Conflicting duplicate
     /// items are also left pending rather than discarding the user's choice.
     static func acknowledgeCollectionVisibility(_ remote: [(id: String, enabled: Bool)], in settings: UserDefaults) {
-        var pending = pendingCollectionVisibility(in: settings)
-        let original = pending
-        for (id, enabled) in original {
-            let matches = remote.filter { $0.id == id }
-            if !matches.isEmpty, matches.allSatisfy({ $0.enabled == enabled }) {
-                pending.removeValue(forKey: id)
+        commitCatalogPreferences(in: settings) {
+            var pending = pendingCollectionVisibility(in: settings)
+            let original = pending
+            for (id, enabled) in original {
+                let matches = remote.filter { $0.id == id }
+                if !matches.isEmpty, matches.allSatisfy({ $0.enabled == enabled }) {
+                    pending.removeValue(forKey: id)
+                }
             }
+            if pending != original { savePendingCollectionVisibility(pending, in: settings) }
         }
-        if pending != original { savePendingCollectionVisibility(pending, in: settings) }
     }
 
     /// Remote visibility plus local choices not yet acknowledged by the account.
-    static func disabledCollectionIds() -> Set<String> {
-        let data = HomeCatalogPayloadStore.data(forKey: SettingsKey.homeCollectionDisabled)
+    static func disabledCollectionIds(in settings: UserDefaults = ProfileSettings.current) -> Set<String> {
+        let data = HomeCatalogPayloadStore.data(forKey: SettingsKey.homeCollectionDisabled, in: settings)
         let keys = data.flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
         var disabled = Set(keys)
-        for (id, enabled) in pendingCollectionVisibility() {
+        for (id, enabled) in pendingCollectionVisibility(in: settings) {
             if enabled { disabled.remove(id) } else { disabled.insert(id) }
         }
         return disabled
@@ -12539,9 +12567,9 @@ enum TVHomeCatalogOrder {
     /// a non-main actor. The caller only builds the small row descriptor array;
     /// UserDefaults I/O, JSON serialization, and notification delivery happen
     /// after a quiet period so a catalog response cannot block focus/layout.
-    static func scheduleSnapshotWrite(_ sections: [TVHomeSection]) {
+    static func scheduleSnapshotWrite(_ sections: [TVHomeSection], profileID: String) {
         let rows = makeSnapshotRows(from: sections)
-        schedulePrecomputedSnapshotWrite(rows, profileID: ProfileSettings.activeProfileID)
+        schedulePrecomputedSnapshotWrite(rows, profileID: profileID)
     }
 
     static func schedulePrecomputedSnapshotWrite(_ rows: [SnapshotRow], profileID: String?) {
@@ -12553,16 +12581,17 @@ enum TVHomeCatalogOrder {
     /// Batches multiple add-on snapshot row updates into a single snapshot write,
     /// avoiding repeated disk writes, settings version bumps, and sync pushes.
     static func batchReplaceSnapshotRows(
-        _ updates: [(addonID: String, addonName: String, additions: [SnapshotRow])]
+        _ updates: [(addonID: String, addonName: String, additions: [SnapshotRow])],
+        in settings: UserDefaults = ProfileSettings.current
     ) {
         guard !updates.isEmpty else { return }
         for update in updates {
             if let url = update.additions.compactMap(\.manifestURL).first {
-                AddonCatalogRemovalStore.didDiscover(addonID: update.addonID, manifestURL: url, in: ProfileSettings.current)
+                AddonCatalogRemovalStore.didDiscover(addonID: update.addonID, manifestURL: url, in: settings)
             }
         }
-        let current = snapshotRows()
-        let deleted = deletedCatalogKeys()
+        let current = snapshotRows(in: settings)
+        let deleted = deletedCatalogKeys(in: settings)
 
         var rows = current
         for update in updates {
@@ -12581,7 +12610,7 @@ enum TVHomeCatalogOrder {
         }
 
         guard rows != current else { return }
-        writeSnapshotRows(rows)
+        writeSnapshotRows(rows, in: settings)
     }
 
     /// Replaces one add-on's rows with the catalogs that actually returned
@@ -12590,12 +12619,15 @@ enum TVHomeCatalogOrder {
     static func replaceSnapshotRows(
         forAddonID addonID: String,
         addonName: String,
-        with additions: [SnapshotRow]
+        with additions: [SnapshotRow],
+        in settings: UserDefaults = ProfileSettings.current
     ) {
-        batchReplaceSnapshotRows([(addonID: addonID, addonName: addonName, additions: additions)])
+        batchReplaceSnapshotRows([(addonID: addonID, addonName: addonName, additions: additions)], in: settings)
     }
 
     static func writeSnapshotRows(_ rows: [SnapshotRow], in settings: UserDefaults = ProfileSettings.current) {
+        guard let scope = ProfileSettings.catalogScope(for: settings) else { return }
+        let owner = catalogOwner(in: settings, scope: scope)
         TVHomeDebugTrace.measure("TVHomeCatalogOrder.writeSnapshotRows count=\(rows.count)") {
             let deleted = deletedCatalogKeys(in: settings)
             let removed = AddonCatalogRemovalStore.context(in: settings)
@@ -12608,62 +12640,74 @@ enum TVHomeCatalogOrder {
                 return true
             }
             let uniqueRows = uniqueSnapshotRows(filteredRows)
-            let storageKey = snapshotStorageKey(for: settings)
+            let storageKey = snapshotStorageKey(for: scope)
             let removalGeneration = AddonCatalogRemovalStore.generation(in: settings)
 
             // Synchronously update in-memory row cache under lock so immediate callers/reads reflect changes
-            snapshotCacheLock.withLock {
-                snapshotCacheRows[storageKey] = uniqueRows
-            }
+            guard ProfileRetirement.commit(owner: owner, write: {
+                snapshotCacheLock.withLock { snapshotCacheRows[storageKey] = uniqueRows }
+                return true
+            }, undo: {}) else { return }
 
-            // Serial persistence stops an older write landing after cleanup.
+            // The queue admits the actual write, even if it was scheduled before retirement.
             snapshotPersistenceQueue.async {
-                guard AddonCatalogRemovalStore.generation(in: settings) == removalGeneration else { return }
-                let removedNow = AddonCatalogRemovalStore.context(in: settings)
-                let payload = uniqueRows.filter { !removedNow.removes($0) }.map { row -> [String: String] in
-                    var entry = ["id": row.id, "title": row.title]
-                    if let addonName = row.addonName { entry["addon"] = addonName }
-                    if let addonId = row.addonId { entry["addonId"] = addonId }
-                    if let contentType = row.contentType { entry["type"] = contentType }
-                    if let catalogId = row.catalogId { entry["catalogId"] = catalogId }
-                    if let manifestURL = row.manifestURL { entry["manifestURL"] = manifestURL }
-                    if let manifestShowInHome = row.manifestShowInHome {
-                        entry["manifestShowInHome"] = manifestShowInHome ? "true" : "false"
+                ProfileRetirement.commit(owner: owner) {
+                    guard AddonCatalogRemovalStore.generation(in: settings) == removalGeneration else { return false }
+                    let removedNow = AddonCatalogRemovalStore.context(in: settings)
+                    let payload = uniqueRows.filter { !removedNow.removes($0) }.map { row -> [String: String] in
+                        var entry = ["id": row.id, "title": row.title]
+                        if let addonName = row.addonName { entry["addon"] = addonName }
+                        if let addonId = row.addonId { entry["addonId"] = addonId }
+                        if let contentType = row.contentType { entry["type"] = contentType }
+                        if let catalogId = row.catalogId { entry["catalogId"] = catalogId }
+                        if let manifestURL = row.manifestURL { entry["manifestURL"] = manifestURL }
+                        if let manifestShowInHome = row.manifestShowInHome {
+                            entry["manifestShowInHome"] = manifestShowInHome ? "true" : "false"
+                        }
+                        if let settingsKey = row.settingsKey { entry["key"] = settingsKey }
+                        if let posterShape = row.posterShape { entry["posterShape"] = posterShape }
+                        return entry
                     }
-                    if let settingsKey = row.settingsKey { entry["key"] = settingsKey }
-                    if let posterShape = row.posterShape { entry["posterShape"] = posterShape }
-                    return entry
-                }
-                guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
-                let isSameAsCached: Bool = snapshotCacheLock.withLock {
-                    snapshotCacheData[storageKey] == data
-                }
-                if isSameAsCached {
-                    removeLegacySnapshotTitles(in: settings)
-                    return
-                }
+                    guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return false }
+                    let isSameAsCached: Bool = snapshotCacheLock.withLock {
+                        snapshotCacheData[storageKey] == data
+                    }
+                    if isSameAsCached {
+                        removeLegacySnapshotTitles(in: settings)
+                        return true
+                    }
 
-                let existing = LargePayloadStore.read(key: storageKey, directory: snapshotDirectoryName)
-                if existing != data {
-                    if LargePayloadStore.write(data, key: storageKey, directory: snapshotDirectoryName) {
+                    let existing = LargePayloadStore.read(key: storageKey, directory: snapshotDirectoryName)
+                    if existing != data {
+                        guard LargePayloadStore.write(data, key: storageKey, directory: snapshotDirectoryName) else { return false }
+                        removeLegacySnapshotTitles(in: settings)
+                        snapshotCacheLock.withLock {
+                            snapshotCacheData[storageKey] = data
+                        }
+                        postSnapshotChangedNotification()
+                    } else {
+                        snapshotCacheLock.withLock {
+                            snapshotCacheData[storageKey] = data
+                        }
                         removeLegacySnapshotTitles(in: settings)
                     }
-                    snapshotCacheLock.withLock {
-                        snapshotCacheData[storageKey] = data
-                    }
-                    postSnapshotChangedNotification()
-                } else {
-                    snapshotCacheLock.withLock {
-                        snapshotCacheData[storageKey] = data
-                    }
-                    removeLegacySnapshotTitles(in: settings)
-                }
+                    return true
+                } undo: {}
             }
         }
     }
 
     static func snapshotRows(in settings: UserDefaults = ProfileSettings.current) -> [SnapshotRow] {
-        let storageKey = snapshotStorageKey(for: settings)
+        guard let scope = ProfileSettings.catalogScope(for: settings) else { return [] }
+        var rows: [SnapshotRow] = []
+        let kept = ProfileRetirement.commit(owner: catalogOwner(in: settings, scope: scope)) {
+            rows = loadSnapshotRows(in: settings, storageKey: snapshotStorageKey(for: scope))
+            return true
+        } undo: {}
+        return kept ? rows : []
+    }
+
+    private static func loadSnapshotRows(in settings: UserDefaults, storageKey: String) -> [SnapshotRow] {
         let cached = snapshotCacheLock.withLock {
             snapshotCacheRows[storageKey]
         }
@@ -13001,22 +13045,22 @@ enum TVHomeCatalogOrder {
     }
 
     /// Also used before Home has recorded a snapshot for a newly added collection.
-    static func setCollectionEnabled(_ id: String, isEnabled: Bool) {
+    static func setCollectionEnabled(_ id: String, isEnabled: Bool, in settings: UserDefaults = ProfileSettings.current) {
         guard !id.isEmpty else { return }
-        recordCollectionVisibility(id, isEnabled: isEnabled)
-        var ids = disabledCollectionIds()
+        guard recordCollectionVisibility(id, isEnabled: isEnabled, in: settings) else { return }
+        var ids = disabledCollectionIds(in: settings)
         if isEnabled { ids.remove(id) } else { ids.insert(id) }
         if isEnabled {
             // The collection manager can restore a row even after Home Catalogs
             // deleted its snapshot entry. Remove only this collection's marker
             // so the next Home snapshot can record the restored row again.
             let key = TVHomeSection.collectionIdPrefix + id
-            var deleted = deletedCatalogKeys()
+            var deleted = deletedCatalogKeys(in: settings)
             if deleted.remove(key) != nil {
-                persist(deleted, forKey: SettingsKey.homeCatalogDeleted)
+                persist(deleted, forKey: SettingsKey.homeCatalogDeleted, in: settings)
             }
         }
-        persist(ids, forKey: SettingsKey.homeCollectionDisabled)
+        persist(ids, forKey: SettingsKey.homeCollectionDisabled, in: settings)
         NotificationCenter.default.post(name: changedNotification, object: nil)
     }
 
@@ -13064,7 +13108,9 @@ enum TVHomeCatalogOrder {
         NotificationCenter.default.post(name: snapshotChangedNotification, object: nil)
     }
 
-    private static func persist(_ keys: Set<String>, forKey key: String) {
+    private static func persist(
+        _ keys: Set<String>, forKey key: String, in settings: UserDefaults = ProfileSettings.current
+    ) {
         guard let data = try? JSONEncoder().encode(Array(keys).sorted()) else { return }
         let usesFileStorage = [
             SettingsKey.homeCatalogOrder,
@@ -13076,9 +13122,9 @@ enum TVHomeCatalogOrder {
             SettingsKey.homeCatalogDeleted
         ].contains(key)
         if usesFileStorage {
-            _ = HomeCatalogPayloadStore.write(data, forKey: key)
+            _ = HomeCatalogPayloadStore.write(data, forKey: key, in: settings)
         } else {
-            ProfileSettings.current.set(data, forKey: key)
+            commitCatalogPreferences(in: settings) { settings.set(data, forKey: key) }
         }
     }
 }
@@ -13117,6 +13163,7 @@ private actor TVHomeCatalogSnapshotWriter {
         guard profileID == ProfileSettings.activeProfileID else { return }
 
         let settings = ProfileSettings.store(for: profileID)
+        guard profileID == nil || settings !== UserDefaults.standard else { return }
         let merged = TVHomeCatalogOrder.mergedSnapshotRows(
             current: rows,
             previous: TVHomeCatalogOrder.snapshotRows(in: settings)

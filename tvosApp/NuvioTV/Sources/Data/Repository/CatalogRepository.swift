@@ -1256,7 +1256,8 @@ final class CinemetaCatalogRepository: CatalogRepository {
                 showType: showType,
                 customTitles: customTitles,
                 deletedCatalogKeys: deletedCatalogKeys,
-                homeVisibility: homeVisibility
+                homeVisibility: homeVisibility,
+                profileID: activeProfileID
             ) {
                 plans.append(plan)
             }
@@ -1406,7 +1407,8 @@ final class CinemetaCatalogRepository: CatalogRepository {
         showType: Bool,
         customTitles: [String: String],
         deletedCatalogKeys: Set<String>,
-        homeVisibility: TVHomeCatalogOrder.HomeVisibilityContext
+        homeVisibility: TVHomeCatalogOrder.HomeVisibilityContext,
+        profileID: String?
     ) -> AddonHomeProviderPlan? {
         guard manifest.id != Self.cinemetaAddonId else { return nil }
         let addonDisplayName = Self.streamAddonDisplayName(for: manifestURL, manifestName: manifest.displayName)
@@ -1447,11 +1449,15 @@ final class CinemetaCatalogRepository: CatalogRepository {
                 posterShape: catalog.posterShape
             )
         }
-        TVHomeCatalogOrder.replaceSnapshotRows(
-            forAddonID: manifest.id,
-            addonName: addonDisplayName,
-            with: registeredRows
-        )
+        let settings = ProfileSettings.store(for: profileID)
+        if profileID == nil || settings !== UserDefaults.standard {
+            TVHomeCatalogOrder.replaceSnapshotRows(
+                forAddonID: manifest.id,
+                addonName: addonDisplayName,
+                with: registeredRows,
+                in: settings
+            )
+        }
         guard Self.isAddonVisibleOnHome(id: manifest.id, name: addonDisplayName) else { return nil }
 
         let eligible = manifestEligible.filter { catalog in
@@ -1548,7 +1554,8 @@ final class CinemetaCatalogRepository: CatalogRepository {
                     showType: showType,
                     customTitles: customTitles,
                     deletedCatalogKeys: deletedCatalogKeys,
-                    homeVisibility: homeVisibility
+                    homeVisibility: homeVisibility,
+                    profileID: activeProfileID
                 ) else { continue }
                 sectionsByManifest[event.index] = addonHomeRowSections(for: plan)
                 didPublish = true

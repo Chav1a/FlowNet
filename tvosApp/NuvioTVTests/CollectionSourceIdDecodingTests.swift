@@ -92,12 +92,13 @@ final class CollectionsExportFileTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    func testExportUsesCacheURLAndRoundTripsUnknownMetadata() throws {
+    func testLegacyCacheExportPreservesUnknownMetadataOnImport() throws {
         let data = Data(#"[{"id":"one","title":"One","extra":{"nested":[1,"keep"]}}]"#.utf8)
         let expectedURL = caches.appendingPathComponent("nuvio-collections.json")
 
         XCTAssertEqual(LocalCollectionsExportFile.primaryURL(cachesDirectory: caches), expectedURL)
-        try LocalCollectionsExportFile.write(data, cachesDirectory: caches)
+        try FileManager.default.createDirectory(at: caches, withIntermediateDirectories: true)
+        try data.write(to: expectedURL)
         let rows = try XCTUnwrap(LocalCollectionsExportFile.parse(LocalCollectionsExportFile.read(
             cachesDirectory: caches,
             documentsDirectory: documents

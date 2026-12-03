@@ -661,7 +661,10 @@ struct LayoutDiscoverySettingsView: View {
                 title: L10n.string("tmdb_collections_title", fallback: "Collections"),
                 subtitle: L10n.string("tvos_settings_group_catalogs_into_folders_on_your_home_screen", fallback: "Group catalogs into folders on your home screen")
             ) {
-                CollectionsSettingsSection(accentColor: accentColor)
+                if let profileID = CollectionsStore.activeProfileId {
+                    CollectionsSettingsSection(accentColor: accentColor, profileID: profileID)
+                        .id(profileID)
+                }
             }
             .modifier(ClearPresentationBackgroundIfAvailable())
         }

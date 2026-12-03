@@ -559,6 +559,115 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertTrue(ProfileRetirement.isRetired(kids))
     }
 
+    func testQueuedHomeAndCollectionWritesCannotRecreateSweptData() async throws {
+        let owner = profile(), sibling = profile()
+        let settings = ProfileSettings.store(for: owner)
+        let siblingSettings = ProfileSettings.store(for: sibling)
+        let order = SettingsKey.homeCatalogOrder
+        let saved = Data(#"["saved"]"#.utf8)
+        let exported = Data(#"[{"id":"sibling","title":"Sibling"}]"#.utf8)
+        let collections = [["id": "kids", "title": "Kids"]]
+        let siblingCollections = [["id": "sibling", "title": "Sibling"]]
+        let legacyOwnerKey = "\(CollectionsStore.baseKey).\(owner)"
+        let legacySiblingKey = "\(CollectionsStore.baseKey).\(sibling)"
+        defer {
+            for id in [owner, sibling] {
+                CollectionsStore.eraseProfile(id)
+                HomeCatalogPayloadStore.removeAll(in: ProfileSettings.store(for: id), profileID: id)
+                TVHomeCatalogOrder.eraseProfileSnapshot(id)
+                LargePayloadStore.remove(key: id, directory: LocalCollectionsExportFile.storageDirectoryName)
+                UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(id)")
+            }
+        }
+
+        XCTAssertTrue(HomeCatalogPayloadStore.writeBatch([order: saved], in: settings))
+        XCTAssertTrue(HomeCatalogPayloadStore.write(saved, forKey: order, in: siblingSettings))
+        XCTAssertFalse(HomeCatalogPayloadStore.writeBatch([order: Data("[]".utf8)], in: settings, profileID: sibling))
+        CollectionsStore.saveLocalEdit(collections, profileID: owner)
+        CollectionsStore.saveLocalEdit(siblingCollections, profileID: sibling)
+        UserDefaults.standard.set(Data("[]".utf8), forKey: legacyOwnerKey)
+        UserDefaults.standard.set(exported, forKey: legacySiblingKey)
+        XCTAssertEqual(CollectionsStore.rawCollections(profileID: owner).first?["id"] as? String, "kids")
+        CollectionSidebarPreferences.setEnabled(true, collectionID: "kids", profileID: owner)
+        CollectionSidebarPreferences.setEnabled(true, collectionID: "sibling", profileID: sibling)
+        try LocalCollectionsExportFile.write(saved, profileID: owner)
+        try LocalCollectionsExportFile.write(exported, profileID: sibling)
+        let queueHeld = expectation(description: "Home snapshot queue is held")
+        let resume = DispatchSemaphore(value: 0)
+        defer { resume.signal() }
+        TVHomeCatalogOrder.enqueueBeforeSnapshotPersistenceForTesting {
+            queueHeld.fulfill()
+            _ = resume.wait(timeout: .now() + 10)
+        }
+        await fulfillment(of: [queueHeld], timeout: 5)
+        TVHomeCatalogOrder.writeSnapshotRows([.init(id: "queued", title: "Queued")], in: settings)
+        XCTAssertEqual(TVHomeCatalogOrder.snapshotRows(in: settings).map(\.id), ["queued"])
+
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: memoryKeychain([]), settingsDomain: { _ in [:] })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        resume.signal()
+        TVHomeCatalogOrder.waitForSnapshotPersistenceForTesting()
+
+        // The captured suite and owner both outlive retirement.
+        XCTAssertFalse(HomeCatalogPayloadStore.writeBatch([order: saved], in: settings))
+        CollectionsStore.saveLocalEdit(collections, profileID: owner)
+        CollectionSidebarPreferences.setEnabled(true, collectionID: "late", profileID: owner)
+        XCTAssertThrowsError(try LocalCollectionsExportFile.write(saved, profileID: owner))
+        XCTAssertEqual(ProfileDataEraser.ownedPayloads(profileID: owner)?.isEmpty, true)
+        XCTAssertTrue(TVHomeCatalogOrder.snapshotRows(in: settings).isEmpty)
+        XCTAssertTrue(CollectionSidebarPreferences.collectionIDs(profileID: owner).isEmpty)
+        XCTAssertNil(UserDefaults.standard.object(forKey: legacyOwnerKey))
+        XCTAssertEqual(UserDefaults.standard.data(forKey: legacySiblingKey), exported)
+        XCTAssertEqual(CollectionsStore.rawCollections(profileID: sibling).first?["id"] as? String, "sibling")
+        XCTAssertEqual(HomeCatalogPayloadStore.data(forKey: order, in: siblingSettings), saved)
+        XCTAssertEqual(CollectionSidebarPreferences.collectionIDs(profileID: sibling), ["sibling"])
+        XCTAssertEqual(try LocalCollectionsExportFile.read(profileID: sibling), exported)
+    }
+
+    func testCatalogInspectionFailureOrResidueKeepsRetirementPending() async {
+        let owner = profile()
+        let directory = HomeCatalogPayloadStore.directoryName
+        let key = HomeCatalogPayloadStore.ownedKey(for: owner)
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        let empty = memoryKeychain([])
+        await ProfileDataEraser.sweepRetiredProfiles(
+            keychain: empty, payloadKeys: { $0 == directory ? nil : [] }, settingsDomain: { _ in [:] }
+        )
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
+        await ProfileDataEraser.sweepRetiredProfiles(
+            keychain: empty, payloadKeys: { $0 == directory ? [key] : [] }, settingsDomain: { _ in [:] }
+        )
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: empty, settingsDomain: { _ in [:] })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+    }
+
+    func testCatalogAndCollectionsWritesFailClosedWhenAuthorityIsUnreadable() throws {
+        let owner = profile()
+        let settings = ProfileSettings.store(for: owner)
+        let order = SettingsKey.homeCatalogOrder
+        let legacy = Data(#"["keep"]"#.utf8)
+        settings.set(legacy, forKey: order)
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(owner)")
+            TVHomeCatalogOrder.eraseProfileSnapshot(owner)
+            CollectionsStore.eraseProfile(owner)
+        }
+        try Data("invalid".utf8).write(to: registry)
+        ProfileRetirement.reloadForTesting()
+
+        XCTAssertFalse(HomeCatalogPayloadStore.writeBatch([order: Data("[]".utf8)], in: settings))
+        XCTAssertFalse(HomeCatalogPayloadStore.migrateLegacyPreferences(in: settings, profileID: owner))
+        TVHomeCatalogOrder.writeSnapshotRows([.init(id: "blocked", title: "Blocked")], in: settings)
+        TVHomeCatalogOrder.waitForSnapshotPersistenceForTesting()
+        CollectionsStore.saveLocalEdit([], profileID: owner)
+        CollectionSidebarPreferences.setEnabled(true, collectionID: "blocked", profileID: owner)
+        XCTAssertEqual(settings.data(forKey: order), legacy)
+        XCTAssertEqual(ProfileDataEraser.ownedPayloads(profileID: owner)?.isEmpty, true)
+        XCTAssertTrue(CollectionSidebarPreferences.collectionIDs(profileID: owner).isEmpty)
+    }
+
     private func snapshotURL(for id: String, at location: FileManager.SearchPathDirectory) throws -> URL {
         let base = try XCTUnwrap(FileManager.default.urls(for: location, in: .userDomainMask).first)
         let parent = location == .documentDirectory ? base : base.appendingPathComponent("Nuvio", isDirectory: true)

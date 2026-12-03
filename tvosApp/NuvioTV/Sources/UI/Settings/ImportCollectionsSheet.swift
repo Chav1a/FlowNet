@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ImportCollectionsSheet: View {
     let accentColor: Color
+    let profileID: String
     let onImport: ([[String: Any]]) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -145,7 +146,7 @@ struct ImportCollectionsSheet: View {
     private func loadLocalExport() {
         statusNote = nil
         do {
-            let data = try LocalCollectionsExportFile.read()
+            let data = try LocalCollectionsExportFile.read(profileID: profileID)
             guard let rows = LocalCollectionsExportFile.parse(data) else {
                 loadedRows = nil
                 errorMessage = "Export file is not valid collections JSON"

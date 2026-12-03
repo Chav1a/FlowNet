@@ -479,7 +479,10 @@ struct AddonsSettingsSection: View {
         }
 
         if !pendingRowUpdates.isEmpty, !Task.isCancelled, ProfileSettings.activeProfileID == activeProfileID {
-            TVHomeCatalogOrder.batchReplaceSnapshotRows(pendingRowUpdates)
+            let settings = ProfileSettings.store(for: activeProfileID)
+            if activeProfileID == nil || settings !== UserDefaults.standard {
+                TVHomeCatalogOrder.batchReplaceSnapshotRows(pendingRowUpdates, in: settings)
+            }
         }
     }
 

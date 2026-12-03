@@ -6393,10 +6393,6 @@ enum CollectionsStore {
         }
     }
 
-    private static var storageKey: String {
-        storageKey(for: activeProfileId)
-    }
-
     private static func storageKey(for profileId: String?) -> String {
         guard let id = profileId, !id.isEmpty else { return baseKey }
         return "\(baseKey).\(id)"
@@ -6428,12 +6424,14 @@ enum CollectionsStore {
         cacheLock.lock()
         defer { cacheLock.unlock() }
 
-        let key = storageKey
+        let owner = _activeProfileId
+        guard !ProfileRetirement.isRetired(owner) else { return [] }
+        let key = storageKey(for: owner)
         if let cached = cachedCollections[key] {
             return cached
         }
 
-        let rows = rawCollections()
+        let rows = rawCollections(profileID: owner)
         let result = rows.compactMap { row -> NuvioCollection? in
             guard let data = try? JSONSerialization.data(withJSONObject: row) else { return nil }
             do {
@@ -6452,11 +6450,18 @@ enum CollectionsStore {
     /// The stored blob as untyped JSON dictionaries. Local edits mutate these
     /// dicts instead of the typed models so fields only the Android app knows
     /// (view modes, tile shapes, TMDB sources, …) survive the round-trip.
-    static func rawCollections() -> [[String: Any]] {
+    static func rawCollections(profileID: String? = CollectionsStore.activeProfileId) -> [[String: Any]] {
         cacheLock.lock()
         defer { cacheLock.unlock() }
+        var rows: [[String: Any]] = []
+        let admitted = ProfileRetirement.commit(owner: profileID) {
+            rows = loadRawCollections(forKey: storageKey(for: profileID))
+            return true
+        } undo: {}
+        return admitted ? rows : []
+    }
 
-        let key = storageKey
+    private static func loadRawCollections(forKey key: String) -> [[String: Any]] {
         if let cached = cachedRaw[key] {
             return cached
         }
@@ -6973,7 +6978,7 @@ enum CollectionsStore {
 
     /// Persists a local edit. Accepts a partial decode so one odd row does not
     /// block saving the rest of the list.
-    static func saveLocalEdit(_ raw: [[String: Any]]) {
+    static func saveLocalEdit(_ raw: [[String: Any]], profileID: String? = CollectionsStore.activeProfileId) {
         guard let data = try? JSONSerialization.data(withJSONObject: raw) else { return }
         let decoded = raw.compactMap { row -> NuvioCollection? in
             guard let item = try? JSONSerialization.data(withJSONObject: row) else { return nil }
@@ -6983,13 +6988,20 @@ enum CollectionsStore {
             print("CollectionsStore.saveLocalEdit: refused — no decodable collections")
             return
         }
-        cacheLock.lock()
-        let key = storageKey
-        _ = writeData(data, forKey: key)
-        cachedRaw[key] = raw
-        cachedCollections[key] = decoded
-        cacheLock.unlock()
-        postChangedNotification()
+        let saved = ProfileRetirement.commit(owner: profileID) {
+            cacheLock.lock()
+            defer { cacheLock.unlock() }
+            let key = storageKey(for: profileID)
+            guard writeData(data, forKey: key) else { return false }
+            cachedRaw[key] = raw
+            cachedCollections[key] = decoded
+            return true
+        } undo: {}
+        if saved { postChangedNotification() }
+    }
+
+    static func hasLegacyPreferences(for profileID: String) -> Bool {
+        UserDefaults.standard.object(forKey: storageKey(for: profileID)) != nil
     }
 
     /// Deletes one profile's collections, leaving every other profile alone.
@@ -7475,9 +7487,7 @@ enum LargePayloadStore {
         purgeLegacyOversizedPreferences(in: .standard)
         let profileIds = ["guest", "default", "1", "2", "3", "4", "5", "6"]
         for id in profileIds {
-            if let suite = UserDefaults(suiteName: "nuvio.tv.profile.settings.\(id)") {
-                purgeLegacyOversizedPreferences(in: suite)
-            }
+            ProfileSettings.commitPreferences(for: id) { purgeLegacyOversizedPreferences(in: $0) }
         }
     }
 
@@ -7558,7 +7568,7 @@ enum LargePayloadStore {
 /// File-backed storage for the profile's Home catalog layout payloads.
 /// Legacy UserDefaults values are removed only after a durable file copy exists.
 enum HomeCatalogPayloadStore {
-    private static let directoryName = "homeCatalogSettings"
+    static let directoryName = "homeCatalogSettings"
     private static let snapshotKeyPrefix = "homeCatalogSnapshot_"
     private static let payloadKeys = [
         SettingsKey.homeCatalogOrder,
@@ -7582,40 +7592,45 @@ enum HomeCatalogPayloadStore {
         in settings: UserDefaults = ProfileSettings.current,
         profileID: String? = nil
     ) -> Data? {
-        var legacyToRemove: String?
-        var scopeForInvalidation: String?
-        let result: Data? = {
-            lock.lock()
-            defer { lock.unlock() }
+        guard let scope = profileScope(in: settings, profileID: profileID) else { return nil }
+        var value: Data?
+        let kept = ProfileRetirement.commit(owner: owner(for: scope)) {
+            var legacyToRemove: String?
+            var scopeForInvalidation: String?
+            let result: Data? = {
+                lock.lock()
+                defer { lock.unlock() }
 
-            let scope = profileScope(in: settings, profileID: profileID)
-            var snapshot = loadSnapshot(for: scope)
-            let stored = snapshot.values[key]
-            if let legacy = settings.data(forKey: key) {
-                if stored != legacy {
-                    snapshot.values[key] = legacy
-                    if writeSnapshot(snapshot, for: scope) {
-                        legacyToRemove = key
-                        scopeForInvalidation = scope
+                var snapshot = loadSnapshot(for: scope)
+                let stored = snapshot.values[key]
+                if let legacy = settings.data(forKey: key) {
+                    if stored != legacy {
+                        snapshot.values[key] = legacy
+                        if writeSnapshot(snapshot, for: scope) {
+                            legacyToRemove = key
+                            scopeForInvalidation = scope
+                        }
+                        return legacy
                     }
+                    legacyToRemove = key
                     return legacy
                 }
-                legacyToRemove = key
-                return legacy
-            }
 
-            return stored
-        }()
+                return stored
+            }()
 
-        if let keyToRemove = legacyToRemove {
-            settings.removeObject(forKey: keyToRemove)
-            if let scope = scopeForInvalidation {
-                lock.lock()
-                invalidateCustomTitlesCache(for: keyToRemove, scope: scope)
-                lock.unlock()
+            if let keyToRemove = legacyToRemove {
+                settings.removeObject(forKey: keyToRemove)
+                if let scope = scopeForInvalidation {
+                    lock.lock()
+                    invalidateCustomTitlesCache(for: keyToRemove, scope: scope)
+                    lock.unlock()
+                }
             }
-        }
-        return result
+            value = result
+            return true
+        } undo: {}
+        return kept ? value : nil
     }
 
     /// Returns true when the value is already durable or the new bytes reached disk.
@@ -7626,27 +7641,29 @@ enum HomeCatalogPayloadStore {
         in settings: UserDefaults = ProfileSettings.current,
         profileID: String? = nil
     ) -> Bool {
-        let (success, shouldRemove) = { () -> (Bool, Bool) in
-            lock.lock()
-            defer { lock.unlock() }
+        guard let scope = profileScope(in: settings, profileID: profileID) else { return false }
+        return ProfileRetirement.commit(owner: owner(for: scope)) {
+            let (success, shouldRemove) = { () -> (Bool, Bool) in
+                lock.lock()
+                defer { lock.unlock() }
 
-            let scope = profileScope(in: settings, profileID: profileID)
-            var snapshot = loadSnapshot(for: scope)
-            let legacy = settings.data(forKey: key)
-            if snapshot.values[key] == data, (legacy == nil || legacy == data) {
-                return (true, legacy != nil)
+                var snapshot = loadSnapshot(for: scope)
+                let legacy = settings.data(forKey: key)
+                if snapshot.values[key] == data, (legacy == nil || legacy == data) {
+                    return (true, legacy != nil)
+                }
+
+                snapshot.values[key] = data
+                guard writeSnapshot(snapshot, for: scope) else { return (false, false) }
+                invalidateCustomTitlesCache(for: key, scope: scope)
+                return (true, true)
+            }()
+
+            if shouldRemove {
+                settings.removeObject(forKey: key)
             }
-
-            snapshot.values[key] = data
-            guard writeSnapshot(snapshot, for: scope) else { return (false, false) }
-            invalidateCustomTitlesCache(for: key, scope: scope)
-            return (true, true)
-        }()
-
-        if shouldRemove {
-            settings.removeObject(forKey: key)
-        }
-        return success
+            return success
+        } undo: {}
     }
 
     /// Writes related catalog blobs as one atomic file replacement.
@@ -7656,36 +7673,38 @@ enum HomeCatalogPayloadStore {
         in settings: UserDefaults = ProfileSettings.current,
         profileID: String? = nil
     ) -> Bool {
-        let (success, keysToRemove) = { () -> (Bool, [String]) in
-            lock.lock()
-            defer { lock.unlock() }
+        guard let scope = profileScope(in: settings, profileID: profileID) else { return false }
+        return ProfileRetirement.commit(owner: owner(for: scope)) {
+            let (success, keysToRemove) = { () -> (Bool, [String]) in
+                lock.lock()
+                defer { lock.unlock() }
 
-            let scope = profileScope(in: settings, profileID: profileID)
-            var snapshot = loadSnapshot(for: scope)
-            let didChange = values.contains { entry in
-                let legacy = settings.data(forKey: entry.key)
-                return snapshot.values[entry.key] != entry.value
-                    || (legacy != nil && legacy != entry.value)
-            }
-            if didChange {
-                for (key, value) in values {
-                    snapshot.values[key] = value
+                var snapshot = loadSnapshot(for: scope)
+                let didChange = values.contains { entry in
+                    let legacy = settings.data(forKey: entry.key)
+                    return snapshot.values[entry.key] != entry.value
+                        || (legacy != nil && legacy != entry.value)
                 }
-                guard writeSnapshot(snapshot, for: scope) else { return (false, []) }
-            }
+                if didChange {
+                    for (key, value) in values {
+                        snapshot.values[key] = value
+                    }
+                    guard writeSnapshot(snapshot, for: scope) else { return (false, []) }
+                }
 
-            for key in values.keys {
-                invalidateCustomTitlesCache(for: key, scope: scope)
-            }
-            return (true, Array(values.keys))
-        }()
+                for key in values.keys {
+                    invalidateCustomTitlesCache(for: key, scope: scope)
+                }
+                return (true, Array(values.keys))
+            }()
 
-        if success {
-            for key in keysToRemove {
-                settings.removeObject(forKey: key)
+            if success {
+                for key in keysToRemove {
+                    settings.removeObject(forKey: key)
+                }
             }
-        }
-        return success
+            return success
+        } undo: {}
     }
 
     static func remove(
@@ -7693,65 +7712,71 @@ enum HomeCatalogPayloadStore {
         in settings: UserDefaults = ProfileSettings.current,
         profileID: String? = nil
     ) {
-        let shouldRemoveLegacy = { () -> Bool in
-            lock.lock()
-            defer { lock.unlock() }
+        guard let scope = profileScope(in: settings, profileID: profileID) else { return }
+        ProfileRetirement.commit(owner: owner(for: scope)) {
+            let shouldRemoveLegacy = { () -> Bool in
+                lock.lock()
+                defer { lock.unlock() }
 
-            let scope = profileScope(in: settings, profileID: profileID)
-            var snapshot = loadSnapshot(for: scope)
-            if snapshot.values.removeValue(forKey: key) != nil,
-               !writeSnapshot(snapshot, for: scope) {
-                return false
+                var snapshot = loadSnapshot(for: scope)
+                if snapshot.values.removeValue(forKey: key) != nil,
+                   !writeSnapshot(snapshot, for: scope) {
+                    return false
+                }
+                invalidateCustomTitlesCache(for: key, scope: scope)
+                return true
+            }()
+
+            if shouldRemoveLegacy {
+                settings.removeObject(forKey: key)
             }
-            invalidateCustomTitlesCache(for: key, scope: scope)
-            return true
-        }()
-
-        if shouldRemoveLegacy {
-            settings.removeObject(forKey: key)
-        }
+            return shouldRemoveLegacy
+        } undo: {}
     }
 
     @discardableResult
     static func migrateLegacyPreferences(in settings: UserDefaults, profileID: String? = nil) -> Bool {
-        let (success, keysToClean) = { () -> (Bool, [String]) in
-            lock.lock()
-            defer { lock.unlock() }
+        guard let scope = profileScope(in: settings, profileID: profileID) else { return false }
+        return ProfileRetirement.commit(owner: owner(for: scope)) {
+            let (success, keysToClean) = { () -> (Bool, [String]) in
+                lock.lock()
+                defer { lock.unlock() }
 
-            let scope = profileScope(in: settings, profileID: profileID)
-            var snapshot = loadSnapshot(for: scope)
-            var migratedKeys: [String] = []
-            var didChange = false
-            for key in payloadKeys where settings.data(forKey: key) != nil {
-                if let legacy = settings.data(forKey: key), snapshot.values[key] != legacy {
-                    snapshot.values[key] = legacy
-                    didChange = true
+                var snapshot = loadSnapshot(for: scope)
+                var migratedKeys: [String] = []
+                var didChange = false
+                for key in payloadKeys where settings.data(forKey: key) != nil {
+                    if let legacy = settings.data(forKey: key), snapshot.values[key] != legacy {
+                        snapshot.values[key] = legacy
+                        didChange = true
+                    }
+                    migratedKeys.append(key)
                 }
-                migratedKeys.append(key)
-            }
 
-            guard !migratedKeys.isEmpty else { return (true, []) }
-            let hasFileCopy = migratedKeys.allSatisfy { snapshot.values[$0] != nil }
-            guard hasFileCopy else { return (false, []) }
-            if didChange && !writeSnapshot(snapshot, for: scope) { return (false, []) }
-            for key in migratedKeys {
-                invalidateCustomTitlesCache(for: key, scope: scope)
-            }
-            return (true, migratedKeys)
-        }()
+                guard !migratedKeys.isEmpty else { return (true, []) }
+                let hasFileCopy = migratedKeys.allSatisfy { snapshot.values[$0] != nil }
+                guard hasFileCopy else { return (false, []) }
+                if didChange && !writeSnapshot(snapshot, for: scope) { return (false, []) }
+                for key in migratedKeys {
+                    invalidateCustomTitlesCache(for: key, scope: scope)
+                }
+                return (true, migratedKeys)
+            }()
 
-        if success {
-            for key in keysToClean {
-                settings.removeObject(forKey: key)
+            if success {
+                for key in keysToClean {
+                    settings.removeObject(forKey: key)
+                }
             }
-        }
-        return success
+            return success
+        } undo: {}
     }
 
     static func migrateAllKnownPreferences() -> Bool {
+        guard (try? ProfileRetirement.verifyAvailable()) != nil else { return false }
         var succeeded = migrateLegacyPreferences(in: .standard)
-        for profileID in ["guest", "default", "1", "2", "3", "4", "5", "6"] {
-            guard let suite = UserDefaults(suiteName: "nuvio.tv.profile.settings.\(profileID)") else { continue }
+        for profileID in ["guest", "default", "1", "2", "3", "4", "5", "6"] where !ProfileRetirement.isRetired(profileID) {
+            let suite = ProfileSettings.store(for: profileID)
             if !migrateLegacyPreferences(in: suite, profileID: profileID) {
                 succeeded = false
             }
@@ -7760,8 +7785,8 @@ enum HomeCatalogPayloadStore {
     }
 
     static func removeAll(in settings: UserDefaults, profileID: String? = nil) {
+        guard let scope = profileScope(in: settings, profileID: profileID) else { return }
         lock.lock()
-        let scope = profileScope(in: settings, profileID: profileID)
         LargePayloadStore.remove(key: snapshotKey(for: scope), directory: directoryName)
         snapshots[scope] = Snapshot()
         customTitlesByProfile.removeValue(forKey: scope)
@@ -7776,10 +7801,11 @@ enum HomeCatalogPayloadStore {
         in settings: UserDefaults = ProfileSettings.current,
         profileID: String? = nil
     ) -> [String: String] {
+        guard let scope = profileScope(in: settings, profileID: profileID),
+              !ProfileRetirement.isRetired(owner(for: scope)) else { return [:] }
         lock.lock()
         defer { lock.unlock() }
 
-        let scope = profileScope(in: settings, profileID: profileID)
         if let cached = customTitlesByProfile[scope] { return cached }
         let titles: [String: String]
         if let data = self.data(forKey: SettingsKey.homeCatalogCustomTitles, in: settings, profileID: profileID),
@@ -7788,7 +7814,7 @@ enum HomeCatalogPayloadStore {
         } else {
             titles = [:]
         }
-        customTitlesByProfile[scope] = titles
+        if !ProfileRetirement.isRetired(owner(for: scope)) { customTitlesByProfile[scope] = titles }
         return titles
     }
 
@@ -7816,14 +7842,18 @@ enum HomeCatalogPayloadStore {
         snapshotKeyPrefix + scope
     }
 
-    private static func profileScope(in settings: UserDefaults, profileID: String?) -> String {
-        if let id = profileID, !id.isEmpty { return "profile:\(id)" }
-        if settings === UserDefaults.standard { return "standard" }
-        if let id = settings.string(forKey: ProfileSettings.profileScopeKey), !id.isEmpty {
-            return "profile:\(id)"
+    static func ownedKey(for profileID: String) -> String { snapshotKey(for: "profile:\(profileID)") }
+
+    private static func owner(for scope: String) -> String? {
+        scope == "standard" ? nil : String(scope.dropFirst("profile:".count))
+    }
+
+    private static func profileScope(in settings: UserDefaults, profileID: String?) -> String? {
+        guard let scope = ProfileSettings.catalogScope(for: settings) else { return nil }
+        if let profileID {
+            guard settings !== UserDefaults.standard, scope == profileID else { return nil }
         }
-        if let id = ProfileSettings.activeProfileID, !id.isEmpty { return "profile:\(id)" }
-        return "profile:default"
+        return settings === UserDefaults.standard ? "standard" : "profile:\(scope)"
     }
 
     private static func invalidateCustomTitlesCache(for key: String, scope: String) {
@@ -13052,6 +13082,13 @@ enum ProfileSettings {
             write(suite)
             return true
         } undo: {}
+    }
+
+    /// Resolves captured Home settings without redirecting unknown suites to the active profile.
+    static func catalogScope(for settings: UserDefaults) -> String? {
+        if let scope = knownCredentialScope(for: settings) { return scope }
+        guard let scope = settings.string(forKey: profileScopeKey), !scope.isEmpty else { return nil }
+        return scope
     }
 
     /// Resolves a cached profile suite without treating `.standard` as the

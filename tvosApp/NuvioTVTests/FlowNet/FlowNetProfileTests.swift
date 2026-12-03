@@ -434,17 +434,20 @@ final class FlowNetProfileTests: XCTestCase {
         let kids = try createProfile("Kids", in: manager)
         let guest = try createProfile("Guest", in: manager)
         viewModel.loadProfiles()
-        let payloads: [(directory: String, prefix: String, json: String)] = [
-            (PlexLibraryIndex.storageDirectoryName, "plexLibraryIndex", "{}"),
-            (JellyfinLibraryIndex.storageDirectoryName, "jellyfinLibraryIndex", "{}"),
-            (SMBLibraryIndex.storageDirectoryName, "smbLibraryIndex", "{}"),
-            (BingeGroupStore.storageDirectoryName, "bingeGroups", "{}"),
-            (LastStreamQualityStore.storageDirectoryName, "lastStreamQuality", "{}"),
-            (LastPlaybackStreamStore.storageDirectoryName, "lastPlaybackStream", "{}"),
-            (WatchProgressLedger.storageDirectoryName, WatchProgressLedger.baseKey, "[]"),
-            (LibraryStore.storageDirectoryName, LibraryStore.baseKey, #"{"items":[]}"#),
-            (CollectionsStore.storageDirectoryName, CollectionsStore.baseKey, "[]"),
-            (WatchedStore.storageDirectoryName, WatchedStore.baseKey, "[]"),
+        let payloads: [(directory: String, key: (String) -> String, json: String)] = [
+            (PlexLibraryIndex.storageDirectoryName, { "plexLibraryIndex.\($0)" }, "{}"),
+            (JellyfinLibraryIndex.storageDirectoryName, { "jellyfinLibraryIndex.\($0)" }, "{}"),
+            (SMBLibraryIndex.storageDirectoryName, { "smbLibraryIndex.\($0)" }, "{}"),
+            (BingeGroupStore.storageDirectoryName, { "bingeGroups.\($0)" }, "{}"),
+            (LastStreamQualityStore.storageDirectoryName, { "lastStreamQuality.\($0)" }, "{}"),
+            (LastPlaybackStreamStore.storageDirectoryName, { "lastPlaybackStream.\($0)" }, "{}"),
+            (WatchProgressLedger.storageDirectoryName, { "\(WatchProgressLedger.baseKey).\($0)" }, "[]"),
+            (LibraryStore.storageDirectoryName, { "\(LibraryStore.baseKey).\($0)" }, #"{"items":[]}"#),
+            (CollectionsStore.storageDirectoryName, { "\(CollectionsStore.baseKey).\($0)" }, "[]"),
+            (WatchedStore.storageDirectoryName, { "\(WatchedStore.baseKey).\($0)" }, "[]"),
+            (HomeCatalogPayloadStore.directoryName, HomeCatalogPayloadStore.ownedKey(for:), "{}"),
+            (TVHomeCatalogOrder.snapshotDirectoryName, TVHomeCatalogOrder.snapshotStorageKey(for:), "[]"),
+            (LocalCollectionsExportFile.storageDirectoryName, { $0 }, "[]"),
         ]
         XCTAssertEqual(Set(payloads.map { $0.directory }),
                        Set(ProfileDataEraser.profilePayloadDirectories))
@@ -467,7 +470,7 @@ final class FlowNetProfileTests: XCTestCase {
         defer {
             for id in ids {
                 for payload in payloads {
-                    LargePayloadStore.remove(key: "\(payload.prefix).\(id)", directory: payload.directory)
+                    LargePayloadStore.remove(key: payload.key(id), directory: payload.directory)
                 }
                 try? fileManager.removeItem(at: snapshotURL(for: id))
             }
@@ -476,7 +479,7 @@ final class FlowNetProfileTests: XCTestCase {
         try fileManager.createDirectory(at: snapshotDirectory, withIntermediateDirectories: true)
         for id in ids {
             for payload in payloads {
-                XCTAssertTrue(LargePayloadStore.write(Data(payload.json.utf8), key: "\(payload.prefix).\(id)",
+                XCTAssertTrue(LargePayloadStore.write(Data(payload.json.utf8), key: payload.key(id),
                                                      directory: payload.directory, owner: id), payload.directory)
             }
             try snapshot.write(to: snapshotURL(for: id), options: .atomic)
@@ -485,9 +488,9 @@ final class FlowNetProfileTests: XCTestCase {
         XCTAssertTrue(viewModel.deleteProfile(id: kids.id))
 
         for payload in payloads {
-            XCTAssertNil(LargePayloadStore.read(key: "\(payload.prefix).\(kids.id)", directory: payload.directory),
+            XCTAssertNil(LargePayloadStore.read(key: payload.key(kids.id), directory: payload.directory),
                          payload.directory)
-            XCTAssertEqual(LargePayloadStore.read(key: "\(payload.prefix).\(guest.id)", directory: payload.directory),
+            XCTAssertEqual(LargePayloadStore.read(key: payload.key(guest.id), directory: payload.directory),
                            Data(payload.json.utf8), payload.directory)
         }
         XCTAssertFalse(fileManager.fileExists(atPath: snapshotURL(for: kids.id).path))

@@ -2,6 +2,25 @@ import SwiftUI
 
 enum LocalCollectionsExportFile {
     static let fileName = "nuvio-collections.json"
+    static let storageDirectoryName = "collectionExports"
+
+    static func write(_ data: Data, profileID: String) throws {
+        guard LargePayloadStore.write(data, key: profileID, directory: storageDirectoryName, owner: profileID) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
+    static func read(profileID: String) throws -> Data {
+        var data: Data?
+        let admitted = ProfileRetirement.commit(owner: profileID) {
+            data = LargePayloadStore.read(key: profileID, directory: storageDirectoryName)
+            return true
+        } undo: {}
+        guard admitted else { throw CocoaError(.fileReadNoPermission) }
+        if let data { return data }
+        // The old export has no owner metadata. Keep it available for explicit import.
+        return try read()
+    }
 
     static func primaryURL(fileManager: FileManager = .default, cachesDirectory: URL? = nil) -> URL {
         let directory = cachesDirectory ?? fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -12,12 +31,6 @@ enum LocalCollectionsExportFile {
     static func legacyDocumentsURL(fileManager: FileManager = .default, documentsDirectory: URL? = nil) -> URL? {
         (documentsDirectory ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask).first)?
             .appendingPathComponent(fileName)
-    }
-
-    static func write(_ data: Data, fileManager: FileManager = .default, cachesDirectory: URL? = nil) throws {
-        let url = primaryURL(fileManager: fileManager, cachesDirectory: cachesDirectory)
-        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
     }
 
     static func read(fileManager: FileManager = .default, cachesDirectory: URL? = nil, documentsDirectory: URL? = nil) throws -> Data {
@@ -54,6 +67,7 @@ enum LocalCollectionsExportFile {
 /// raw synced JSON so Android-only fields survive the round-trip.
 struct CollectionsSettingsSection: View {
     let accentColor: Color
+    let profileID: String
 
     @State private var collections: [[String: Any]] = []
     @State private var sidebarCollectionIDs: Set<String> = []
@@ -98,8 +112,9 @@ struct CollectionsSettingsSection: View {
                             isOn: Binding(
                                 get: { !disabledHomeCollectionIDs.contains(id) },
                                 set: { enabled in
-                                    TVHomeCatalogOrder.setCollectionEnabled(id, isEnabled: enabled)
-                                    disabledHomeCollectionIDs = TVHomeCatalogOrder.disabledCollectionIds()
+                                    guard let settings else { return }
+                                    TVHomeCatalogOrder.setCollectionEnabled(id, isEnabled: enabled, in: settings)
+                                    disabledHomeCollectionIDs = TVHomeCatalogOrder.disabledCollectionIds(in: settings)
                                     HomeContentRevision.shared.noteCatalogSettingsChanged()
                                 }
                             ),
@@ -112,7 +127,6 @@ struct CollectionsSettingsSection: View {
                                 isOn: Binding(
                                     get: { sidebarCollectionIDs.contains(id) },
                                     set: { enabled in
-                                        let profileID = CollectionsStore.activeProfileId
                                         CollectionSidebarPreferences.setEnabled(enabled, collectionID: id, profileID: profileID)
                                         sidebarCollectionIDs = CollectionSidebarPreferences.collectionIDs(profileID: profileID)
                                     }
@@ -145,13 +159,13 @@ struct CollectionsSettingsSection: View {
             Group {
                 switch sheet {
                 case .importCollections:
-                    ImportCollectionsSheet(accentColor: accentColor) { imported in
+                    ImportCollectionsSheet(accentColor: accentColor, profileID: profileID) { imported in
                         importCollections(imported)
                     }
                 case .templates:
                     CollectionTemplatesFlowSheet(accentColor: accentColor) { payload in
                         collections.append(payload)
-                        CollectionsStore.saveLocalEdit(collections)
+                        CollectionsStore.saveLocalEdit(collections, profileID: profileID)
                         let title = (payload["title"] as? String) ?? "Collection"
                         showToast(title)
                     }
@@ -169,7 +183,7 @@ struct CollectionsSettingsSection: View {
                             } else {
                                 collections.append(payload)
                             }
-                            CollectionsStore.saveLocalEdit(collections)
+                            CollectionsStore.saveLocalEdit(collections, profileID: profileID)
                         }
                     )
                 }
@@ -179,10 +193,15 @@ struct CollectionsSettingsSection: View {
         }
     }
 
+    private var settings: UserDefaults? {
+        let suite = ProfileSettings.store(for: profileID)
+        return suite === UserDefaults.standard ? nil : suite
+    }
+
     private func reloadPlacement() {
-        collections = CollectionsStore.rawCollections()
-        sidebarCollectionIDs = CollectionSidebarPreferences.collectionIDs(profileID: CollectionsStore.activeProfileId)
-        disabledHomeCollectionIDs = TVHomeCatalogOrder.disabledCollectionIds()
+        collections = CollectionsStore.rawCollections(profileID: profileID)
+        sidebarCollectionIDs = CollectionSidebarPreferences.collectionIDs(profileID: profileID)
+        disabledHomeCollectionIDs = settings.map { TVHomeCatalogOrder.disabledCollectionIds(in: $0) } ?? []
     }
 
     private func detailText(for collection: [String: Any]) -> String {
@@ -206,7 +225,7 @@ struct CollectionsSettingsSection: View {
         // tvOS has no general pasteboard/share sheet for arbitrary files in this
         // context — write a stable JSON export the Import flow can re-load.
         do {
-            try LocalCollectionsExportFile.write(data)
+            try LocalCollectionsExportFile.write(data, profileID: profileID)
             showToast("Exported on this Apple TV")
         } catch {
             showToast("Export failed: \(error.localizedDescription)")
@@ -234,7 +253,7 @@ struct CollectionsSettingsSection: View {
             merged.append(latest)
         }
         collections = merged
-        CollectionsStore.saveLocalEdit(collections)
+        CollectionsStore.saveLocalEdit(collections, profileID: profileID)
         showToast("Imported \(imported.count) collection\(imported.count == 1 ? "" : "s")")
     }
 
@@ -247,13 +266,13 @@ struct CollectionsSettingsSection: View {
         guard collections.indices.contains(index), !usesSidebar(collections[index]) else { return }
         let pinned = (collections[index]["pinToTop"] as? Bool) ?? false
         collections[index]["pinToTop"] = !pinned
-        CollectionsStore.saveLocalEdit(collections)
+        CollectionsStore.saveLocalEdit(collections, profileID: profileID)
     }
 
     private func remove(_ index: Int) {
         guard collections.indices.contains(index) else { return }
         collections.remove(at: index)
-        CollectionsStore.saveLocalEdit(collections)
+        CollectionsStore.saveLocalEdit(collections, profileID: profileID)
     }
 
     private func showToast(_ message: String) {

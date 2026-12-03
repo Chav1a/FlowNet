@@ -19,9 +19,8 @@ enum ProfileDataEraser {
         AISubtitleKeyStore.service,
     ]
 
-    /// `LargePayloadStore` folders whose files belong to one profile: the media servers' library
-    /// indexes and watch states, binge groups and the last stream of each title.
-    /// Continue Watching verifies its snapshots separately using its own paths.
+    /// `LargePayloadStore` folders with profile-owned files. Continue Watching
+    /// verifies its snapshots separately using its own paths.
     static let profilePayloadDirectories = [
         PlexLibraryIndex.storageDirectoryName,
         JellyfinLibraryIndex.storageDirectoryName,
@@ -31,6 +30,9 @@ enum ProfileDataEraser {
         WatchProgressLedger.storageDirectoryName,
         LibraryStore.storageDirectoryName,
         CollectionsStore.storageDirectoryName,
+        HomeCatalogPayloadStore.directoryName,
+        TVHomeCatalogOrder.snapshotDirectoryName,
+        LocalCollectionsExportFile.storageDirectoryName,
         WatchedStore.storageDirectoryName,
         LastPlaybackStreamStore.storageDirectoryName,
     ]
@@ -65,6 +67,8 @@ enum ProfileDataEraser {
         WatchedStore.eraseProfile(id)
         LibraryStore.eraseProfile(id)
         CollectionsStore.eraseProfile(id)
+        TVHomeCatalogOrder.eraseProfileSnapshot(id)
+        LargePayloadStore.remove(key: id, directory: LocalCollectionsExportFile.storageDirectoryName)
         CalendarManualFollowStore.clear(profileID: id)
         // Sources and their credentials, including the profile PIN.
         let iptvErased = IPTVSourceStore.removeProfile(id)
@@ -116,6 +120,7 @@ enum ProfileDataEraser {
               !Task.isCancelled, iptvErased,
               ContinueWatchingStore.isProfileErased(id, fileManager: continueWatchingFileManager),
               ownedPayloads(profileID: id, keys: payloadKeys)?.isEmpty == true,
+              !CollectionsStore.hasLegacyPreferences(for: id),
               settingsDomain(id)?.isEmpty == true else { return }
         ProfileRetirement.markSwept(id)
     }
@@ -154,7 +159,18 @@ enum ProfileDataEraser {
         var owned: [(directory: String, key: String)] = []
         for directory in profilePayloadDirectories {
             guard let stored = keys(directory) else { return nil }
-            owned += stored.filter { payloadKey($0, belongsTo: id) }.map { (directory: directory, key: $0) }
+            let matching: Set<String>
+            switch directory {
+            case HomeCatalogPayloadStore.directoryName:
+                matching = stored.intersection([HomeCatalogPayloadStore.ownedKey(for: id)])
+            case TVHomeCatalogOrder.snapshotDirectoryName:
+                matching = stored.intersection([TVHomeCatalogOrder.snapshotStorageKey(for: id)])
+            case LocalCollectionsExportFile.storageDirectoryName:
+                matching = stored.intersection([id])
+            default:
+                matching = stored.filter { payloadKey($0, belongsTo: id) }
+            }
+            owned += matching.map { (directory: directory, key: $0) }
         }
         return owned
     }

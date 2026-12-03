@@ -100,10 +100,12 @@ enum CollectionSidebarPreferences {
 
     static func setEnabled(_ enabled: Bool, collectionID: String, profileID: String?) {
         guard let profileID, !profileID.isEmpty, !collectionID.isEmpty else { return }
-        var ids = collectionIDs(profileID: profileID)
-        if enabled { ids.insert(collectionID) } else { ids.remove(collectionID) }
-        ProfileSettings.store(for: profileID).set(ids.sorted(), forKey: key)
-        NotificationCenter.default.post(name: changedNotification, object: nil)
+        let saved = ProfileSettings.commitPreferences(for: profileID) { suite in
+            var ids = Set(suite.stringArray(forKey: key) ?? [])
+            if enabled { ids.insert(collectionID) } else { ids.remove(collectionID) }
+            suite.set(ids.sorted(), forKey: key)
+        }
+        if saved { NotificationCenter.default.post(name: changedNotification, object: nil) }
     }
 }
 
