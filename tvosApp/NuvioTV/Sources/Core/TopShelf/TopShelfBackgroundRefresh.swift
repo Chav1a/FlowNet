@@ -38,7 +38,7 @@ enum TopShelfBackgroundRefresh {
         isRegistered = BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { task in
             handle(task)
         }
-        schedule()
+        if FlowNetFreshStart.launchFailure == nil { schedule() }
     }
 
     /// Asks for the next run. A new request replaces the pending one.

@@ -19,6 +19,13 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
     ]
 
     override func loadTopShelfContent(completionHandler: @escaping (TVTopShelfContent?) -> Void) {
+        guard let generation = TopShelfFeedStore.containerURL else {
+            completionHandler(nil)
+            return
+        }
+        let publish: (TVTopShelfContent?) -> Void = { content in
+            completionHandler(TopShelfFeedStore.containerURL == generation ? content : nil)
+        }
         let configuration = TopShelfConfigurationStore.load()
         let rows = TopShelfComposer.rows(configuration: configuration) { TopShelfFeedStore.read($0) }
         guard !rows.isEmpty else {
@@ -34,7 +41,7 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
             }
             let ratings = TopShelfFeedStore.savedRatings()
             guard configuration.playsTrailers else {
-                completionHandler(Self.carousel(slots, configuration: configuration, ratings: ratings, trailers: [:]))
+                publish(Self.carousel(slots, configuration: configuration, ratings: ratings, trailers: [:]))
                 return
             }
             // The system plays the trailers itself and says nothing when an
@@ -43,7 +50,7 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
             Task {
                 let trailers = await TopShelfTrailerResolver.trailers(
                     for: slots.map(\.entry), in: TopShelfFeedStore.containerURL)
-                completionHandler(Self.carousel(slots, configuration: configuration, ratings: ratings, trailers: trailers))
+                publish(Self.carousel(slots, configuration: configuration, ratings: ratings, trailers: trailers))
             }
         case .featuredCards:
             let sections = TopShelfComposer.featuredSections(from: rows)
@@ -54,7 +61,7 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
                 collection.title = row.title ?? Self.fallbackTitles[row.section]
                 return collection
             }
-            completionHandler(TVTopShelfSectionedContent(sections: collections))
+            publish(TVTopShelfSectionedContent(sections: collections))
         case .rows, .posters:
             let posters = configuration.style == .posters
             let collections = rows.map { row -> TVTopShelfItemCollection<TVTopShelfSectionedItem> in
@@ -64,7 +71,7 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
                 collection.title = row.title ?? Self.fallbackTitles[row.section]
                 return collection
             }
-            completionHandler(TVTopShelfSectionedContent(sections: collections))
+            publish(TVTopShelfSectionedContent(sections: collections))
         }
     }
 

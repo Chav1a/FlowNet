@@ -374,6 +374,12 @@ final class FlowNetFreshStartTests: XCTestCase {
 
     /// Refuses to delete items with the given names, as a file the app can't write would.
     private final class RefusingFileManager: FileManager, @unchecked Sendable {
+        var unreadable: URL?
+        override func contentsOfDirectory(at url: URL, includingPropertiesForKeys keys: [URLResourceKey]?,
+                                          options mask: FileManager.DirectoryEnumerationOptions = []) throws -> [URL] {
+            if url == unreadable { throw CocoaError(.fileReadNoPermission) }
+            return try super.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: mask)
+        }
         var refused: Set<String> = []
         override func removeItem(at url: URL) throws {
             if refused.contains(url.lastPathComponent) { throw CocoaError(.fileWriteNoPermission) }
@@ -445,6 +451,7 @@ final class FlowNetFreshStartTests: XCTestCase {
         group.set("feed", forKey: "topshelf.feed")
         let groupDirectory = try directory("Group")
         file("feed.json", in: groupDirectory)
+        file("another-product.json", in: groupDirectory)
         _ = try directory("Group/Library")
 
         let keychain = FakeKeychain([
@@ -488,7 +495,7 @@ final class FlowNetFreshStartTests: XCTestCase {
         XCTAssertEqual(names(install.documents), [])
         XCTAssertEqual(names(install.caches), ["com.apple.keep"])
         XCTAssertFalse(FileManager.default.fileExists(atPath: install.obsoleteFolder.path))
-        XCTAssertEqual(names(install.groupDirectory), ["Library"])
+        XCTAssertEqual(names(install.groupDirectory), ["Library", "another-product.json"])
         XCTAssertNil(install.group.object(forKey: "topshelf.feed"))
         XCTAssertEqual(Set(install.keychain.deleted), ["com.nuvio.app.tv.auth", "com.nuvio.tv.jellyfin",
                                                          "tv.nuvio.provider-credentials.v1", "flownet.orphaned|com.nuvio.tv.plex"])
@@ -518,6 +525,14 @@ final class FlowNetFreshStartTests: XCTestCase {
 
         XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .completed)
         XCTAssertTrue(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+    }
+
+    func testUnavailableInventoryCannotPublishCompletion() throws {
+        let install = try earlierInstall()
+        install.fileManager.unreadable = install.documents
+        XCTAssertNotEqual(FlowNetFreshStart.runIfNeeded(install.environment), .completed)
+        XCTAssertFalse(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertTrue(names(install.documents).contains("library.json"))
     }
 
     func testAFileThatCantBeDeletedLeavesItUnfinishedUntilARelaunchSucceeds() throws {

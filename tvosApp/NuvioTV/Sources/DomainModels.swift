@@ -619,6 +619,7 @@ public class ProfileViewModel: ObservableObject {
         } catch {
             profiles = []
             activeProfile = nil
+            try? TopShelfFeedStore.setPublicationOwner(nil)
             profileLoadError = "Profiles could not be read. Your saved data has been preserved."
             print("Failed to load profiles: \(error)")
         }
@@ -634,6 +635,10 @@ public class ProfileViewModel: ObservableObject {
     /// Scopes settings, watch history, library and collections to `profile` before the UI
     /// reads them.
     private func scopeStores(to profile: Profile?) {
+        if NSClassFromString("XCTestCase") == nil {
+            do { try TopShelfFeedStore.setPublicationOwner(profile?.id) }
+            catch { print("Top Shelf publication unavailable: \(error.localizedDescription)") }
+        }
         prepareProfileContextChange(to: profile?.id)
         ProfileSettings.setActiveProfile(profile?.id, isPrimary: profile?.isMain)
         ContinueWatchingStore.setActiveProfile(profile?.id)

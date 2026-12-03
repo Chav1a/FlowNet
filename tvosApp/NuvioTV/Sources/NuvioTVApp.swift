@@ -27,6 +27,7 @@ struct NuvioTVApp: App {
         if NSClassFromString("XCTestCase") == nil {
             let outcome = FlowNetFreshStart.appEnvironment().map(FlowNetFreshStart.runIfNeeded) ?? .failed(["environment"])
             if case .failed(let reasons) = outcome {
+                try? TopShelfFeedStore.setPublicationOwner(nil)
                 FlowNetFreshStart.launchFailure = reasons
                 TopShelfBackgroundRefresh.register()
                 return
@@ -34,6 +35,13 @@ struct NuvioTVApp: App {
         }
         // Fork (FlowNet TV): profiles deleted in an earlier session are erased once more, before a
         // profile is opened, so nothing written for them after their deletion survives.
+        do { try ProfileRetirement.verifyAvailable() }
+        catch {
+            try? TopShelfFeedStore.setPublicationOwner(nil)
+            FlowNetFreshStart.launchFailure = ["Profile retirement records could not be read."]
+            TopShelfBackgroundRefresh.register()
+            return
+        }
         ProfileDataEraser.sweepRetiredProfiles()
         TVHomeDebugTrace.enabled = ProcessInfo.processInfo.arguments.contains("-TVHomeDebugTrace")
         let totalRam = ProcessInfo.processInfo.physicalMemory

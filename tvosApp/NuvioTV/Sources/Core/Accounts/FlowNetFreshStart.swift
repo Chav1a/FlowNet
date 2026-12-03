@@ -121,6 +121,7 @@ enum FlowNetFreshStart {
         var groupID: String?
         var groupDefaults: UserDefaults?
         var groupDirectory: URL?
+        var initializationRecord: URL? = nil
         var keychain: Keychain
         var fileManager: FileManager = .default
     }
@@ -139,9 +140,37 @@ enum FlowNetFreshStart {
     /// Runs the clean slate when this install doesn't have it yet.
     static func runIfNeeded(_ environment: Environment) -> Outcome {
         let defaults = environment.standardDefaults
-        guard !defaults.bool(forKey: markerKey) else { return .alreadyComplete }
+        let complete = defaults.bool(forKey: markerKey)
+        if let record = environment.initializationRecord {
+            do {
+                let phase: String?
+                do { phase = try String(contentsOf: record, encoding: .utf8) }
+                catch let error as CocoaError where error.code == .fileReadNoSuchFile { phase = nil }
+                if phase == "independent" || complete {
+                    if phase != "independent" { try "independent".write(to: record, atomically: true, encoding: .utf8) }
+                    return .alreadyComplete
+                }
+                guard phase == nil || phase == "resetting" else { return .failed(["initialization record"]) }
+                // Independent installs may have lost their preferences marker. Never
+                // repeat a legacy reset while there is independent retirement evidence.
+                if defaults.object(forKey: "flownet.profiles.retired.v1") != nil ||
+                    defaults.object(forKey: "flownet.profiles.retirementFile.v1") != nil {
+                    return .failed(["independent installation needs recovery"])
+                }
+                if phase == nil { try "resetting".write(to: record, atomically: true, encoding: .utf8) }
+            } catch { return .failed(["initialization record"]) }
+        } else if complete { return .alreadyComplete }
         let fileManager = environment.fileManager
         var failures: [String] = []
+
+        func contents(_ directory: URL) -> [URL] {
+            do { return try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) }
+            catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
+            catch {
+                failures.append("inventory \(directory.lastPathComponent)")
+                return []
+            }
+        }
 
         // Keychain: obsolete services only, device-only items only.
         switch environment.keychain.list() {
@@ -157,8 +186,7 @@ enum FlowNetFreshStart {
         }
 
         // Preferences: the obsolete suites and archive domains, then the bundle's own domain.
-        let plists = (try? fileManager.contentsOfDirectory(at: environment.preferencesDirectory,
-                                                            includingPropertiesForKeys: nil)) ?? []
+        let plists = contents(environment.preferencesDirectory)
         var domains = plists.filter { $0.pathExtension == "plist" }
             .map { $0.deletingPathExtension().lastPathComponent }
             .filter { $0 != environment.bundleDomain && isObsoletePreferenceDomain($0, bundleDomain: environment.bundleDomain) }
@@ -172,7 +200,7 @@ enum FlowNetFreshStart {
 
         // Files: the contents of the app's folders, and the folders earlier builds created.
         for directory in environment.contentDirectories {
-            let items = (try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+            let items = contents(directory)
             for item in items where !item.lastPathComponent.hasPrefix("com.apple.") {
                 if let failure = remove(item, fileManager) { failures.append(failure) }
             }
@@ -181,24 +209,29 @@ enum FlowNetFreshStart {
             if let failure = remove(item, fileManager) { failures.append(failure) }
         }
 
-        // App Group: its defaults, and its files except the Library folder (its preferences).
-        if let groupDefaults = environment.groupDefaults {
-            for key in groupDefaults.dictionaryRepresentation().keys {
+        // Only FlowNet-owned feed records are eligible in a shared container.
+        if environment.groupID != nil {
+            guard let groupDefaults = environment.groupDefaults, let directory = environment.groupDirectory else {
+                return .failed(failures + ["App Group unavailable"])
+            }
+            for key in ["topshelf.feed", "topShelf.configuration"] {
                 groupDefaults.removeObject(forKey: key)
+                if let groupID = environment.groupID, groupDefaults.persistentDomain(forName: groupID)?[key] != nil {
+                    failures.append("App Group preferences")
+                }
             }
-            if let groupID = environment.groupID,
-               !(groupDefaults.persistentDomain(forName: groupID) ?? [:]).isEmpty {
-                failures.append("preferences \(groupID)")
-            }
-        }
-        if let groupDirectory = environment.groupDirectory {
-            let items = (try? fileManager.contentsOfDirectory(at: groupDirectory, includingPropertiesForKeys: nil)) ?? []
-            for item in items where item.lastPathComponent != "Library" {
+            for item in contents(directory) where item.lastPathComponent == "feed.json" {
                 if let failure = remove(item, fileManager) { failures.append(failure) }
             }
+            let shelf = directory.appendingPathComponent("Library/Caches/TopShelf", isDirectory: true)
+            if let failure = remove(shelf, fileManager) { failures.append(failure) }
         }
 
         guard failures.isEmpty else { return .failed(failures) }
+        if let record = environment.initializationRecord {
+            do { try "independent".write(to: record, atomically: true, encoding: .utf8) }
+            catch { return .failed(["initialization record"]) }
+        }
         defaults.set(true, forKey: markerKey)
         guard defaults.bool(forKey: markerKey) else { return .failed(["marker"]) }
         return .completed
@@ -214,7 +247,7 @@ enum FlowNetFreshStart {
         } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
             return nil
         } catch {
-            return fileManager.fileExists(atPath: item.path) ? "file \(item.lastPathComponent) \((error as NSError).code)" : nil
+            return "file \(item.lastPathComponent) \((error as NSError).code)"
         }
     }
 
@@ -230,7 +263,7 @@ enum FlowNetFreshStart {
             ?? library.appendingPathComponent("Application Support", isDirectory: true)
         let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? home.appendingPathComponent("Documents", isDirectory: true)
-        let groupID = topShelfAppGroupID
+        let groupID = TopShelfFeedStore.ownedGroupID
         return Environment(
             standardDefaults: .standard,
             bundleDomain: bundleDomain,
@@ -242,6 +275,7 @@ enum FlowNetFreshStart {
             groupID: groupID,
             groupDefaults: UserDefaults(suiteName: groupID),
             groupDirectory: fileManager.containerURL(forSecurityApplicationGroupIdentifier: groupID),
+            initializationRecord: library.appendingPathComponent("flownet-initialization-v2"),
             keychain: .system
         )
     }

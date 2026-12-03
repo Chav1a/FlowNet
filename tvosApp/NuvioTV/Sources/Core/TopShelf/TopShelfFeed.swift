@@ -566,20 +566,53 @@ public enum TopShelfFeedStore {
         groupContainerURL != nil
     }
 
+    static var ownedGroupID: String {
+        let host = topShelfContainingAppBundleURL()
+        let declared = topShelfInfoPlistGroupIdentifiers(at: host)
+        return declared.count == 1 ? declared[0] : "group.\(topShelfHostBundleIdentifier(at: host))"
+    }
+
     private static var groupContainerURL: URL? {
         FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: topShelfAppGroupID
+            forSecurityApplicationGroupIdentifier: ownedGroupID
         )
     }
 
-    /// Where the feeds and artwork live. tvOS only allows writes under
-    /// Library/Caches, App Group containers included: a write to the
-    /// container root fails on device (the simulator allows it).
+    // A new app bundle or an old, unmarked feed cannot publish the previous
+    // installation's rows. Both processes resolve the containing app URL.
+    private struct Publication: Codable {
+        let installation: URL
+        let owner: String
+        let generation: UUID
+    }
+
+    private static var publicationRoot: URL? {
+        groupContainerURL?.appendingPathComponent("Library/Caches/FlowNetShelf.v2", isDirectory: true)
+    }
+
+    private static func publication(in root: URL) -> Publication? {
+        guard let bytes = try? Data(contentsOf: root.appendingPathComponent("ready.json")),
+              let record = try? JSONDecoder().decode(Publication.self, from: bytes),
+              record.installation == topShelfContainingAppBundleURL() else { return nil }
+        return record
+    }
+
+    static func setPublicationOwner(_ owner: String?) throws {
+        guard let root = publicationRoot else { return }
+        let marker = root.appendingPathComponent("ready.json")
+        if let owner, let previous = publication(in: root), previous.owner == owner { return }
+        do { try FileManager.default.removeItem(at: marker) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile { }
+        guard let owner else { return }
+        let record = Publication(installation: topShelfContainingAppBundleURL(), owner: owner, generation: UUID())
+        try FileManager.default.createDirectory(at: root.appendingPathComponent(record.generation.uuidString),
+                                                withIntermediateDirectories: true)
+        try JSONEncoder().encode(record).write(to: marker, options: .atomic)
+    }
+
     static var containerURL: URL? {
-        guard let base = groupContainerURL else { return nil }
-        let directory = base.appendingPathComponent("Library/Caches/TopShelf", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
+        guard let root = publicationRoot, let record = publication(in: root) else { return nil }
+        return root.appendingPathComponent(record.generation.uuidString, isDirectory: true)
     }
 
     private static func feedFileURL(for section: TopShelfSection) -> URL? {
