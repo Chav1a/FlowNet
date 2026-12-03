@@ -1,24 +1,8 @@
 import Foundation
 import os
 
-/// Fork (FlowNet TV): the profiles that were deleted. Profile ids are never reused, so a deleted
-/// profile's id stays retired, and nothing may store data for it again.
-///
-/// **Durable commit point.** Deleting a profile starts by retiring its id: the retired and
-/// pending-sweep sets are one record, written to a file atomically (written aside, then renamed)
-/// before `retire` returns. A deletion whose retirement can't be written stops there
-/// (`ProfileManager.deleteProfile` throws) and removes nothing. Once retired, the id is never
-/// listed again (`ProfileManager.getProfiles` drops it), so a termination right after this point
-/// still ends with the profile deleted: its data is erased by the next launch's sweep.
-///
-/// **Late writes.** Work that captured the id earlier (a sync, a queued save) can still reach a
-/// store. A guarded store commits through `commit(owner:write:undo:)`: it writes, then checks the
-/// registry, and undoes its own write when the owner is retired. Whatever the interleaving, one of
-/// the two removes the data. If the app ends between such a write and its undo, the id is still
-/// pending, and the next launch erases it again (`ProfileDataEraser.sweepRetiredProfiles`).
-///
-/// The lock guards only this registry and is never held while calling other code; the write and
-/// the undo run outside it.
+/// Serializes retirement publication and admission to profile-owned writes.
+/// Store operations run outside the lock. In-flight writers keep cleanup pending.
 enum ProfileRetirement {
     struct State: Codable, Equatable {
         var retired: Set<String> = []
@@ -30,6 +14,9 @@ enum ProfileRetirement {
     private static let log = Logger(subsystem: "chav1a.flownet", category: "ProfileRetirement")
     nonisolated(unsafe) private static var storageURL: URL = defaultStorageURL
     nonisolated(unsafe) private static var cached: State?
+
+    nonisolated(unsafe) private static var writers: [String: Int] = [:]
+    private static let establishedKey = "flownet.profiles.retirementFile.v1"
 
     /// `Application Support/FlowNet/retired-profiles.json`.
     static var defaultStorageURL: URL {
@@ -43,7 +30,7 @@ enum ProfileRetirement {
     /// the record couldn't be written, and nothing changes then.
     @discardableResult
     static func retire(_ id: String) -> Bool {
-        guard !id.isEmpty, id != Profile.mainID else { return false }
+        guard UUID(uuidString: id) != nil, id != Profile.mainID else { return false }
         return update { state in
             state.retired.insert(id)
             state.pendingSweep.insert(id)
@@ -54,20 +41,22 @@ enum ProfileRetirement {
         guard let id, !id.isEmpty else { return false }
         lock.lock()
         defer { lock.unlock() }
-        return loadedLocked().retired.contains(id)
+        return (try? loadedLocked().retired.contains(id)) ?? true
     }
 
     /// Retired profiles whose data must be erased again at launch.
     static func pendingSweep() -> [String] {
         lock.lock()
         defer { lock.unlock() }
-        return loadedLocked().pendingSweep.sorted()
+        return (try? loadedLocked().pendingSweep.sorted()) ?? []
     }
 
     /// The sweep found nothing left of `id`. It stays retired.
     @discardableResult
     static func markSwept(_ id: String) -> Bool {
-        update { state in _ = state.pendingSweep.remove(id) }
+        update { state in
+            if writers[id] == nil { state.pendingSweep.remove(id) }
+        }
     }
 
     /// Runs `write` for data owned by `owner` (nil: not owned by one profile). Refuses a retired
@@ -76,7 +65,19 @@ enum ProfileRetirement {
     @discardableResult
     static func commit(owner: String?, write: () -> Bool, undo: () -> Void) -> Bool {
         guard let owner, !owner.isEmpty else { return write() }
-        guard !isRetired(owner) else { return false }
+        lock.lock()
+        guard let state = try? loadedLocked(), !state.retired.contains(owner) else {
+            lock.unlock()
+            return false
+        }
+        writers[owner, default: 0] += 1
+        lock.unlock()
+        defer {
+            lock.lock()
+            if writers[owner] == 1 { writers.removeValue(forKey: owner) }
+            else { writers[owner, default: 1] -= 1 }
+            lock.unlock()
+        }
         let written = write()
         guard isRetired(owner) else { return written }
         undo()
@@ -87,7 +88,7 @@ enum ProfileRetirement {
     private static func update(_ change: (inout State) -> Void) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        var state = loadedLocked()
+        guard var state = try? loadedLocked() else { return false }
         let before = state
         change(&state)
         guard state != before else { return true }
@@ -103,23 +104,45 @@ enum ProfileRetirement {
         }
     }
 
-    /// The record on disk. Missing: nothing was ever retired. Unreadable: kept aside and logged;
-    /// profiles it named that are no longer listed are found again at launch
-    /// (`ProfileDataEraser.eraseOrphanedProfiles`).
-    private static func loadedLocked() -> State {
+    static func verifyAvailable() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        _ = try loadedLocked()
+    }
+
+    private static func loadedLocked() throws -> State {
         if let cached { return cached }
-        var state = State()
-        if FileManager.default.fileExists(atPath: storageURL.path) {
-            if let data = try? Data(contentsOf: storageURL), let decoded = try? JSONDecoder().decode(State.self, from: data) {
-                state = decoded
-            } else {
-                let aside = storageURL.deletingPathExtension().appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970)).json")
-                try? FileManager.default.moveItem(at: storageURL, to: aside)
-                log.error("retired profiles unreadable; kept aside as \(aside.lastPathComponent, privacy: .public)")
+        let state: State
+        let production = storageURL == defaultStorageURL
+        do {
+            state = try JSONDecoder().decode(State.self, from: Data(contentsOf: storageURL))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            let defaults = UserDefaults.standard
+            guard !production || !defaults.bool(forKey: establishedKey) else { throw error }
+            func legacyIDs(_ key: String) throws -> Set<String> {
+                guard production, let value = defaults.object(forKey: key) else { return [] }
+                guard let ids = value as? [String] else { throw CocoaError(.fileReadCorruptFile) }
+                return Set(ids)
             }
+            let pending = try legacyIDs("flownet.profiles.retiredPendingSweep.v1")
+            let retired = try legacyIDs("flownet.profiles.retired.v1").union(pending)
+            state = State(retired: retired, pendingSweep: retired)
+            try validate(state)
+            try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try JSONEncoder().encode(state).write(to: storageURL, options: .atomic)
         }
+        try validate(state)
+        if production { UserDefaults.standard.set(true, forKey: establishedKey) }
         cached = state
         return state
+    }
+
+    private static func validate(_ state: State) throws {
+        guard state.pendingSweep.isSubset(of: state.retired),
+              state.retired.allSatisfy({ UUID(uuidString: $0) != nil && $0 != Profile.mainID }) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
     }
 
     /// For tests: keep the record in another file (nil: back to the app's), read afresh.

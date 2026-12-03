@@ -115,6 +115,7 @@ public class ProfileManager {
     }
 
     public func getProfiles() throws -> [Profile] {
+        try ProfileRetirement.verifyAvailable()
         let data: Data
         if let profilesURL {
             do {

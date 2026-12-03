@@ -244,7 +244,9 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertThrowsError(try manager.deleteProfile(id: kids.id)) { error in
             XCTAssertEqual(error as? ProfileManagerError, .deletionNotRecorded)
         }
-        XCTAssertFalse(ProfileRetirement.isRetired(kids.id))
+        XCTAssertThrowsError(try ProfileRetirement.verifyAvailable())
+        XCTAssertThrowsError(try manager.getProfiles())
+        ProfileRetirement.useStorageForTesting(registry)
         XCTAssertTrue(try manager.getProfiles().contains { $0.id == kids.id })
     }
 
@@ -261,6 +263,18 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertEqual(try manager.getProfiles().map(\.id), [guest.id])
         XCTAssertEqual(try manager.getProfiles().map(\.id), [guest.id])
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids.id], "and its data is erased at launch")
+    }
+
+    func testCorruptRegistryBlocksReadsAndPreservesOriginalRecord() throws {
+        let manager = try emptyManager()
+        let id = try manager.createProfile(input: CreateProfileInput(name: "Guest")).id
+        touched.append(id)
+        let invalid = Data("invalid".utf8)
+        try invalid.write(to: registry)
+        ProfileRetirement.reloadForTesting()
+        XCTAssertThrowsError(try manager.getProfiles())
+        XCTAssertFalse(ProfileRetirement.retire(id))
+        XCTAssertEqual(try Data(contentsOf: registry), invalid)
     }
 
     @MainActor

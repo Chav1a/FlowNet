@@ -47,7 +47,7 @@ enum ProfileDataEraser {
         guard !id.isEmpty, id != Profile.mainID else { return }
         // Before anything is removed: from now on no store keeps data written for this id. A
         // deletion has retired it already (its commit point); retiring again changes nothing.
-        ProfileRetirement.retire(id)
+        guard ProfileRetirement.retire(id) else { return }
         // Watch state: Continue Watching (with its progress ledger, removals and collection
         // origins), watched marks, library, collections.
         ContinueWatchingStore.eraseProfile(id)
