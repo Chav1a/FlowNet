@@ -67,6 +67,8 @@ public struct StremioMeta: Equatable, Hashable, Identifiable, Sendable {
 public enum ProfileManagerError: LocalizedError, Equatable {
     case maxProfilesReached
     case mainProfileProtected
+    /// Fork (FlowNet TV): the deletion couldn't be recorded, so nothing was removed.
+    case deletionNotRecorded
 
     public var errorDescription: String? {
         switch self {
@@ -74,6 +76,8 @@ public enum ProfileManagerError: LocalizedError, Equatable {
             return "You've reached the maximum of \(ProfileManager.maxProfiles) profiles. Remove one to create another."
         case .mainProfileProtected:
             return "The Main profile can't be deleted."
+        case .deletionNotRecorded:
+            return "The profile couldn't be deleted. Try again."
         }
     }
 }
@@ -132,7 +136,9 @@ public class ProfileManager {
 
             let decoded = try JSONDecoder().decode([StoredProfile].self, from: data)
             let rawProfiles = decoded.map { $0.toProfile() }
-            let profiles = Self.sanitizedProfiles(rawProfiles).map { profile in
+            // Fork (FlowNet TV): a retired (deleted) profile is never listed, even when the app ended
+            // before the list without it was saved; the list is saved again without it below.
+            let profiles = Self.sanitizedProfiles(rawProfiles).filter { !ProfileRetirement.isRetired($0.id) }.map { profile in
                 var profile = profile
                 // The PIN lives in the Keychain: the stored flag follows it.
                 profile.isPinProtected = ProfilePinStore.hasPin(for: profile.id)
@@ -192,11 +198,32 @@ public class ProfileManager {
     /// be deleted, and the active profile must be switched away from first.
     public func deleteProfile(id: String) throws {
         guard id != Profile.mainID else { throw ProfileManagerError.mainProfileProtected }
+        // Fork (FlowNet TV): the durable commit point. Until the retirement is written, nothing is
+        // removed; once it is, the profile is gone even if the app ends now (see ProfileRetirement).
+        guard ProfileRetirement.retire(id) else { throw ProfileManagerError.deletionNotRecorded }
         var profiles = (try? getProfiles()) ?? []
         profiles.removeAll(where: { $0.id == id })
-        try saveProfiles(profiles)
+        let saved = Result { try saveProfiles(profiles) }
         try? ProfilePinStore.removePin(for: id)
         ProfileDataEraser.erase(profileID: id)
+        try saved.get()
+    }
+
+    /// Fork (FlowNet TV): the listed profile ids, read strictly: nil when the list is missing,
+    /// can't be read or can't be decoded, never an empty list in its place. Launch reconciliation
+    /// (`ProfileDataEraser.eraseOrphanedProfiles`) runs only on a list read this way.
+    func listedProfileIDsIfReadable() -> Set<String>? {
+        let data: Data
+        if let profilesURL, FileManager.default.fileExists(atPath: profilesURL.path) {
+            guard let fileData = try? Data(contentsOf: profilesURL) else { return nil }
+            data = fileData
+        } else if let stored = UserDefaults.standard.data(forKey: Self.profilesKey) {
+            data = stored
+        } else {
+            return nil
+        }
+        guard let decoded = try? JSONDecoder().decode([StoredProfile].self, from: data) else { return nil }
+        return Set(decoded.map(\.id))
     }
 
     /// Fork (FlowNet TV): creates Main when the list is empty (first launch, or an unreadable list),
@@ -641,7 +668,17 @@ public class ProfileViewModel: ObservableObject {
         } catch {
             print("Failed to load profiles: \(error)")
         }
+        // Fork (FlowNet TV): once per launch, profiles whose settings remain but that aren't listed
+        // (a deletion the app didn't finish recording) are retired and erased. Only on a list read
+        // strictly, and never inside the unit tests, which share this app's preferences.
+        if !Self.reconciledThisLaunch, NSClassFromString("XCTestCase") == nil,
+           let listed = manager.listedProfileIDsIfReadable() {
+            Self.reconciledThisLaunch = true
+            ProfileDataEraser.eraseOrphanedProfiles(liveProfileIDs: listed)
+        }
     }
+
+    private static var reconciledThisLaunch = false
 
     /// Announces that profile-bound work must stop: the profile, or what it is bound to,
     /// changes next.

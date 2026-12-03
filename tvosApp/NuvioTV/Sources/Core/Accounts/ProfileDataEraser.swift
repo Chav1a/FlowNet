@@ -43,9 +43,10 @@ enum ProfileDataEraser {
         "smbLibraryIndex", "bingeGroups", "lastStreamQuality", "lastPlaybackStream",
     ]
 
-    static func erase(profileID id: String) {
+    static func erase(profileID id: String, keychain: Keychain = .system) {
         guard !id.isEmpty, id != Profile.mainID else { return }
-        // Before anything is removed: from now on no store keeps data written for this id.
+        // Before anything is removed: from now on no store keeps data written for this id. A
+        // deletion has retired it already (its commit point); retiring again changes nothing.
         ProfileRetirement.retire(id)
         // Watch state: Continue Watching (with its progress ledger, removals and collection
         // origins), watched marks, library, collections.
@@ -58,7 +59,7 @@ enum ProfileDataEraser {
         IPTVSourceStore.removeProfile(id)
         BuiltInUsenetStore.removeProfile(id)
         ProfileAccountLogins.remove(for: id)
-        removeKeychainItems(profileID: id)
+        removeKeychainItems(profileID: id, keychain: keychain)
         PlexCredentialStore.forgetCachedValues()
         // Media servers' synced libraries and indexes, interrupted Jellyfin syncs, stream memory.
         RemoteLibraryStore.clearAll(for: id)
@@ -69,15 +70,46 @@ enum ProfileDataEraser {
     }
 
     /// At launch, before a profile is opened: erases again each profile deleted since the last
-    /// sweep. A write that wasn't guarded, or a deletion that failed, is caught here. A profile
-    /// stays pending until nothing it owned is found any more.
-    static func sweepRetiredProfiles(keychain: Keychain = .system) {
+    /// sweep. A write that wasn't guarded, a deletion that failed, or a write the app ended before
+    /// undoing is caught here. A profile stays pending until every inventory succeeds and finds
+    /// nothing of it: a failed inventory is never taken for an empty one.
+    static func sweepRetiredProfiles(keychain: Keychain = .system,
+                                     payloadKeys: (String) -> Set<String>? = LargePayloadStore.keysIfReadable,
+                                     settingsDomain: (String) -> [String: Any]? = ProfileDataEraser.settingsDomain) {
         for id in ProfileRetirement.pendingSweep() where id != Profile.mainID {
-            erase(profileID: id)
-            if ownedKeychainItems(profileID: id, keychain: keychain).isEmpty, ownedPayloads(profileID: id).isEmpty {
-                ProfileRetirement.markSwept(id)
-            }
+            erase(profileID: id, keychain: keychain)
+            guard ownedKeychainItems(profileID: id, keychain: keychain)?.isEmpty == true,
+                  ownedPayloads(profileID: id, keys: payloadKeys)?.isEmpty == true,
+                  (settingsDomain(id) ?? [:]).isEmpty else { continue }
+            ProfileRetirement.markSwept(id)
         }
+    }
+
+    /// The profile's settings suite as stored (`ProfileSettings` keeps it under the suite prefix).
+    static func settingsDomain(_ id: String) -> [String: Any]? {
+        UserDefaults.standard.persistentDomain(forName: "nuvio.tv.profile.settings.\(id)")
+    }
+
+    /// At launch, once the profile list was read successfully: profiles whose settings suite is
+    /// still on this Apple TV but that aren't listed are a deletion the app didn't finish
+    /// recording. They are retired and erased. Main is never touched. Returns their ids.
+    @discardableResult
+    static func eraseOrphanedProfiles(liveProfileIDs: Set<String>, preferencesDirectory: URL? = nil) -> [String] {
+        let directory = preferencesDirectory ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+            .appendingPathComponent("Library/Preferences", isDirectory: true)
+        let prefix = "nuvio.tv.profile.settings."
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        let orphans = names.compactMap { name -> String? in
+            guard name.hasPrefix(prefix), name.hasSuffix(".plist") else { return nil }
+            let id = String(name.dropFirst(prefix.count).dropLast(".plist".count))
+            guard !id.isEmpty, !id.contains("."), id != Profile.mainID, id != "default",
+                  !liveProfileIDs.contains(id) else { return nil }
+            return id
+        }
+        for id in orphans {
+            erase(profileID: id)
+        }
+        return orphans.sorted()
     }
 
     /// Whether `key` is one of the profile's payload files, by its exact format (never by a
@@ -96,25 +128,36 @@ enum ProfileDataEraser {
         return account[account.index(after: dot)...] == id
     }
 
-    static func ownedPayloads(profileID id: String) -> [(directory: String, key: String)] {
-        profilePayloadDirectories.flatMap { directory in
-            LargePayloadStore.keys(directory: directory)
-                .filter { payloadKey($0, belongsTo: id) }
-                .map { (directory, $0) }
+    /// The profile's files in `profilePayloadDirectories`; nil when a folder couldn't be listed.
+    static func ownedPayloads(
+        profileID id: String,
+        keys: (String) -> Set<String>? = LargePayloadStore.keysIfReadable
+    ) -> [(directory: String, key: String)]? {
+        var owned: [(directory: String, key: String)] = []
+        for directory in profilePayloadDirectories {
+            guard let stored = keys(directory) else { return nil }
+            owned += stored.filter { payloadKey($0, belongsTo: id) }.map { (directory: directory, key: $0) }
         }
+        return owned
     }
 
-    static func ownedKeychainItems(profileID id: String, keychain: Keychain = .system) -> [(service: String, account: String)] {
-        profileKeychainServices.flatMap { service in
-            keychain.accounts(service).filter { keychainAccount($0, belongsTo: id) }.map { (service, $0) }
+    /// The profile's Keychain items in `profileKeychainServices`; nil when a service couldn't be
+    /// listed.
+    static func ownedKeychainItems(profileID id: String, keychain: Keychain = .system) -> [(service: String, account: String)]? {
+        var owned: [(service: String, account: String)] = []
+        for service in profileKeychainServices {
+            guard let accounts = keychain.accounts(service) else { return nil }
+            owned += accounts.filter { keychainAccount($0, belongsTo: id) }.map { (service: service, account: $0) }
         }
+        return owned
     }
 
-    /// Deletes the profile's files in `profilePayloadDirectories`. Returns how many were deleted.
+    /// Deletes the profile's files in `profilePayloadDirectories`. Returns how many were deleted;
+    /// what a failed listing hides is found by the launch sweep, which stays pending meanwhile.
     @discardableResult
     static func removePayloads(profileID id: String) -> Int {
         guard !id.isEmpty, id != Profile.mainID else { return 0 }
-        let owned = ownedPayloads(profileID: id)
+        let owned = ownedPayloads(profileID: id) ?? []
         for item in owned {
             LargePayloadStore.remove(key: item.key, directory: item.directory)
         }
@@ -133,9 +176,10 @@ enum ProfileDataEraser {
 
     /// The Keychain operations the eraser needs, so tests can run it against an in-memory keychain.
     struct Keychain {
-        /// The accounts of every generic password item of a service.
-        var accounts: (_ service: String) -> [String]
-        /// Deletes one item; returns whether it was deleted.
+        /// The accounts of every device-only generic password of a service: empty when it has
+        /// none, nil when the listing failed.
+        var accounts: (_ service: String) -> [String]?
+        /// Deletes one item; returns whether it is gone (deleted, or already absent).
         var delete: (_ service: String, _ account: String) -> Bool
 
         static let system = Keychain(
@@ -148,8 +192,9 @@ enum ProfileDataEraser {
                     kSecMatchLimit as String: kSecMatchLimitAll,
                 ]
                 var result: CFTypeRef?
-                guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-                      let items = result as? [[String: Any]] else { return [] }
+                let status = SecItemCopyMatching(query as CFDictionary, &result)
+                if status == errSecItemNotFound { return [] }
+                guard status == errSecSuccess, let items = result as? [[String: Any]] else { return nil }
                 return items.compactMap { $0[kSecAttrAccount as String] as? String }
             },
             delete: { service, account in
@@ -159,7 +204,8 @@ enum ProfileDataEraser {
                     kSecAttrSynchronizable as String: kCFBooleanFalse as Any,
                     kSecAttrAccount as String: account,
                 ]
-                return SecItemDelete(item as CFDictionary) == errSecSuccess
+                let status = SecItemDelete(item as CFDictionary)
+                return status == errSecSuccess || status == errSecItemNotFound
             }
         )
     }
@@ -171,7 +217,7 @@ enum ProfileDataEraser {
     @discardableResult
     static func removeKeychainItems(profileID id: String, keychain: Keychain = .system) -> Int {
         guard !id.isEmpty, id != Profile.mainID else { return 0 }
-        return ownedKeychainItems(profileID: id, keychain: keychain)
+        return (ownedKeychainItems(profileID: id, keychain: keychain) ?? [])
             .filter { keychain.delete($0.service, $0.account) }
             .count
     }

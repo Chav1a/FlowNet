@@ -549,6 +549,9 @@ class ProfilesAndAppStyle(unittest.TestCase):
         delete = region(models, "    public func deleteProfile(id: String) throws {", "\n    }\n")
         self.assertIn("guard id != Profile.mainID else { throw ProfileManagerError.mainProfileProtected }", delete)
         self.assertIn("ProfileDataEraser.erase(profileID: id)", delete)
+        # The retirement is the durable commit point: recorded before the list changes or data goes.
+        self.assertLess(delete.index("guard ProfileRetirement.retire(id) else"), delete.index("saveProfiles(profiles)"))
+        self.assertLess(delete.index("guard ProfileRetirement.retire(id) else"), delete.index("ProfileDataEraser.erase(profileID: id)"))
         create = region(models, "    public func createProfile(input: CreateProfileInput) throws -> Profile {", "\n    }\n")
         self.assertIn("let id = UUID().uuidString", create)
         for gone in ("nextProfileId", "usesPrimaryAddons", "usesPrimaryPlugins", "guestPlaceholder", "isAdmin"):

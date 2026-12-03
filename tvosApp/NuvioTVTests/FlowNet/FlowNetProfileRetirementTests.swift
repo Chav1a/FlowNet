@@ -5,24 +5,27 @@ import XCTest
 /// before it was deleted (a sync, a queued save) is refused or undone at the persistence boundary,
 /// other profiles and Main keep writing, and the launch sweep removes what an unguarded path left.
 final class FlowNetProfileRetirementTests: XCTestCase {
-    private var registryName = ""
+    private var root: URL!
+    private var registry: URL!
     private var touched: [String] = []
 
-    override func setUp() {
-        super.setUp()
-        registryName = "flownet-retirement-\(UUID().uuidString)"
-        ProfileRetirement.useDefaultsForTesting(UserDefaults(suiteName: registryName))
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("flownet-retirement-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        registry = root.appendingPathComponent("retired-profiles.json")
+        ProfileRetirement.useStorageForTesting(registry)
     }
 
-    override func tearDown() {
+    override func tearDownWithError() throws {
         for id in touched {
             BingeGroupStore.remove(seriesId: "tt0000001", profileId: id)
             LargePayloadStore.remove(key: "bingeGroups.\(id)", directory: BingeGroupStore.storageDirectoryName)
             LargePayloadStore.remove(key: "lastStreamQuality.\(id)", directory: LastStreamQualityStore.storageDirectoryName)
         }
-        ProfileRetirement.useDefaultsForTesting(nil)
-        UserDefaults.standard.removePersistentDomain(forName: registryName)
-        super.tearDown()
+        ProfileRetirement.useStorageForTesting(nil)
+        try? FileManager.default.removeItem(at: root)
+        try super.tearDownWithError()
     }
 
     private func profile() -> String {
@@ -51,7 +54,7 @@ final class FlowNetProfileRetirementTests: XCTestCase {
 
         XCTAssertNil(BingeGroupStore.load(seriesId: "tt0000001", profileId: kids))
         XCTAssertNil(LastStreamQualityStore.load(metaId: "tt0000001", profileId: kids))
-        XCTAssertTrue(ProfileDataEraser.ownedPayloads(profileID: kids).isEmpty)
+        XCTAssertEqual(ProfileDataEraser.ownedPayloads(profileID: kids)?.isEmpty, true)
     }
 
     func testAWriteAlreadyAtItsPersistenceBoundaryCannotOutliveTheDeletion() {
@@ -116,7 +119,7 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         )
 
         ProfileDataEraser.sweepRetiredProfiles(keychain: stuck)
-        XCTAssertTrue(ProfileDataEraser.ownedPayloads(profileID: kids).isEmpty)
+        XCTAssertEqual(ProfileDataEraser.ownedPayloads(profileID: kids)?.isEmpty, true)
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids], "kept until nothing it owned remains")
 
         items.removeAll()
@@ -147,8 +150,137 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         saveBingeGroup(for: kids)
         LastStreamQualityStore.save(metaId: "tt0000001", tags: StreamQualityTags(resolution: 720), profileId: kids)
 
-        let owned = Set(ProfileDataEraser.ownedPayloads(profileID: kids).map(\.directory))
+        let owned = Set((ProfileDataEraser.ownedPayloads(profileID: kids) ?? []).map(\.directory))
         XCTAssertTrue(owned.contains(BingeGroupStore.storageDirectoryName))
         XCTAssertTrue(owned.contains(LastStreamQualityStore.storageDirectoryName))
+    }
+
+    // MARK: - Inventory failures never complete cleanup
+
+    private func memoryKeychain(_ items: [String], listing: @escaping () -> Bool = { true }) -> ProfileDataEraser.Keychain {
+        var items = items
+        let service = ProfileDataEraser.profileKeychainServices[0]
+        return ProfileDataEraser.Keychain(
+            accounts: { s in listing() ? (s == service ? items : []) : nil },
+            delete: { s, a in
+                guard s == service, let index = items.firstIndex(of: a) else { return true }
+                items.remove(at: index)
+                return true
+            }
+        )
+    }
+
+    func testAFailedKeychainInventoryKeepsCleanupPendingUntilItSucceeds() {
+        let kids = profile()
+        let guest = profile()
+        XCTAssertTrue(ProfileRetirement.retire(kids))
+        var listable = false
+        let keychain = memoryKeychain(["server-1.\(kids)", "server-1.\(guest)"], listing: { listable })
+
+        // The listing fails: nothing can show the items are gone.
+        ProfileDataEraser.sweepRetiredProfiles(keychain: keychain)
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids])
+
+        // It succeeds: the profile's item goes, the other profile's stays, and cleanup completes.
+        listable = true
+        ProfileDataEraser.sweepRetiredProfiles(keychain: keychain)
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        XCTAssertEqual(ProfileDataEraser.ownedKeychainItems(profileID: guest, keychain: keychain)?.count, 1)
+        XCTAssertEqual(ProfileDataEraser.ownedKeychainItems(profileID: kids, keychain: keychain)?.count, 0)
+    }
+
+    func testAFailedFileInventoryOrLeftoverSettingsKeepCleanupPending() {
+        let kids = profile()
+        XCTAssertTrue(ProfileRetirement.retire(kids))
+        let empty = memoryKeychain([])
+
+        ProfileDataEraser.sweepRetiredProfiles(keychain: empty, payloadKeys: { _ in nil })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids], "a folder that can't be listed proves nothing")
+
+        ProfileDataEraser.sweepRetiredProfiles(keychain: empty, settingsDomain: { _ in ["left": true] })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids], "settings that remain keep it pending")
+
+        // Every inventory succeeds and finds nothing: done, and still retired.
+        ProfileDataEraser.sweepRetiredProfiles(keychain: empty, payloadKeys: { _ in [] }, settingsDomain: { _ in nil })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        XCTAssertTrue(ProfileRetirement.isRetired(kids))
+    }
+
+    // MARK: - Durability and restart
+
+    /// A manager with its own, empty list: written first, so no list stored elsewhere is migrated in.
+    private func emptyManager() throws -> ProfileManager {
+        let directory = root.appendingPathComponent("profiles", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("[]".utf8).write(to: directory.appendingPathComponent("nuvio-profiles.json"))
+        return try ProfileManager(baseDir: directory.path)
+    }
+
+    func testTheRetirementRecordIsWrittenBeforeRetireReturnsAndSurvivesARelaunch() throws {
+        let kids = profile()
+        XCTAssertTrue(ProfileRetirement.retire(kids))
+        let saved = try JSONDecoder().decode(ProfileRetirement.State.self, from: Data(contentsOf: registry))
+        XCTAssertEqual(saved, .init(retired: [kids], pendingSweep: [kids]), "one record, already on disk")
+
+        ProfileRetirement.reloadForTesting()
+        XCTAssertTrue(ProfileRetirement.isRetired(kids))
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids])
+
+        XCTAssertTrue(ProfileRetirement.markSwept(kids))
+        ProfileRetirement.reloadForTesting()
+        XCTAssertTrue(ProfileRetirement.isRetired(kids), "swept profiles stay retired")
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+    }
+
+    func testADeletionThatCantBeRecordedRemovesNothing() throws {
+        let manager = try emptyManager()
+        let kids = try manager.createProfile(input: CreateProfileInput(name: "Kids"))
+        touched.append(kids.id)
+        // A file where the record's folder should be: the record can't be written.
+        let blocked = root.appendingPathComponent("blocked")
+        FileManager.default.createFile(atPath: blocked.path, contents: Data())
+        ProfileRetirement.useStorageForTesting(blocked.appendingPathComponent("retired-profiles.json"))
+
+        XCTAssertThrowsError(try manager.deleteProfile(id: kids.id)) { error in
+            XCTAssertEqual(error as? ProfileManagerError, .deletionNotRecorded)
+        }
+        XCTAssertFalse(ProfileRetirement.isRetired(kids.id))
+        XCTAssertTrue(try manager.getProfiles().contains { $0.id == kids.id })
+    }
+
+    func testAProfileRetiredBeforeItsListWasSavedIsNeverListedAgain() throws {
+        let manager = try emptyManager()
+        let kids = try manager.createProfile(input: CreateProfileInput(name: "Kids"))
+        let guest = try manager.createProfile(input: CreateProfileInput(name: "Guest"))
+        touched += [kids.id, guest.id]
+
+        // The app ended right after the commit point, before the list without Kids was saved.
+        XCTAssertTrue(ProfileRetirement.retire(kids.id))
+        ProfileRetirement.reloadForTesting()
+
+        XCTAssertEqual(try manager.getProfiles().map(\.id), [guest.id])
+        XCTAssertEqual(manager.listedProfileIDsIfReadable(), [guest.id], "the list was saved again without it")
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids.id], "and its data is erased at launch")
+    }
+
+    func testOrphanedProfileSettingsAreErasedButListedProfilesAndMainStay() throws {
+        let preferences = root.appendingPathComponent("Preferences")
+        try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
+        let orphan = profile()
+        let listed = profile()
+        for id in [orphan, listed, Profile.mainID, "default"] {
+            FileManager.default.createFile(atPath: preferences.appendingPathComponent("nuvio.tv.profile.settings.\(id).plist").path,
+                                           contents: Data())
+        }
+        FileManager.default.createFile(atPath: preferences.appendingPathComponent("chav1a.flownet.plist").path, contents: Data())
+
+        let erased = ProfileDataEraser.eraseOrphanedProfiles(liveProfileIDs: [Profile.mainID, listed],
+                                                              preferencesDirectory: preferences)
+
+        XCTAssertEqual(erased, [orphan])
+        XCTAssertTrue(ProfileRetirement.isRetired(orphan))
+        XCTAssertFalse(ProfileRetirement.isRetired(listed))
+        XCTAssertFalse(ProfileRetirement.isRetired(Profile.mainID))
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [orphan])
     }
 }

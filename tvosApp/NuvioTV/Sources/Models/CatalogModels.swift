@@ -7357,6 +7357,21 @@ enum LargePayloadStore {
         removeAll(key: key, directory: directory, except: nil)
     }
 
+    /// Fork (FlowNet TV): every key stored in `directory`, or nil when a tier's folder exists but
+    /// can't be listed: a failed listing is never mistaken for an empty one.
+    static func keysIfReadable(directory: String) -> Set<String>? {
+        var keys = Set<String>()
+        for base in [applicationSupportBase, cachesBase] {
+            guard let url = base?.appendingPathComponent(directory, isDirectory: true),
+                  FileManager.default.fileExists(atPath: url.path) else { continue }
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return nil }
+            for name in names {
+                if let key = key(forFileName: name) { keys.insert(key) }
+            }
+        }
+        return keys
+    }
+
     /// Every key stored in `directory`, on either tier.
     static func keys(directory: String) -> Set<String> {
         var keys = Set<String>()

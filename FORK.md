@@ -40,14 +40,20 @@ The repository keeps NuvioTVOS's real history, with its authors and dates (fork 
     Usenet and SMB passwords and AI keys (`ProfileDataEraser`; per-profile Keychain items and files
     are matched by their exact key format and profile id), and `ProfileContextGeneration`
     invalidates work still running for it.
-  - **Deleted profiles stay deleted** (`Core/Accounts/ProfileRetirement.swift`): deletion retires
-    the id before erasing. Saves that captured the id earlier (queued Plex index writes, Jellyfin
+  - **Deleted profiles stay deleted** (`Core/Accounts/ProfileRetirement.swift`): deletion starts by
+    retiring the id in one atomically written record (retired and pending-sweep together); that
+    write is the commit point, a deletion that can't record it removes nothing, and a retired id is
+    never listed again, even if the app ended before the new list was saved. Saves that captured
+    the id earlier (queued Plex index writes, Jellyfin
     sync checkpoints, library, watched, progress, calendar, remote-library and stream stores) write
     through `LargePayloadStore.write(owner:)` or `ProfileRetirement.commit`, which refuses a retired
     owner and undoes a write that the deletion overtook; Continue Watching commits under its own
     lock. Plex, Jellyfin and SMB syncs and sign-ins check, before saving, that the profile they
     started in is still active. At the next launch, retired profiles are erased once more and
-    stay pending until nothing they owned remains (`ProfileDataEraser.sweepRetiredProfiles`).
+    stay pending until every inventory (Keychain, files, settings) succeeds and finds nothing of
+    them: a failed listing never counts as empty (`ProfileDataEraser.sweepRetiredProfiles`).
+    Settings suites of profiles that aren't listed are retired and erased too, once the list was
+    read successfully (`eraseOrphanedProfiles`).
     Avatars are monograms in a choice of eight colours, drawn on the Apple TV.
   - **Fresh start** (`Core/Accounts/FlowNetFreshStart.swift`): the first launch of this build on
     an Apple TV that ran an earlier one removes, once and before any profile is read, what earlier
