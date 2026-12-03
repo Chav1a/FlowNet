@@ -1270,7 +1270,8 @@ final class MdbListScrobbleTests: XCTestCase {
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
         MdbListURLProtocolStub.handler = { request in
-            XCTAssertEqual(request.url?.path, MdbListConfig.tokenPath)
+            let path = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.percentEncodedPath
+            XCTAssertEqual(path, MdbListConfig.tokenPath)
             requested.fulfill()
             guard release.wait(timeout: .now() + 10) == .success else {
                 return Self.response(for: request, status: 500, json: "{}")
@@ -1305,7 +1306,8 @@ final class MdbListScrobbleTests: XCTestCase {
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
         MdbListURLProtocolStub.handler = { request in
-            XCTAssertEqual(request.url?.path, MdbListConfig.tokenPath)
+            let path = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.percentEncodedPath
+            XCTAssertEqual(path, MdbListConfig.tokenPath)
             XCTAssertEqual(Self.formBody(request)["refresh_token"], "original-refresh")
             requested.fulfill()
             guard release.wait(timeout: .now() + 10) == .success else {
