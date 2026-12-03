@@ -358,7 +358,7 @@ final class FlowNetFreshStartTests: XCTestCase {
     }
 
     /// Refuses to delete items with the given names, as a file the app can't write would.
-    private final class RefusingFileManager: FileManager {
+    private final class RefusingFileManager: FileManager, @unchecked Sendable {
         var refused: Set<String> = []
         override func removeItem(at url: URL) throws {
             if refused.contains(url.lastPathComponent) { throw CocoaError(.fileWriteNoPermission) }
