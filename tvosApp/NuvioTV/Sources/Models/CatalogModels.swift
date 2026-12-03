@@ -3738,6 +3738,7 @@ enum ContinueWatchingStore {
     /// suffixed with the active profile id for per-profile watch history.
     static let baseKey = "nuvio.tv.continueWatching.items"
     static let storageDirectoryName = "nuvio-continue-watching"
+    private static let stagedSnapshotExtensionPrefix = "pending-"
     private static let maxItems = 50
     private static let maxEpisodeResumePoints = 200
 
@@ -4702,7 +4703,7 @@ enum ContinueWatchingStore {
                 // to `url`, a write that an eviction or erase had overtaken put the file back
                 // until it noticed and deleted it, and a reader in between cached the stale row.
                 // Deleting `url` on noticing could also take a newer write's file with it.
-                let staged = url.appendingPathExtension("pending-\(generation)")
+                let staged = url.appendingPathExtension("\(stagedSnapshotExtensionPrefix)\(generation)")
                 let observer = cacheLock.withLock { persistWriteObserver }
                 observer?(.willWrite)
                 do {
@@ -4844,20 +4845,80 @@ enum ContinueWatchingStore {
         return "\(minutes)m"
     }
 
-    /// Deletes one profile's resume state, leaving every other profile alone.
-    static func eraseProfile(_ profileId: String) {
+    /// Deletes only this profile's Continue Watching state and derived snapshots.
+    static func eraseProfile(_ profileId: String, fileManager: FileManager = .default) {
+        guard !profileId.isEmpty, profileId != Profile.mainID else { return }
         invalidateCache()
         WatchProgressLedger.eraseProfile(profileId)
         ContinueWatchingDismissStore.eraseProfile(profileId)
         CollectionPlaybackOriginStore.eraseProfile(profileId)
-        LargePayloadStore.remove(key: episodeResumeStorageKey(for: profileId), directory: episodeResumeDirectoryName)
-        for key in [storageKey(for: profileId), episodeResumeStorageKey(for: profileId)] {
-            UserDefaults.standard.removeObject(forKey: key)
-            if let url = storageURL(for: key) {
-                try? FileManager.default.removeItem(at: url)
+        RemoteContinueWatchingRowCache.eraseProfile(profileId)
+
+        let resumeKey = episodeResumeStorageKey(for: profileId)
+        LargePayloadStore.remove(key: resumeKey, directory: episodeResumeDirectoryName)
+        UserDefaults.standard.removeObject(forKey: resumeKey)
+        let key = storageKey(for: profileId)
+        UserDefaults.standard.removeObject(forKey: key)
+        UserDefaults.standard.removeObject(forKey: fallbackMarkerKey(for: key))
+
+        // An inaccessible location must not prevent cleanup of the other locations.
+        // The sweep inspects every location again before acknowledging completion.
+        for location in snapshotLocations {
+            guard let files = try? snapshotFiles(for: key, at: location, fileManager: fileManager) else { continue }
+            for file in files {
+                // A directory at an expected file path is unexpected. Leave it and
+                // keep the cleanup pending instead of recursively deleting it.
+                guard let type = try? fileManager.attributesOfItem(atPath: file.path)[.type] as? FileAttributeType,
+                      type == .typeRegular || type == .typeSymbolicLink else { continue }
+                try? fileManager.removeItem(at: file)
             }
         }
         NotificationCenter.default.post(name: changedNotification, object: nil)
+    }
+
+    static func isProfileErased(_ profileId: String, fileManager: FileManager = .default) -> Bool {
+        guard !profileId.isEmpty, profileId != Profile.mainID else { return false }
+        let key = storageKey(for: profileId)
+        let resumeKey = episodeResumeStorageKey(for: profileId)
+        let defaults = UserDefaults.standard
+        guard [key, fallbackMarkerKey(for: key), resumeKey].allSatisfy({ defaults.object(forKey: $0) == nil }),
+              LargePayloadStore.keysIfReadable(directory: episodeResumeDirectoryName)?.contains(resumeKey) == false,
+              WatchProgressLedger.isProfileErased(profileId),
+              ContinueWatchingDismissStore.isProfileErased(profileId),
+              CollectionPlaybackOriginStore.isProfileErased(profileId),
+              RemoteContinueWatchingRowCache.isProfileErased(profileId) else { return false }
+        return snapshotLocations.allSatisfy {
+            (try? snapshotFiles(for: key, at: $0, fileManager: fileManager).isEmpty) == true
+        }
+    }
+
+    private static func snapshotFiles(
+        for key: String, at location: FileManager.SearchPathDirectory, fileManager: FileManager
+    ) throws -> [URL] {
+        guard let directory = snapshotDirectory(at: location, fileManager: fileManager) else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        let files: [URL]
+        do {
+            let attributes = try fileManager.attributesOfItem(atPath: directory.path)
+            guard attributes[.type] as? FileAttributeType == .typeDirectory else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            files = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return []
+        }
+
+        let name = fileName(for: key)
+        let stagedPrefix = "\(name).\(stagedSnapshotExtensionPrefix)"
+        return files.filter { file in
+            let candidate = file.lastPathComponent
+            if candidate == name { return true }
+            guard location == .cachesDirectory, candidate.hasPrefix(stagedPrefix) else { return false }
+            let suffix = candidate.dropFirst(stagedPrefix.count)
+            guard let generation = UInt64(suffix) else { return false }
+            return String(generation) == String(suffix)
+        }
     }
 
     /// One-time copy of the old shared list into the active profile's bucket so
@@ -4893,28 +4954,26 @@ enum ContinueWatchingStore {
     /// view. [[WatchProgressLedger]] holds the durable history in UserDefaults,
     /// and `ContinueWatchingBuilder` rebuilds this from it on the next Home load.
     private static var storageDirectoryURL: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Nuvio", isDirectory: true)
-            .appendingPathComponent(storageDirectoryName, isDirectory: true)
+        snapshotDirectory(at: .cachesDirectory)
     }
 
-    /// Read-only migration sources, newest scheme first. Older builds aimed at
-    /// Application Support (which worked only in the Simulator) and, before that,
-    /// Documents. Anything found here is copied into Caches and removed.
+    // In the same order the reader checks them: live cache, then older layouts.
+    private static let legacySnapshotLocations: [FileManager.SearchPathDirectory] = [
+        .applicationSupportDirectory, .documentDirectory
+    ]
+    private static let snapshotLocations: [FileManager.SearchPathDirectory] =
+        [.cachesDirectory] + legacySnapshotLocations
+
     private static var legacyStorageDirectoryURLs: [URL] {
-        let manager = FileManager.default
-        var urls: [URL] = []
-        if let applicationSupport = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-            urls.append(
-                applicationSupport
-                    .appendingPathComponent("Nuvio", isDirectory: true)
-                    .appendingPathComponent(storageDirectoryName, isDirectory: true)
-            )
-        }
-        if let documents = manager.urls(for: .documentDirectory, in: .userDomainMask).first {
-            urls.append(documents.appendingPathComponent(storageDirectoryName, isDirectory: true))
-        }
-        return urls
+        legacySnapshotLocations.compactMap { snapshotDirectory(at: $0) }
+    }
+
+    private static func snapshotDirectory(
+        at location: FileManager.SearchPathDirectory, fileManager: FileManager = .default
+    ) -> URL? {
+        guard let base = fileManager.urls(for: location, in: .userDomainMask).first else { return nil }
+        let parent = location == .documentDirectory ? base : base.appendingPathComponent("Nuvio", isDirectory: true)
+        return parent.appendingPathComponent(storageDirectoryName, isDirectory: true)
     }
 
     private static func storageURL(for key: String) -> URL? {
@@ -5124,6 +5183,10 @@ enum ContinueWatchingDismissStore {
         let shouldNotify = _activeProfileId == profileId
         cacheLock.unlock()
         if shouldNotify { postChangedNotification() }
+    }
+
+    static func isProfileErased(_ profileId: String) -> Bool {
+        UserDefaults.standard.object(forKey: storageKey(for: profileId)) == nil
     }
 
     static func key(for item: ContinueWatchingItem) -> String {

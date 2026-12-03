@@ -469,11 +469,17 @@ enum WatchProgressLedger {
 
     /// Deletes one profile's progress ledger, leaving every other profile alone.
     static func eraseProfile(_ profileId: String) {
-        let key = profileId.isEmpty ? baseKey : "\(baseKey).\(profileId)"
+        let key = storageKey(for: profileId)
         UserDefaults.standard.removeObject(forKey: key)
         LargePayloadStore.remove(key: key, directory: storageDirectoryName)
         invalidateCache()
         postChangedNotification()
+    }
+
+    static func isProfileErased(_ profileId: String) -> Bool {
+        let key = storageKey(for: profileId)
+        return UserDefaults.standard.object(forKey: key) == nil &&
+            LargePayloadStore.keysIfReadable(directory: storageDirectoryName)?.contains(key) == false
     }
 
     @discardableResult

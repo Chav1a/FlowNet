@@ -164,6 +164,10 @@ enum CollectionPlaybackOriginStore {
         return result
     }
 
+    static func isProfileErased(_ profileID: String) -> Bool {
+        UserDefaults.standard.object(forKey: key(profileID)) == nil
+    }
+
     static func eraseProfile(_ profileID: String, defaults: UserDefaults = .standard) {
         lock.lock()
         defaults.removeObject(forKey: key(profileID))

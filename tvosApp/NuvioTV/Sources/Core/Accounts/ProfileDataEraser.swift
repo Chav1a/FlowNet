@@ -27,6 +27,7 @@ enum ProfileDataEraser {
 
     /// `LargePayloadStore` folders whose files belong to one profile: the media servers' library
     /// indexes and watch states, binge groups and the last stream of each title.
+    /// Continue Watching verifies its snapshots separately using its own paths.
     static let profilePayloadDirectories = [
         PlexLibraryIndex.storageDirectoryName,
         JellyfinLibraryIndex.storageDirectoryName,
@@ -34,7 +35,6 @@ enum ProfileDataEraser {
         BingeGroupStore.storageDirectoryName,
         LastStreamQualityStore.storageDirectoryName,
         WatchProgressLedger.storageDirectoryName,
-        ContinueWatchingStore.storageDirectoryName,
         LibraryStore.storageDirectoryName,
         CollectionsStore.storageDirectoryName,
         WatchedStore.storageDirectoryName,
@@ -46,21 +46,21 @@ enum ProfileDataEraser {
     static let profilePayloadKeyPrefixes: Set<String> = [
         "plexLibraryIndex", "plexWatchStates", "plexRememberedItems", "jellyfinLibraryIndex",
         WatchProgressLedger.baseKey,
-        ContinueWatchingStore.baseKey,
         LibraryStore.baseKey,
         CollectionsStore.baseKey,
         WatchedStore.baseKey,
         "smbLibraryIndex", "bingeGroups", "lastStreamQuality", "lastPlaybackStream",
     ]
 
-    static func erase(profileID id: String, keychain: Keychain = .system) {
+    static func erase(profileID id: String, keychain: Keychain = .system,
+                      continueWatchingFileManager: FileManager = .default) {
         guard !id.isEmpty, id != Profile.mainID else { return }
         // Before anything is removed: from now on no store keeps data written for this id. A
         // deletion has retired it already (its commit point); retiring again changes nothing.
         guard ProfileRetirement.retire(id) else { return }
         // Watch state: Continue Watching (with its progress ledger, removals and collection
         // origins), watched marks, library, collections.
-        ContinueWatchingStore.eraseProfile(id)
+        ContinueWatchingStore.eraseProfile(id, fileManager: continueWatchingFileManager)
         WatchedStore.eraseProfile(id)
         LibraryStore.eraseProfile(id)
         CollectionsStore.eraseProfile(id)
@@ -85,11 +85,13 @@ enum ProfileDataEraser {
     /// nothing of it: a failed inventory is never taken for an empty one.
     static func sweepRetiredProfiles(keychain: Keychain = .system,
                                      payloadKeys: (String) -> Set<String>? = LargePayloadStore.keysIfReadable,
-                                     settingsDomain: (String) -> [String: Any]? = ProfileDataEraser.settingsDomain) async {
+                                     settingsDomain: (String) -> [String: Any]? = ProfileDataEraser.settingsDomain,
+                                     continueWatchingFileManager: FileManager = .default) async {
         for id in ProfileRetirement.pendingSweep() where id != Profile.mainID {
-            erase(profileID: id, keychain: keychain)
+            erase(profileID: id, keychain: keychain, continueWatchingFileManager: continueWatchingFileManager)
             guard ownedKeychainItems(profileID: id, keychain: keychain)?.isEmpty == true,
                   await AISubtitleTranslationCache.shared.removeAll(profileScope: id),
+                  ContinueWatchingStore.isProfileErased(id, fileManager: continueWatchingFileManager),
                   ownedPayloads(profileID: id, keys: payloadKeys)?.isEmpty == true,
                   settingsDomain(id)?.isEmpty == true else { continue }
             ProfileRetirement.markSwept(id)

@@ -208,6 +208,139 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertTrue(ProfileRetirement.isRetired(kids))
     }
 
+    private func snapshotURL(for id: String, at location: FileManager.SearchPathDirectory) throws -> URL {
+        let base = try XCTUnwrap(FileManager.default.urls(for: location, in: .userDomainMask).first)
+        let parent = location == .documentDirectory ? base : base.appendingPathComponent("Nuvio", isDirectory: true)
+        let key = "\(ContinueWatchingStore.baseKey).\(id)"
+        let name = Data(key.utf8).base64EncodedString()
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "=", with: "")
+        return parent.appendingPathComponent(ContinueWatchingStore.storageDirectoryName, isDirectory: true)
+            .appendingPathComponent("\(name).json")
+    }
+
+    private func writeSnapshot(to url: URL, bytes: Data = Data("[]".utf8)) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bytes.write(to: url, options: .atomic)
+    }
+
+    func testSweepErasesContinueWatchingFromCurrentAndLegacyStorageOnlyForRetiredProfile() async throws {
+        let retired = profile()
+        let sibling = profile()
+        let locations: [FileManager.SearchPathDirectory] = [.cachesDirectory, .applicationSupportDirectory, .documentDirectory]
+        let owned = try locations.map { try snapshotURL(for: retired, at: $0) }
+        let kept = try locations.map { try snapshotURL(for: sibling, at: $0) }
+        let main = try snapshotURL(for: Profile.mainID, at: .documentDirectory)
+        let originalMain: Data?
+        do {
+            originalMain = try Data(contentsOf: main)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            originalMain = nil
+        }
+        let staged = owned[0].appendingPathExtension("pending-17")
+        let unrelated = owned[0].appendingPathExtension("pending-backup")
+        let defaults = UserDefaults.standard
+        let snapshotKey = "\(ContinueWatchingStore.baseKey).\(retired)"
+        let resumeKey = "\(snapshotKey).episodeResumePoints.v1"
+        let ledgerKey = "\(WatchProgressLedger.baseKey).\(retired)"
+        let preferenceKeys = [
+            snapshotKey, "\(snapshotKey).userDefaultsFallback", resumeKey, ledgerKey,
+            "nuvio.tv.continueWatching.dismissedKeys.\(retired)", "nuvio.tv.collectionPlaybackOrigin.v1.\(retired)",
+        ]
+        let remoteKey = RemoteContinueWatchingRowCache.key(profileId: retired, source: "TRAKT")
+        let siblingRemoteKey = RemoteContinueWatchingRowCache.key(profileId: sibling, source: "TRAKT")
+        let bytes = Data("[]".utf8)
+        defer {
+            for url in owned + kept + [staged, unrelated] { try? FileManager.default.removeItem(at: url) }
+            if let originalMain {
+                try? originalMain.write(to: main, options: .atomic)
+            } else {
+                try? FileManager.default.removeItem(at: main)
+            }
+            preferenceKeys.forEach { defaults.removeObject(forKey: $0) }
+            LargePayloadStore.remove(key: resumeKey, directory: "EpisodeResumePoints")
+            LargePayloadStore.remove(key: ledgerKey, directory: WatchProgressLedger.storageDirectoryName)
+            LargePayloadStore.remove(key: remoteKey, directory: "RemoteContinueWatchingRow")
+            LargePayloadStore.remove(key: siblingRemoteKey, directory: "RemoteContinueWatchingRow")
+        }
+        for url in owned + kept + [staged, unrelated, main] { try writeSnapshot(to: url) }
+        preferenceKeys.forEach { defaults.set(bytes, forKey: $0) }
+        defaults.set(true, forKey: "\(snapshotKey).userDefaultsFallback")
+        defaults.set(["tt0000001"], forKey: "nuvio.tv.continueWatching.dismissedKeys.\(retired)")
+        XCTAssertTrue(LargePayloadStore.write(bytes, key: resumeKey, directory: "EpisodeResumePoints"))
+        XCTAssertTrue(LargePayloadStore.write(bytes, key: ledgerKey, directory: WatchProgressLedger.storageDirectoryName))
+        let remoteRow = Data(#"{"savedAt":0,"items":[]}"#.utf8)
+        XCTAssertTrue(LargePayloadStore.write(remoteRow, key: remoteKey, directory: "RemoteContinueWatchingRow"))
+        XCTAssertTrue(LargePayloadStore.write(remoteRow, key: siblingRemoteKey, directory: "RemoteContinueWatchingRow"))
+        XCTAssertTrue(ProfileRetirement.retire(retired))
+
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: memoryKeychain([]), settingsDomain: { _ in [:] })
+
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        XCTAssertTrue(ProfileRetirement.isRetired(retired))
+        for url in owned + [staged] { XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), url.path) }
+        for url in kept + [unrelated, main] { XCTAssertEqual(try Data(contentsOf: url), bytes, url.path) }
+        for key in preferenceKeys { XCTAssertNil(defaults.object(forKey: key), key) }
+        XCTAssertNil(LargePayloadStore.read(key: resumeKey, directory: "EpisodeResumePoints"))
+        XCTAssertNil(LargePayloadStore.read(key: ledgerKey, directory: WatchProgressLedger.storageDirectoryName))
+        XCTAssertNil(LargePayloadStore.read(key: remoteKey, directory: "RemoteContinueWatchingRow"))
+        XCTAssertEqual(LargePayloadStore.read(key: siblingRemoteKey, directory: "RemoteContinueWatchingRow"), remoteRow)
+    }
+
+    func testContinueWatchingSweepRetriesFailedRemovalAndFailedInventory() async throws {
+        let retired = profile()
+        let support = try snapshotURL(for: retired, at: .applicationSupportDirectory)
+        let documents = try snapshotURL(for: retired, at: .documentDirectory)
+        let fileManager = RefusingSnapshotFileManager()
+        defer { try? FileManager.default.removeItem(at: support) }
+        try writeSnapshot(to: support)
+        XCTAssertTrue(ProfileRetirement.retire(retired))
+        let keychain = memoryKeychain([])
+
+        fileManager.refusedRemoval = support
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] },
+                                                     continueWatchingFileManager: fileManager)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: support.path))
+        ProfileRetirement.reloadForTesting()
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [retired])
+
+        fileManager.refusedRemoval = nil
+        // An empty but unreadable legacy directory still prevents verification.
+        let directory = documents.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        fileManager.refusedInventory = directory
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] },
+                                                     continueWatchingFileManager: fileManager)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: support.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: documents.path))
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [retired])
+
+        fileManager.refusedInventory = nil
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] },
+                                                     continueWatchingFileManager: fileManager)
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        XCTAssertTrue(ProfileRetirement.isRetired(retired))
+    }
+
+    private final class RefusingSnapshotFileManager: FileManager, @unchecked Sendable {
+        var refusedRemoval: URL?
+        var refusedInventory: URL?
+
+        override func removeItem(at url: URL) throws {
+            if url.path == refusedRemoval?.path { throw CocoaError(.fileWriteNoPermission) }
+            try super.removeItem(at: url)
+        }
+
+        override func contentsOfDirectory(
+            at url: URL, includingPropertiesForKeys keys: [URLResourceKey]?,
+            options mask: FileManager.DirectoryEnumerationOptions = []
+        ) throws -> [URL] {
+            if url.path == refusedInventory?.path { throw CocoaError(.fileReadNoPermission) }
+            return try super.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: mask)
+        }
+    }
+
     // MARK: - Durability and restart
 
     /// A manager with its own, empty list: written first, so no list stored elsewhere is migrated in.

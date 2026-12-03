@@ -43,6 +43,18 @@ enum RemoteContinueWatchingRowCache {
         }
     }
 
+    private static func profileKeys(_ profileId: String) -> [String] {
+        TraktWatchProgressSource.allCases.map { key(profileId: profileId, source: $0.rawValue) }
+    }
+
+    static func eraseProfile(_ profileId: String) {
+        for key in profileKeys(profileId) { LargePayloadStore.remove(key: key, directory: directory) }
+    }
+
+    static func isProfileErased(_ profileId: String) -> Bool {
+        LargePayloadStore.keysIfReadable(directory: directory)?.isDisjoint(with: profileKeys(profileId)) == true
+    }
+
     /// Forgets every saved row: an account behind them changed.
     static func removeAll() {
         LargePayloadStore.removeDirectory(directory)

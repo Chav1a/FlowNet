@@ -446,7 +446,7 @@ final class FlowNetProfileTests: XCTestCase {
             (CollectionsStore.storageDirectoryName, CollectionsStore.baseKey, "[]"),
             (WatchedStore.storageDirectoryName, WatchedStore.baseKey, "[]"),
         ]
-        XCTAssertEqual(Set(payloads.map { $0.directory } + [ContinueWatchingStore.storageDirectoryName]),
+        XCTAssertEqual(Set(payloads.map { $0.directory }),
                        Set(ProfileDataEraser.profilePayloadDirectories))
 
         // Continue Watching writes its live snapshot directly under Caches/Nuvio.
