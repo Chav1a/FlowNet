@@ -7,7 +7,10 @@ import XCTest
 /// kept with them when deleted.
 @MainActor
 final class FlowNetProfileTests: XCTestCase {
-    private static let standardKeys = ["nuvio.profiles", "nuvio.active_profile_id", "nuvio.lastActiveProfileId"]
+    private static let preferencesProfilesKey = "flownet.profiles.preferences.v1"
+    private static let standardKeys = [
+        "nuvio.profiles", preferencesProfilesKey, "nuvio.active_profile_id", "nuvio.lastActiveProfileId"
+    ]
 
     private var tempDir: URL!
     private var savedValues: [String: Any] = [:]
@@ -151,20 +154,63 @@ final class FlowNetProfileTests: XCTestCase {
         XCTAssertEqual(viewModel.profiles.map(\.id), [Profile.mainID, guest.id])
     }
 
-    func testExistingPreferencesListIsPreservedWhenFileLocationsAreAbsent() throws {
-        let oldDirectory = tempDir.appendingPathComponent("old")
-        let oldManager = try ProfileManager(baseDir: oldDirectory.path)
-        try oldManager.ensureMainProfile()
-        let guest = try createProfile("Guest", in: oldManager)
-        let mirror = try XCTUnwrap(UserDefaults.standard.data(forKey: "nuvio.profiles"))
-        try FileManager.default.removeItem(at: oldDirectory)
+    func testColdStartDoesNotPromoteAnOlderFileMirror() throws {
+        let directory = tempDir.appendingPathComponent("primary")
+        let manager = try ProfileManager.openProfileStorage(in: [directory])
+        try manager.ensureMainProfile()
+        let oldMirror = try XCTUnwrap(UserDefaults.standard.data(forKey: "nuvio.profiles"))
+        let guest = try createProfile("Guest", in: manager)
+        let list = directory.appendingPathComponent("nuvio-profiles.json")
+        let newerBytes = try Data(contentsOf: list)
+        XCTAssertNotEqual(newerBytes, oldMirror)
+
+        // Model a file update whose defaults mirror is still old, then make the
+        // primary file absent at every candidate without destroying its bytes.
+        UserDefaults.standard.set(oldMirror, forKey: "nuvio.profiles")
+        let savedFile = tempDir.appendingPathComponent("saved-list.json")
+        try FileManager.default.moveItem(at: list, to: savedFile)
+        let fallback = tempDir.appendingPathComponent("fallback")
+        XCTAssertThrowsError(try ProfileManager.openProfileStorage(in: [directory, fallback])) { error in
+            XCTAssertEqual(error as? ProfileManagerError, .unverifiedProfileStorage)
+        }
+        XCTAssertEqual(UserDefaults.standard.data(forKey: "nuvio.profiles"), oldMirror)
+        XCTAssertNil(UserDefaults.standard.object(forKey: Self.preferencesProfilesKey))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fallback.path))
+        XCTAssertEqual(try Data(contentsOf: savedFile), newerBytes)
+        XCTAssertFalse(ProfileRetirement.isRetired(guest.id))
+
+        try FileManager.default.moveItem(at: savedFile, to: list)
+        let recovered = try ProfileManager.openProfileStorage(in: [directory, fallback])
+        XCTAssertEqual(try recovered.getProfiles().map(\.id), [Profile.mainID, guest.id])
+    }
+
+    func testAuthoritativePreferencesListReopensAfterVerifiedFileAbsence() throws {
+        let manager = try ProfileManager.openProfileStorage(in: [])
+        try manager.ensureMainProfile()
+        let guest = try createProfile("Guest", in: manager)
+        let saved = try XCTUnwrap(UserDefaults.standard.data(forKey: Self.preferencesProfilesKey))
+        XCTAssertNil(UserDefaults.standard.object(forKey: "nuvio.profiles"))
 
         let candidate = tempDir.appendingPathComponent("new")
-        let manager = try ProfileManager.openProfileStorage(in: [oldDirectory, candidate])
-        let viewModel = ProfileViewModel(profileManager: manager)
-        XCTAssertEqual(viewModel.profiles.map(\.id), [Profile.mainID, guest.id])
-        XCTAssertEqual(UserDefaults.standard.data(forKey: "nuvio.profiles"), mirror)
+        let reopened = try ProfileManager.openProfileStorage(in: [candidate])
+        XCTAssertEqual(try reopened.getProfiles().map(\.id), [Profile.mainID, guest.id])
+        XCTAssertEqual(UserDefaults.standard.data(forKey: Self.preferencesProfilesKey), saved)
         XCTAssertFalse(FileManager.default.fileExists(atPath: candidate.path))
+    }
+
+    func testColdStartPreservesFileAndPreferencesWhenBothClaimAuthority() throws {
+        let directory = tempDir.appendingPathComponent("primary")
+        let fileBacked = try ProfileManager.openProfileStorage(in: [directory])
+        try fileBacked.ensureMainProfile()
+        let list = directory.appendingPathComponent("nuvio-profiles.json")
+        let saved = try Data(contentsOf: list)
+        UserDefaults.standard.set(saved, forKey: Self.preferencesProfilesKey)
+
+        XCTAssertThrowsError(try ProfileManager.openProfileStorage(in: [directory])) { error in
+            XCTAssertEqual(error as? ProfileManagerError, .unverifiedProfileStorage)
+        }
+        XCTAssertEqual(try Data(contentsOf: list), saved)
+        XCTAssertEqual(UserDefaults.standard.data(forKey: Self.preferencesProfilesKey), saved)
     }
 
     func testUnavailablePINLookupCannotSwitchOrClearProtection() throws {

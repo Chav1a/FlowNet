@@ -69,6 +69,7 @@ public enum ProfileManagerError: LocalizedError, Equatable {
     case mainProfileProtected
     /// Fork (FlowNet TV): the deletion couldn't be recorded, so nothing was removed.
     case deletionNotRecorded
+    case unverifiedProfileStorage
 
     public var errorDescription: String? {
         switch self {
@@ -78,6 +79,8 @@ public enum ProfileManagerError: LocalizedError, Equatable {
             return "The Main profile can't be deleted."
         case .deletionNotRecorded:
             return "The profile couldn't be deleted. Try again."
+        case .unverifiedProfileStorage:
+            return "FlowNet couldn't verify which profile list to use. Your saved data has been preserved."
         }
     }
 }
@@ -86,7 +89,9 @@ public enum ProfileManagerError: LocalizedError, Equatable {
 public class ProfileManager {
     static let profilesChangedNotification = Notification.Name("nuvio.tv.profiles.changed")
 
-    private static let profilesKey = "nuvio.profiles"
+    // Older builds used this key both as a file mirror and as a primary list.
+    private static let fileMirrorKey = "nuvio.profiles"
+    private static let preferencesProfilesKey = "flownet.profiles.preferences.v1"
     private static let profilesFileName = "nuvio-profiles.json"
     private static let activeProfileIDKey = "nuvio.active_profile_id"
     public static let maxProfiles = 6
@@ -121,6 +126,8 @@ public class ProfileManager {
     /// Inspect known file locations before opening a preferences-backed list
     /// or creating a new one. An unreadable file might hold the only current list.
     static func openProfileStorage(in candidates: [URL], fileManager: FileManager = .default) throws -> ProfileManager {
+        let defaults = UserDefaults.standard
+        let hasPreferencesList = defaults.object(forKey: preferencesProfilesKey) != nil
         var seen = Set<URL>()
         let directories = candidates.map(\.standardizedFileURL).filter { seen.insert($0).inserted }
         for directory in directories {
@@ -133,12 +140,18 @@ public class ProfileManager {
             }
             // The first existing file in the established search order is primary.
             // A lower-priority file may be a stale copy left by an older build.
+            guard !hasPreferencesList else { throw ProfileManagerError.unverifiedProfileStorage }
             _ = try decodeProfiles(data)
             return ProfileManager(existingDirectory: directory)
         }
 
+        // With every file absent, the old key cannot establish whether this
+        // was a preferences-backed install or a file-backed list that was lost.
+        guard defaults.object(forKey: fileMirrorKey) == nil else {
+            throw ProfileManagerError.unverifiedProfileStorage
+        }
         let preferences = ProfileManager(userDefaultsBacked: ())
-        if UserDefaults.standard.object(forKey: profilesKey) != nil {
+        if hasPreferencesList {
             _ = try preferences.getProfiles()
             return preferences
         }
@@ -175,7 +188,7 @@ public class ProfileManager {
                 return []
             }
         } else {
-            guard let stored = UserDefaults.standard.object(forKey: Self.profilesKey) else {
+            guard let stored = UserDefaults.standard.object(forKey: Self.preferencesProfilesKey) else {
                 if requiresExistingList { throw CocoaError(.fileReadNoSuchFile) }
                 return []
             }
@@ -326,8 +339,10 @@ public class ProfileManager {
                 at: profilesURL.deletingLastPathComponent(), withIntermediateDirectories: true
             )
             try data.write(to: profilesURL, options: [.atomic])
+            UserDefaults.standard.set(data, forKey: Self.fileMirrorKey)
+        } else {
+            UserDefaults.standard.set(data, forKey: Self.preferencesProfilesKey)
         }
-        UserDefaults.standard.set(data, forKey: Self.profilesKey)
         requiresExistingList = true
     }
 
@@ -612,7 +627,11 @@ public class ProfileViewModel: ObservableObject {
             profiles = []
             activeProfile = nil
             try? TopShelfFeedStore.setPublicationOwner(nil)
-            profileLoadError = "Profiles could not be read. Your saved data has been preserved."
+            if (error as? ProfileManagerError) == .unverifiedProfileStorage {
+                profileLoadError = error.localizedDescription
+            } else {
+                profileLoadError = "Profiles could not be read. Your saved data has been preserved."
+            }
             print("Failed to load profiles: \(error)")
         }
     }
