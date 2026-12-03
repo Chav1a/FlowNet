@@ -397,6 +397,44 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertEqual(AISubtitleTranslationSettings.current(profileID: sibling).provider, .openRouter)
     }
 
+    func testMDBListOAuthSweepVerifiesExactDeviceLocalAccountAndRetries() async {
+        let owner = profile()
+        let sibling = owner + "-sibling"
+        let service = "com.nuvio.tv.mdblist.auth"
+        let ownedAccount = "tokens.\(owner)"
+        let siblingAccount = "tokens.\(sibling)"
+        let unrelatedAccount = "other.\(owner)"
+        var accounts: Set<String> = [ownedAccount, siblingAccount, unrelatedAccount]
+        var failDelete = true
+        var failListing = false
+        let keychain = ProfileDataEraser.Keychain(
+            accounts: { itemService in
+                guard itemService == service else { return [] }
+                return failListing ? nil : Array(accounts)
+            },
+            delete: { itemService, account in
+                XCTAssertEqual(itemService, service)
+                XCTAssertEqual(account, ownedAccount)
+                guard !failDelete else { return false }
+                accounts.remove(account)
+                return true
+            }
+        )
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
+        XCTAssertTrue(accounts.contains(ownedAccount))
+
+        failDelete = false
+        failListing = true
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
+        failListing = false
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        XCTAssertEqual(accounts, [siblingAccount, unrelatedAccount])
+    }
+
     func testOtherProfilesAndMainKeepWritingAndMainCanNeverBeRetired() {
         let kids = profile()
         let guest = profile()

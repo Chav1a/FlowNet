@@ -15,6 +15,34 @@ final class MdbListRatingsTests: XCTestCase {
             .appendingPathComponent("mdblist-ratings-test-\(UUID().uuidString).json")
     }
 
+    func testOAuthRatingsDoNotJoinAnotherProfilesInFlightRequest() async {
+        let store = MdbListRatingsStore(fileURL: nil)
+        let firstStarted = expectation(description: "first OAuth request started")
+        let secondStarted = expectation(description: "second OAuth request started")
+        let (release, finish) = AsyncStream<Void>.makeStream()
+        let first = Task {
+            await store.ratings(imdbID: "tt1", mediaType: "movie", apiKey: "", oauthScope: "first") {
+                firstStarted.fulfill()
+                for await _ in release { break }
+                return .ratings(["imdb": 7.0])
+            }
+        }
+        await fulfillment(of: [firstStarted], timeout: 5)
+        let second = Task {
+            await store.ratings(imdbID: "tt1", mediaType: "movie", apiKey: "", oauthScope: "second") {
+                secondStarted.fulfill()
+                return .ratings(["imdb": 8.0])
+            }
+        }
+        await fulfillment(of: [secondStarted], timeout: 5)
+        finish.yield(())
+        finish.finish()
+        let firstRatings = await first.value
+        let secondRatings = await second.value
+        XCTAssertEqual(firstRatings, ["imdb": 7.0])
+        XCTAssertEqual(secondRatings, ["imdb": 8.0])
+    }
+
     func testTitleResponseMapsEverySourceToItsBadgeScale() {
         let json = """
         {"title":"X","description":"No limit to this one","ratings":[

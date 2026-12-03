@@ -28,7 +28,7 @@ enum MdbListListService {
         let auth = MdbListAuthService(
             client: client,
             store: store,
-            profileScope: profileScope ?? ProfileSettings.activeProfileScope,
+            profileScope: profileScope,
             tokenStorage: tokenStorage
         )
         var cursor: String?
@@ -67,7 +67,7 @@ enum MdbListListService {
         let auth = MdbListAuthService(
             client: client,
             store: store,
-            profileScope: profileScope ?? ProfileSettings.activeProfileScope,
+            profileScope: profileScope,
             tokenStorage: tokenStorage
         )
         var cursor: String?

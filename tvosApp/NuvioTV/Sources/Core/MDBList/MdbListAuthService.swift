@@ -137,7 +137,7 @@ protocol MdbListTokenStorage: AnyObject {
 }
 
 final class MdbListKeychainTokenStorage: MdbListTokenStorage {
-    private static let service = "com.nuvio.tv.mdblist.auth"
+    static let service = "com.nuvio.tv.mdblist.auth"
     private static let lock = NSLock()
     private static var tokenCache: [String: MdbListStoredTokens] = [:]
     private static var negativeCache: Set<String> = []
@@ -152,12 +152,23 @@ final class MdbListKeychainTokenStorage: MdbListTokenStorage {
         self.keychain = keychain
     }
 
+    static func account(for profileScope: String) -> String { "tokens.\(profileScope)" }
+
+    static func forgetCachedValues(profileScope: String) {
+        lock.withLock {
+            tokenCache.removeValue(forKey: profileScope)
+            negativeCache.remove(profileScope)
+        }
+    }
+
     func tokens(for profileScope: String) -> MdbListStoredTokens? {
-        Self.lock.withLock {
+        guard !profileScope.isEmpty, !ProfileRetirement.isRetired(profileScope) else { return nil }
+        return Self.lock.withLock {
+            guard !ProfileRetirement.isRetired(profileScope) else { return nil }
             if let cached = Self.tokenCache[profileScope] { return cached }
             if Self.negativeCache.contains(profileScope) { return nil }
 
-            switch keychain.read(service: Self.service, account: "tokens.\(profileScope)") {
+            switch keychain.read(service: Self.service, account: Self.account(for: profileScope)) {
             case .missing:
                 Self.negativeCache.insert(profileScope)
                 return nil
@@ -180,7 +191,7 @@ final class MdbListKeychainTokenStorage: MdbListTokenStorage {
         guard let data = try? JSONEncoder().encode(tokens),
               let value = String(data: data, encoding: .utf8) else { return false }
         return Self.lock.withLock {
-            guard keychain.write(value, service: Self.service, account: "tokens.\(profileScope)") else {
+            guard keychain.write(value, service: Self.service, account: Self.account(for: profileScope)) else {
                 return false
             }
             Self.tokenCache[profileScope] = tokens
@@ -191,7 +202,7 @@ final class MdbListKeychainTokenStorage: MdbListTokenStorage {
 
     func remove(for profileScope: String) {
         Self.lock.withLock {
-            _ = keychain.delete(service: Self.service, account: "tokens.\(profileScope)")
+            _ = keychain.delete(service: Self.service, account: Self.account(for: profileScope))
             Self.tokenCache.removeValue(forKey: profileScope)
             Self.negativeCache.insert(profileScope)
         }
@@ -261,6 +272,7 @@ enum MdbListAuthError: LocalizedError {
     case expired
     case insufficientScope
     case revoked
+    case profileUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -278,6 +290,8 @@ enum MdbListAuthError: LocalizedError {
             return "MDBList did not grant write access for playback syncing."
         case .revoked:
             return "MDBList authorization was revoked. Connect again."
+        case .profileUnavailable:
+            return "MDBList credentials are unavailable for this profile."
         }
     }
 }
@@ -313,7 +327,8 @@ enum MdbListAuthStore {
                 ? nil : defaults.double(forKey: Key.expiresAtMillis),
             pollInterval: defaults.object(forKey: Key.pollInterval) == nil
                 ? nil : defaults.integer(forKey: Key.pollInterval),
-            hasOAuthTokens: tokenStorage.tokens(for: profileScope) != nil
+            hasOAuthTokens: !profileScope.isEmpty && !ProfileRetirement.isRetired(profileScope)
+                && tokenStorage.tokens(for: profileScope) != nil
         )
     }
 
@@ -324,10 +339,14 @@ enum MdbListAuthStore {
 
     static func saveCachedStats(
         _ stats: MdbListWatchStats,
-        store defaults: UserDefaults = ProfileSettings.current
+        profileScope: String,
+        store defaults: UserDefaults
     ) {
         guard let data = try? JSONEncoder().encode(stats) else { return }
-        defaults.set(data, forKey: Key.cachedStats)
+        ProfileRetirement.commit(owner: profileScope) {
+            defaults.set(data, forKey: Key.cachedStats)
+            return true
+        } undo: {}
     }
 
     static func saveDeviceFlow(
@@ -336,29 +355,41 @@ enum MdbListAuthStore {
         verificationURL: String,
         expiresAtMillis: Double,
         pollInterval: Int,
+        profileScope: String,
         store defaults: UserDefaults
-    ) {
-        defaults.set(deviceCode, forKey: Key.deviceCode)
-        defaults.set(userCode, forKey: Key.userCode)
-        defaults.set(verificationURL, forKey: Key.verificationURL)
-        defaults.set(expiresAtMillis, forKey: Key.expiresAtMillis)
-        defaults.set(max(pollInterval, 1), forKey: Key.pollInterval)
+    ) -> Bool {
+        ProfileRetirement.commit(owner: profileScope) {
+            defaults.set(deviceCode, forKey: Key.deviceCode)
+            defaults.set(userCode, forKey: Key.userCode)
+            defaults.set(verificationURL, forKey: Key.verificationURL)
+            defaults.set(expiresAtMillis, forKey: Key.expiresAtMillis)
+            defaults.set(max(pollInterval, 1), forKey: Key.pollInterval)
+            return true
+        } undo: {}
     }
 
     static func deviceCode(in defaults: UserDefaults) -> String? {
         defaults.string(forKey: Key.deviceCode)
     }
 
-    static func updatePollInterval(_ seconds: Int, store defaults: UserDefaults) {
-        defaults.set(min(max(seconds, 1), 3_600), forKey: Key.pollInterval)
+    static func updatePollInterval(_ seconds: Int, profileScope: String, store defaults: UserDefaults) {
+        ProfileRetirement.commit(owner: profileScope) {
+            defaults.set(min(max(seconds, 1), 3_600), forKey: Key.pollInterval)
+            return true
+        } undo: {}
     }
 
     /// OAuth refresh writes only token storage; a new grant replaces this binding.
     static func accountBindingID(in defaults: UserDefaults) -> String {
+        guard let scope = ProfileSettings.knownCredentialScope(for: defaults),
+              !ProfileRetirement.isRetired(scope) else { return "" }
         if let value = defaults.string(forKey: Key.accountBindingID) { return value }
         let value = UUID().uuidString
-        defaults.set(value, forKey: Key.accountBindingID)
-        return value
+        let saved = ProfileRetirement.commit(owner: scope) {
+            defaults.set(value, forKey: Key.accountBindingID)
+            return true
+        } undo: {}
+        return saved ? value : ""
     }
 
     @discardableResult
@@ -369,15 +400,18 @@ enum MdbListAuthStore {
         store defaults: UserDefaults,
         tokenStorage: MdbListTokenStorage
     ) -> Bool {
-        guard tokenStorage.save(tokens, for: profileScope) else { return false }
-        defaults.set(UUID().uuidString, forKey: Key.accountBindingID)
-        saveUser(user, store: defaults)
-        clearDeviceFlow(store: defaults)
-        NotificationCenter.default.post(name: changedNotification, object: nil)
-        return true
+        let saved = ProfileRetirement.commit(owner: profileScope) {
+            guard tokenStorage.save(tokens, for: profileScope) else { return false }
+            defaults.set(UUID().uuidString, forKey: Key.accountBindingID)
+            saveUser(user, store: defaults)
+            removeDeviceFlow(from: defaults)
+            return true
+        } undo: {}
+        if saved { NotificationCenter.default.post(name: changedNotification, object: nil) }
+        return saved
     }
 
-    static func saveUser(_ user: MdbListUser?, store defaults: UserDefaults) {
+    private static func saveUser(_ user: MdbListUser?, store defaults: UserDefaults) {
         if let username = user?.username, !username.isEmpty {
             defaults.set(username, forKey: Key.username)
         } else {
@@ -395,7 +429,25 @@ enum MdbListAuthStore {
         }
     }
 
-    static func clearDeviceFlow(store defaults: UserDefaults) {
+    static func saveUser(
+        _ user: MdbListUser, ifCurrentAccessToken accessToken: String, profileScope: String,
+        store defaults: UserDefaults, tokenStorage: MdbListTokenStorage
+    ) {
+        ProfileRetirement.commit(owner: profileScope) {
+            guard tokenStorage.tokens(for: profileScope)?.accessToken == accessToken else { return false }
+            saveUser(user, store: defaults)
+            return true
+        } undo: {}
+    }
+
+    static func clearDeviceFlow(profileScope: String, store defaults: UserDefaults) {
+        ProfileRetirement.commit(owner: profileScope) {
+            removeDeviceFlow(from: defaults)
+            return true
+        } undo: {}
+    }
+
+    private static func removeDeviceFlow(from defaults: UserDefaults) {
         [Key.deviceCode, Key.userCode, Key.verificationURL, Key.expiresAtMillis, Key.pollInterval]
             .forEach { defaults.removeObject(forKey: $0) }
     }
@@ -406,19 +458,22 @@ enum MdbListAuthStore {
         tokenStorage: MdbListTokenStorage,
         expectedAccessToken: String? = nil
     ) {
-        if let expectedAccessToken,
-           tokenStorage.tokens(for: profileScope)?.accessToken != expectedAccessToken {
-            return
-        }
-        tokenStorage.remove(for: profileScope)
-        [
-            Key.accountBindingID, Key.username, Key.displayName, Key.accountID, Key.deviceCode, Key.userCode,
-            Key.verificationURL, Key.expiresAtMillis, Key.pollInterval, Key.cachedStats
-        ].forEach { defaults.removeObject(forKey: $0) }
-        RemoteLibraryStore.clear(source: .mdblist, profileId: profileScope)
-        NotificationCenter.default.post(name: changedNotification, object: nil)
-        RemoteTrackingState.normalizeWatchProgressSource(in: defaults)
-        RemoteTrackingState.normalizeLibrarySource(in: defaults)
+        ProfileRetirement.commit(owner: profileScope) {
+            if let expectedAccessToken,
+               tokenStorage.tokens(for: profileScope)?.accessToken != expectedAccessToken {
+                return false
+            }
+            tokenStorage.remove(for: profileScope)
+            [
+                Key.accountBindingID, Key.username, Key.displayName, Key.accountID, Key.deviceCode, Key.userCode,
+                Key.verificationURL, Key.expiresAtMillis, Key.pollInterval, Key.cachedStats
+            ].forEach { defaults.removeObject(forKey: $0) }
+            RemoteLibraryStore.clear(source: .mdblist, profileId: profileScope)
+            NotificationCenter.default.post(name: changedNotification, object: nil)
+            RemoteTrackingState.normalizeWatchProgressSource(in: defaults)
+            RemoteTrackingState.normalizeLibrarySource(in: defaults)
+            return true
+        } undo: {}
     }
 }
 
@@ -531,13 +586,17 @@ final class MdbListAuthService {
     init(
         client: MdbListAPIClient = MdbListAPIClient(),
         store: UserDefaults = ProfileSettings.current,
-        profileScope: String = ProfileSettings.activeProfileScope,
+        profileScope: String? = nil,
         tokenStorage: MdbListTokenStorage = MdbListKeychainTokenStorage()
     ) {
         self.client = client
         self.store = store
-        self.profileScope = profileScope.isEmpty ? "default" : profileScope
+        self.profileScope = profileScope ?? ProfileSettings.knownCredentialScope(for: store) ?? ""
         self.tokenStorage = tokenStorage
+    }
+
+    private var canUseCredentials: Bool {
+        !profileScope.isEmpty && !ProfileRetirement.isRetired(profileScope)
     }
 
     func currentState() -> MdbListAuthState {
@@ -551,6 +610,7 @@ final class MdbListAuthService {
     func startDeviceAuthorization(
         shouldCommit: () -> Bool = { true }
     ) async throws -> MdbListDeviceAuthorizationResponse {
+        guard canUseCredentials else { throw MdbListAuthError.profileUnavailable }
         let response = try await client.request(
             path: MdbListConfig.deviceAuthorizationPath,
             method: .post,
@@ -574,14 +634,15 @@ final class MdbListAuthService {
         let expiresAt = Date().timeIntervalSince1970 * 1_000 + Double(expires * 1_000)
         try Task.checkCancellation()
         guard shouldCommit() else { throw CancellationError() }
-        MdbListAuthStore.saveDeviceFlow(
+        guard MdbListAuthStore.saveDeviceFlow(
             deviceCode: deviceCode,
             userCode: userCode,
             verificationURL: complete,
             expiresAtMillis: expiresAt,
             pollInterval: interval,
+            profileScope: profileScope,
             store: store
-        )
+        ) else { throw MdbListAuthError.profileUnavailable }
         return MdbListDeviceAuthorizationResponse(
             deviceCode: deviceCode,
             userCode: userCode,
@@ -595,13 +656,14 @@ final class MdbListAuthService {
     func pollDeviceAuthorization(
         shouldCommit: () -> Bool = { true }
     ) async -> MdbListDevicePollResult {
+        guard canUseCredentials else { return .failed(MdbListAuthError.profileUnavailable.localizedDescription) }
         guard let code = MdbListAuthStore.deviceCode(in: store), !code.isEmpty else {
             return .failed("No active MDBList login code.")
         }
         let state = currentState()
         if let expiresAt = state.expiresAtMillis,
            Date().timeIntervalSince1970 * 1_000 >= expiresAt {
-            MdbListAuthStore.clearDeviceFlow(store: store)
+            MdbListAuthStore.clearDeviceFlow(profileScope: profileScope, store: store)
             return .expired
         }
 
@@ -617,7 +679,7 @@ final class MdbListAuthService {
                 ]
             )
             try Task.checkCancellation()
-            guard shouldCommit() else { return .pending }
+            guard shouldCommit(), MdbListAuthStore.deviceCode(in: store) == code else { return .pending }
             guard let object = try? jsonObject(response.data) else {
                 return .failed(response.errorMessage ?? "MDBList returned invalid login data.")
             }
@@ -627,7 +689,7 @@ final class MdbListAuthService {
                     return .failed(MdbListAuthError.insufficientScope.localizedDescription)
                 }
                 let user = await fetchUser(tokens: tokens.value, saveIfCurrent: false)
-                guard !Task.isCancelled, shouldCommit() else { return .pending }
+                guard !Task.isCancelled, shouldCommit(), MdbListAuthStore.deviceCode(in: store) == code else { return .pending }
                 guard MdbListAuthStore.saveTokens(
                     tokens.value,
                     user: user,
@@ -639,21 +701,24 @@ final class MdbListAuthService {
                 }
                 await MdbListRatingsService.invalidate(store: store, profileScope: profileScope)
                 guard !Task.isCancelled, shouldCommit() else { return .pending }
-                TraktSettingsStore.selectWatchProgressSourceOnConnect(.mdblist, in: store)
-                return .approved
+                let stillOwned = ProfileRetirement.commit(owner: profileScope) {
+                    TraktSettingsStore.selectWatchProgressSourceOnConnect(.mdblist, in: store)
+                    return true
+                } undo: {}
+                return stillOwned ? .approved : .pending
             }
 
             switch string(object["error"])?.lowercased() {
             case "authorization_pending": return .pending
             case "slow_down":
                 let next = min((state.pollInterval ?? 5) + 5, 60)
-                MdbListAuthStore.updatePollInterval(next, store: store)
+                MdbListAuthStore.updatePollInterval(next, profileScope: profileScope, store: store)
                 return .rateLimited(next)
             case "access_denied":
-                MdbListAuthStore.clearDeviceFlow(store: store)
+                MdbListAuthStore.clearDeviceFlow(profileScope: profileScope, store: store)
                 return .denied
             case "expired_token":
-                MdbListAuthStore.clearDeviceFlow(store: store)
+                MdbListAuthStore.clearDeviceFlow(profileScope: profileScope, store: store)
                 return .expired
             default:
                 return .failed(response.errorMessage ?? "MDBList login failed (HTTP \(response.statusCode)).")
@@ -664,13 +729,14 @@ final class MdbListAuthService {
     }
 
     func cancelDeviceAuthorization() {
-        MdbListAuthStore.clearDeviceFlow(store: store)
+        MdbListAuthStore.clearDeviceFlow(profileScope: profileScope, store: store)
     }
 
     /// Refreshes the bearer token when it is close to expiry. API-key-only
     /// profiles simply return false and continue through the API-key fallback.
     func refreshTokenIfNeeded(force: Bool = false) async -> Bool {
-        await Self.refreshCoordinator.refresh(
+        guard canUseCredentials else { return false }
+        return await Self.refreshCoordinator.refresh(
             key: "\(MdbListConfig.clientID):\(profileScope)"
         ) { [weak self] in
             guard let self else { return false }
@@ -679,7 +745,7 @@ final class MdbListAuthService {
     }
 
     private func refreshTokenIfNeededUncoordinated(force: Bool) async -> Bool {
-        guard let current = tokenStorage.tokens(for: profileScope) else { return false }
+        guard canUseCredentials, let current = tokenStorage.tokens(for: profileScope) else { return false }
         let now = Date().timeIntervalSince1970 * 1_000
         guard force || current.expiresAtMillis - now <= 60_000 else { return true }
 
@@ -709,10 +775,11 @@ final class MdbListAuthService {
             }
             // Another request may have completed a rotation while this request
             // was in flight. Keep the newer token set in that case.
-            if tokenStorage.tokens(for: profileScope)?.accessToken != current.accessToken {
-                return true
-            }
-            return tokenStorage.save(parsed.value, for: profileScope)
+            return ProfileRetirement.commit(owner: profileScope) {
+                guard let latest = tokenStorage.tokens(for: profileScope) else { return false }
+                if latest.accessToken != current.accessToken { return true }
+                return tokenStorage.save(parsed.value, for: profileScope)
+            } undo: {}
         } catch {
             return false
         }
@@ -722,6 +789,7 @@ final class MdbListAuthService {
         tokens: MdbListStoredTokens? = nil,
         saveIfCurrent: Bool = true
     ) async -> MdbListUser? {
+        guard canUseCredentials else { return nil }
         let credentials = tokens ?? tokenStorage.tokens(for: profileScope)
         guard let credentials else { return nil }
         do {
@@ -737,9 +805,9 @@ final class MdbListAuthService {
                 username: string(object["username"]),
                 displayName: string(object["name"]) ?? string(object["username"])
             )
-            if saveIfCurrent, !Task.isCancelled,
-               tokenStorage.tokens(for: profileScope)?.accessToken == credentials.accessToken {
-                MdbListAuthStore.saveUser(user, store: store)
+            if saveIfCurrent {
+                MdbListAuthStore.saveUser(user, ifCurrentAccessToken: credentials.accessToken,
+                                          profileScope: profileScope, store: store, tokenStorage: tokenStorage)
             }
             return user
         } catch {
@@ -771,7 +839,7 @@ final class MdbListAuthService {
         }()
 
         if let resolved {
-            MdbListAuthStore.saveCachedStats(resolved, store: store)
+            MdbListAuthStore.saveCachedStats(resolved, profileScope: profileScope, store: store)
         }
         return resolved
     }
@@ -782,9 +850,14 @@ final class MdbListAuthService {
         queryItems: [URLQueryItem] = [],
         body: Data? = nil
     ) async throws -> MdbListHTTPResponse {
-        if let current = tokenStorage.tokens(for: profileScope) {
+        guard canUseCredentials else { throw MdbListAuthError.profileUnavailable }
+        var accessToken = tokenStorage.tokens(for: profileScope)?.accessToken
+        if accessToken != nil {
             _ = await refreshTokenIfNeeded()
-            let token = tokenStorage.tokens(for: profileScope)?.accessToken ?? current.accessToken
+            guard canUseCredentials else { throw MdbListAuthError.profileUnavailable }
+            accessToken = tokenStorage.tokens(for: profileScope)?.accessToken
+        }
+        if let token = accessToken {
             var requestAccessToken = token
             var response = try await client.request(
                 path: path,
@@ -794,7 +867,7 @@ final class MdbListAuthService {
                 accessToken: requestAccessToken
             )
             if response.statusCode == 401,
-               await refreshTokenIfNeeded(force: true),
+               await refreshTokenIfNeeded(force: true), canUseCredentials,
                let refreshed = tokenStorage.tokens(for: profileScope) {
                 requestAccessToken = refreshed.accessToken
                 response = try await client.request(
@@ -831,6 +904,7 @@ final class MdbListAuthService {
     }
 
     func logout() {
+        guard canUseCredentials else { return }
         if let tokens = tokenStorage.tokens(for: profileScope) {
             Task {
                 _ = try? await client.request(
@@ -1070,7 +1144,7 @@ enum MdbListRuntimeSession {
         tokenStorage: MdbListTokenStorage = MdbListKeychainTokenStorage(),
         profileScope: String? = nil
     ) -> Bool {
-        let scope = profileScope ?? self.profileScope()
+        guard let scope = profileScope ?? ProfileSettings.knownCredentialScope(for: store) else { return false }
         return MdbListAuthStore.state(in: store, profileScope: scope, tokenStorage: tokenStorage).hasOAuthTokens
     }
 
@@ -1138,7 +1212,7 @@ final class MdbListSettingsViewModel: ObservableObject {
         let state = service.currentState()
         let hasActiveDeviceFlow = state.hasActiveDeviceFlow
         if !hasActiveDeviceFlow && !state.hasOAuthTokens && state.userCode != nil {
-            MdbListAuthStore.clearDeviceFlow(store: store)
+            MdbListAuthStore.clearDeviceFlow(profileScope: profileScope, store: store)
         }
         username = state.username
         displayName = state.displayName ?? state.username

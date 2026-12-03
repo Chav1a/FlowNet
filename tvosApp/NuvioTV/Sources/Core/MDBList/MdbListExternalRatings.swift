@@ -241,10 +241,11 @@ enum MdbListDetailsService {
     /// cost up to nine requests per title against the daily limit).
     /// An empty `apiKey` asks with the connected MDBList account instead, as
     /// the desktop app does: a key overrides the account when both exist.
-    static func requestTitleRatings(imdbID: String, mediaType: String, apiKey: String) async -> TitleResult {
+    static func requestTitleRatings(
+        imdbID: String, mediaType: String, apiKey: String, auth: MdbListAuthService? = nil
+    ) async -> TitleResult {
         guard !apiKey.isEmpty else {
-            let service = MdbListAuthService(profileScope: MdbListRuntimeSession.profileScope())
-            guard service.hasOAuthAuthorization(),
+            guard let service = auth, service.hasOAuthAuthorization(),
                   let response = try? await service.authorizedRequest(
                     path: "/imdb/\(mediaType)/\(imdbID)",
                     method: .get
@@ -329,10 +330,11 @@ enum MdbListDetailsService {
     /// MDBList's copy (MDBList's stays when MAL has none to give).
     static func fetchRatings(for meta: NuvioMeta) async -> [NuvioExternalRating] {
         let defaults = ProfileSettings.current
+        let profileScope = ProfileSettings.knownCredentialScope(for: defaults)
         let malKey = providerSettings[providerMyAnimeList] ?? ""
         let showsMAL = defaults.object(forKey: malKey) == nil || defaults.bool(forKey: malKey)
         async let ownMAL = ownMALScore(for: meta, shows: showsMAL)
-        var ratings = await mdbListRatings(for: meta)
+        var ratings = await mdbListRatings(for: meta, defaults: defaults, profileScope: profileScope)
         guard let mal = await ownMAL else { return ratings }
         ratings.removeAll { $0.source == providerMyAnimeList }
         ratings.append(mal)
@@ -346,12 +348,14 @@ enum MdbListDetailsService {
         return await MALCatalogs.seriesScore(for: meta)
     }
 
-    private static func mdbListRatings(for meta: NuvioMeta) async -> [NuvioExternalRating] {
-        let defaults = ProfileSettings.current
+    private static func mdbListRatings(
+        for meta: NuvioMeta, defaults: UserDefaults, profileScope: String?
+    ) async -> [NuvioExternalRating] {
+        guard let profileScope else { return [] }
         let apiKey = ProviderCredentialStore.string(forKey: SettingsKey.mdbListApiKey, in: defaults)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard defaults.bool(forKey: SettingsKey.mdbListEnabled),
-              !apiKey.isEmpty || MdbListRuntimeSession.isAuthenticated(in: defaults) else {
+              !apiKey.isEmpty || MdbListRuntimeSession.isAuthenticated(in: defaults, profileScope: profileScope) else {
             return []
         }
 
@@ -366,9 +370,18 @@ enum MdbListDetailsService {
         let mediaType = meta.isSeries ? "show" : "movie"
         // Rating badges are optional enrichment: a failed request leaves the
         // rest of the page usable and simply shows fewer badges.
-        guard let all = await MdbListRatingsStore.shared.ratings(imdbID: imdbID, mediaType: mediaType, apiKey: apiKey) else {
-            return []
+        let all: [String: Double]?
+        if apiKey.isEmpty {
+            all = await MdbListRatingsStore.shared.ratings(
+                imdbID: imdbID, mediaType: mediaType, apiKey: "", oauthScope: profileScope
+            ) {
+                let auth = MdbListAuthService(store: defaults, profileScope: profileScope)
+                return await requestTitleRatings(imdbID: imdbID, mediaType: mediaType, apiKey: "", auth: auth)
+            }
+        } else {
+            all = await MdbListRatingsStore.shared.ratings(imdbID: imdbID, mediaType: mediaType, apiKey: apiKey)
         }
+        guard let all else { return [] }
         return providerPriorityOrder.compactMap { provider in
             guard providers.contains(provider), let value = all[provider] else { return nil }
             return NuvioExternalRating(source: provider, value: value)
@@ -463,10 +476,10 @@ actor MdbListRatingsStore {
 
     /// Every rating MDBList has for the title, by provider, or nil when they
     /// can't be had right now.
-    func ratings(imdbID: String, mediaType: String, apiKey: String,
+    func ratings(imdbID: String, mediaType: String, apiKey: String, oauthScope: String? = nil,
                  request: (@Sendable () async -> MdbListDetailsService.TitleResult)? = nil) async -> [String: Double]? {
         let cacheKey = "\(mediaType):\(imdbID)"
-        let inflightKey = "\(cacheKey):\(apiKey)"
+        let inflightKey = oauthScope.map { "\(cacheKey):oauth:\($0)" } ?? "\(cacheKey):key:\(apiKey)"
         loadIfNeeded()
         let now = Date()
         let stored = entries?[cacheKey]
@@ -501,7 +514,7 @@ actor MdbListRatingsStore {
         var seenKeys = Set<String>()
         for (imdbID, mediaType) in titles {
             let cacheKey = "\(mediaType):\(imdbID)"
-            let inflightKey = "\(cacheKey):\(apiKey)"
+            let inflightKey = "\(cacheKey):key:\(apiKey)"
             guard seenKeys.insert(cacheKey).inserted else { continue }
             if let stored = entries?[cacheKey], Self.isFresh(stored, now: now) { continue }
             if inflight[inflightKey] != nil { continue }
@@ -534,7 +547,7 @@ actor MdbListRatingsStore {
                 registeredTasks.reserveCapacity(chunk.count)
                 for imdbID in chunk {
                     let cacheKey = "\(mediaType):\(imdbID)"
-                    let inflightKey = "\(cacheKey):\(apiKey)"
+                    let inflightKey = "\(cacheKey):key:\(apiKey)"
                     let perKeyTask = Task<MdbListDetailsService.TitleResult, Never> {
                         let map = await chunkTask.value
                         return map[imdbID] ?? .failed

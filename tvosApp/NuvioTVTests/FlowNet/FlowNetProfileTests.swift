@@ -541,6 +541,9 @@ final class FlowNetProfileTests: XCTestCase {
         // Use the same server id in both profiles to exercise Keychain account ownership.
         let entry = UsenetSavedServer(id: server, name: "Server", host: "news.example", port: 563,
                                       useSSL: true, username: "reader", connections: 2)
+        let mdbList = MdbListKeychainTokenStorage()
+        let kidsTokens = MdbListStoredTokens(accessToken: "kids-mdb", refreshToken: "kids-refresh", expiresAtMillis: 1)
+        let guestTokens = MdbListStoredTokens(accessToken: "guest-mdb", refreshToken: "guest-refresh", expiresAtMillis: 1)
         let iptv = IPTVSourceStore()
         let kidsSource = IPTVSource(id: UUID(), name: "Kids", playlistURL: "https://example.test/list?token=kids")
         let guestSource = IPTVSource(id: UUID(), name: "Guest", playlistURL: "https://example.test/list?token=guest")
@@ -549,8 +552,14 @@ final class FlowNetProfileTests: XCTestCase {
             ProfileDataEraser.removeKeychainItems(profileID: guest.id)
             try? IPTVKeychainStorage().remove(profileID: kids.id)
             try? IPTVKeychainStorage().remove(profileID: guest.id)
+            MdbListKeychainTokenStorage.forgetCachedValues(profileScope: kids.id)
+            MdbListKeychainTokenStorage.forgetCachedValues(profileScope: guest.id)
             PlexCredentialStore.forgetCachedValues()
         }
+        XCTAssertTrue(MdbListAuthStore.saveTokens(kidsTokens, user: nil, profileScope: kids.id,
+                                                  store: ProfileSettings.store(for: kids.id), tokenStorage: mdbList))
+        XCTAssertTrue(MdbListAuthStore.saveTokens(guestTokens, user: nil, profileScope: guest.id,
+                                                  store: ProfileSettings.store(for: guest.id), tokenStorage: mdbList))
         try iptv.save([kidsSource], profileID: kids.id)
         try iptv.save([guestSource], profileID: guest.id)
         let iptvAccounts = ProfileDataEraser.Keychain.system.accounts("com.nuvio.tv.iptv.sources")
@@ -576,6 +585,10 @@ final class FlowNetProfileTests: XCTestCase {
         PlexCredentialStore.save("plex-server-secret", forServerID: server, profileScope: kids.id)
 
         XCTAssertTrue(viewModel.deleteProfile(id: kids.id))
+        let mdbListAccounts = ProfileDataEraser.Keychain.system.accounts("com.nuvio.tv.mdblist.auth")
+        XCTAssertEqual(mdbListAccounts?.contains("tokens.\(kids.id)"), false)
+        XCTAssertEqual(mdbListAccounts?.contains("tokens.\(guest.id)"), true)
+        XCTAssertEqual(mdbList.tokens(for: guest.id), guestTokens)
         XCTAssertNil(try IPTVKeychainStorage().read(profileID: kids.id))
         XCTAssertEqual(try iptv.load(profileID: guest.id), [guestSource])
         XCTAssertThrowsError(try iptv.save([kidsSource], profileID: kids.id))

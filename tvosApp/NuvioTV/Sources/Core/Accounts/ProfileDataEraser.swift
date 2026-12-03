@@ -74,6 +74,7 @@ enum ProfileDataEraser {
         PlexCredentialStore.forgetCachedValues()
         AISubtitleKeyStore.forgetCachedValues(profileScope: id)
         ProviderCredentialStore.forgetRetiredCredentials(profileScope: id)
+        MdbListKeychainTokenStorage.forgetCachedValues(profileScope: id)
         // Media servers' synced libraries and indexes, interrupted Jellyfin syncs, stream memory.
         RemoteLibraryStore.clearAll(for: id)
         guard removeJellyfinSyncCheckpoints(profileID: id) else { return iptvErased }
@@ -168,11 +169,14 @@ enum ProfileDataEraser {
         }
         guard let newznab = keychain.accounts(BuiltInUsenetStore.service),
               let providers = keychain.accounts(ProviderCredentialStore.service),
+              let mdbList = keychain.accounts(MdbListKeychainTokenStorage.service),
               let pins = keychain.accounts(ProfilePinStore.service) else { return nil }
         let ownedProviderAccounts = Set(ProviderCredentialStore.keys.map {
             ProviderCredentialStore.account(forKey: $0, profileScope: id)
         })
         owned += providers.filter(ownedProviderAccounts.contains).map { (ProviderCredentialStore.service, $0) }
+        let tokens = MdbListKeychainTokenStorage.account(for: id)
+        if mdbList.contains(tokens) { owned.append((MdbListKeychainTokenStorage.service, tokens)) }
         let configuration = BuiltInUsenetStore.account(for: id)
         if newznab.contains(configuration) { owned.append((BuiltInUsenetStore.service, configuration)) }
         owned += pins.filter { $0 == id }.map { (ProfilePinStore.service, $0) }

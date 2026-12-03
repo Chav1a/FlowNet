@@ -13190,7 +13190,6 @@ enum ProfileSettings {
         HomeCatalogPayloadStore.removeAll(in: profileDefaults, profileID: id)
         SimklAuthStore.clearAuth(profileScope: id, store: profileDefaults, tokenStorage: SimklKeychainTokenStorage())
         WeTrakrAuthStore.clearAuth(profileScope: id, store: profileDefaults, tokenStorage: WeTrakrKeychainTokenStorage())
-        MdbListAuthStore.clearAuth(profileScope: id, store: profileDefaults, tokenStorage: MdbListKeychainTokenStorage())
         StreamBadgeSettingsStore.removeRules(for: id)
         AniListAccount.removeLogin(for: id)
         MALKeychain.remove(for: id)

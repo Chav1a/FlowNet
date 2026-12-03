@@ -30,7 +30,7 @@ enum MdbListRatingsService {
         tokenStorage: MdbListTokenStorage = MdbListKeychainTokenStorage(),
         profileScope: String? = nil
     ) async -> [MdbListUserRating]? {
-        let scope = profileScope ?? MdbListRuntimeSession.profileScope()
+        guard let scope = profileScope ?? ProfileSettings.knownCredentialScope(for: store) else { return nil }
         let cacheKey = self.cacheKey(store: store, scope: scope)
         if let cached = cachedSnapshots[cacheKey],
            Date().timeIntervalSince(cached.fetchedAt) < cacheLifetime {
@@ -130,7 +130,7 @@ enum MdbListRatingsService {
         if let rating { item["rating"] = rating }
         let body: [String: Any] = [key: [item]]
         let path = rating == nil ? "/sync/ratings/remove" : "/sync/ratings"
-        let scope = profileScope ?? MdbListRuntimeSession.profileScope()
+        guard let scope = profileScope ?? ProfileSettings.knownCredentialScope(for: store) else { return false }
         let cacheKey = self.cacheKey(store: store, scope: scope)
         let service = MdbListAuthService(
             client: client,

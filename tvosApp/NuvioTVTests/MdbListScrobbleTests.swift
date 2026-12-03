@@ -1039,7 +1039,7 @@ final class MdbListScrobbleTests: XCTestCase {
         XCTAssertEqual(merged.episodesWatched, 10)
         XCTAssertEqual(merged.totalWatchedHours, 3)
 
-        MdbListAuthStore.saveCachedStats(merged, store: defaults)
+        MdbListAuthStore.saveCachedStats(merged, profileScope: credentialScope, store: defaults)
         let cached = MdbListAuthStore.cachedStats(in: defaults)
         XCTAssertEqual(cached, merged)
     }
@@ -1252,6 +1252,111 @@ final class MdbListScrobbleTests: XCTestCase {
             data.append(buffer, count: count)
         }
         return data.isEmpty ? nil : data
+    }
+
+    func testLateOAuthApprovalCannotSaveTokensAfterRetirement() async throws {
+        let cleanup = try isolateOAuthRetirementRegistry()
+        defer { cleanup() }
+        let scope = credentialScope!
+        let sibling = scope + "-sibling"
+        let siblingTokens = MdbListStoredTokens(accessToken: "sibling", refreshToken: "sibling-refresh", expiresAtMillis: .greatestFiniteMagnitude)
+        XCTAssertTrue(tokenStorage.save(siblingTokens, for: sibling))
+        XCTAssertTrue(MdbListAuthStore.saveDeviceFlow(
+            deviceCode: "device", userCode: "ABCD", verificationURL: "https://mdblist.com/oauth/device/",
+            expiresAtMillis: .greatestFiniteMagnitude, pollInterval: 1, profileScope: scope, store: defaults
+        ))
+        let service = MdbListAuthService(client: client, store: defaults, profileScope: scope, tokenStorage: tokenStorage)
+        let requested = expectation(description: "approval poll reached the server")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        MdbListURLProtocolStub.handler = { request in
+            XCTAssertEqual(request.url?.path, MdbListConfig.tokenPath)
+            requested.fulfill()
+            guard release.wait(timeout: .now() + 10) == .success else {
+                return Self.response(for: request, status: 500, json: "{}")
+            }
+            return Self.response(for: request, json: #"{"access_token":"late","refresh_token":"late-refresh","expires_in":3600,"scope":"write"}"#)
+        }
+
+        let poll = Task { await service.pollDeviceAuthorization() }
+        await fulfillment(of: [requested], timeout: 5)
+        XCTAssertTrue(ProfileRetirement.retire(scope))
+        release.signal()
+        let outcome = await poll.value
+
+        XCTAssertNotEqual(outcome, .approved)
+        XCTAssertNil(tokenStorage.tokens(for: scope))
+        XCTAssertFalse(service.currentState().hasOAuthTokens)
+        XCTAssertEqual(tokenStorage.tokens(for: sibling), siblingTokens)
+        XCTAssertEqual(MdbListAuthStore.deviceCode(in: defaults), "device", "the late response must not mutate auth state")
+    }
+
+    func testRetainedListRequestRefreshesItsCapturedOwnerAndRejectsALateRotation() async throws {
+        let cleanup = try isolateOAuthRetirementRegistry()
+        defer { cleanup() }
+        let scope = credentialScope!
+        let sibling = scope + "-sibling"
+        let original = MdbListStoredTokens(accessToken: "original", refreshToken: "original-refresh", expiresAtMillis: 0)
+        let siblingTokens = MdbListStoredTokens(accessToken: "sibling", refreshToken: "sibling-refresh", expiresAtMillis: .greatestFiniteMagnitude)
+        XCTAssertTrue(tokenStorage.save(original, for: scope))
+        XCTAssertTrue(tokenStorage.save(siblingTokens, for: sibling))
+
+        let requested = expectation(description: "the captured owner's token refresh began")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        MdbListURLProtocolStub.handler = { request in
+            XCTAssertEqual(request.url?.path, MdbListConfig.tokenPath)
+            XCTAssertEqual(Self.formBody(request)["refresh_token"], "original-refresh")
+            requested.fulfill()
+            guard release.wait(timeout: .now() + 10) == .success else {
+                return Self.response(for: request, status: 500, json: "{}")
+            }
+            return Self.response(for: request, json: #"{"access_token":"late","refresh_token":"late-refresh","expires_in":3600,"scope":"write"}"#)
+        }
+        // This is the store retained by the collection picker, even if another
+        // profile is active by the time the list request or refresh runs.
+        ProfileSettings.setActiveProfile(sibling, isPrimary: false)
+        defer {
+            ProfileSettings.clearActiveProfile()
+            UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(sibling)")
+        }
+        let lists = Task { await MdbListListService.fetchUserLists(store: defaults, client: client, tokenStorage: tokenStorage) }
+        await fulfillment(of: [requested], timeout: 5)
+        XCTAssertTrue(ProfileRetirement.retire(scope))
+        release.signal()
+        let result = await lists.value
+        XCTAssertNil(result)
+        XCTAssertEqual(tokenStorage.tokens(for: scope), original)
+        XCTAssertEqual(tokenStorage.tokens(for: sibling), siblingTokens)
+    }
+
+    func testUnavailableAuthorityRejectsOAuthWritesWithoutChangingTheExistingSession() throws {
+        let cleanup = try isolateOAuthRetirementRegistry(corrupt: true)
+        defer { cleanup() }
+        let owner = credentialScope!
+        let original = MdbListStoredTokens(accessToken: "original", refreshToken: "original-refresh", expiresAtMillis: 0)
+        let replacement = MdbListStoredTokens(accessToken: "new", refreshToken: "new-refresh", expiresAtMillis: 1)
+        XCTAssertTrue(tokenStorage.save(original, for: owner))
+        XCTAssertFalse(MdbListAuthStore.saveTokens(replacement, user: nil, profileScope: owner,
+                                                   store: defaults, tokenStorage: tokenStorage))
+        XCTAssertFalse(MdbListAuthStore.saveDeviceFlow(
+            deviceCode: "late", userCode: "late", verificationURL: "https://mdblist.com/oauth/device/",
+            expiresAtMillis: .greatestFiniteMagnitude, pollInterval: 1, profileScope: owner, store: defaults
+        ))
+        XCTAssertEqual(tokenStorage.tokens(for: owner), original)
+        XCTAssertNil(MdbListAuthStore.deviceCode(in: defaults))
+    }
+
+    private func isolateOAuthRetirementRegistry(corrupt: Bool = false) throws -> () -> Void {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let registry = directory.appendingPathComponent("retired-profiles.json")
+        if corrupt { try Data("invalid".utf8).write(to: registry) }
+        ProfileRetirement.useStorageForTesting(registry)
+        return {
+            ProfileRetirement.useStorageForTesting(nil)
+            try? FileManager.default.removeItem(at: directory)
+        }
     }
 
     private static func response(
