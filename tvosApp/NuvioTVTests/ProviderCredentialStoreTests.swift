@@ -162,6 +162,9 @@ final class ProviderCredentialStoreTests: XCTestCase {
 
     func testReadMigrationDrainsAndFailedProviderCleanupCanBeRetried() async throws {
         _ = try isolateRetirementRegistry()
+        let savedIPTVStorage = IPTVSourceStore.defaultStorage
+        IPTVSourceStore.defaultStorage = EmptyIPTVSourceStorage()
+        defer { IPTVSourceStore.defaultStorage = savedIPTVStorage }
         let scope = profileScope!
         let sibling = scope + "-sibling"
         let keychain = self.keychain!

@@ -1775,7 +1775,8 @@ struct IPTVLiveView: View {
         requestID = token
         loadingSource = source
         // Captured before loading: if the profile is deleted meanwhile, the save below does nothing.
-        let sourcesGeneration = IPTVSourceStore.generation(for: profileID)
+        let sourceOwner = profileID
+        let sourcesGeneration = IPTVSourceStore.generation(for: sourceOwner)
         let startedAt = ProcessInfo.processInfo.systemUptime
         let liveBadge = L10n.string("iptv_live_badge", fallback: "Live")
         let miscCategory = L10n.string("iptv_category_misc", fallback: "Other")
@@ -1837,7 +1838,7 @@ struct IPTVLiveView: View {
                     } else {
                         updated.append(source)
                     }
-                    guard try store.save(updated, profileID: profileID, ifGeneration: sourcesGeneration) else {
+                    guard try store.save(updated, profileID: sourceOwner, ifGeneration: sourcesGeneration) else {
                         loading = false
                         loadTask = nil
                         loadingSource = nil

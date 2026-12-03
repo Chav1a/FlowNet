@@ -42,6 +42,7 @@ enum IPTVSourceStoreError: Error, Equatable {
     case invalidProfile
     case invalidSource
     case duplicateID
+    case writeUnavailable
     case keychain(OSStatus)
 }
 
@@ -68,16 +69,26 @@ struct IPTVSourceStore {
 
     func load(profileID: String) throws -> [IPTVSource] {
         guard !profileID.isEmpty else { throw IPTVSourceStoreError.invalidProfile }
-        // Keep the check and read together with removals and saves. Otherwise a
-        // failed deletion could mark the profile between the check and read.
-        return try Self.profileGenerations.exclusive {
-            if Self.pendingRemovals.contains(profileID) {
-                Self.removeMarked(profileID, storage: storage)
-                return []
+        var sources: [IPTVSource] = []
+        var failure: Error?
+        let kept = ProfileRetirement.commit(owner: profileID) {
+            Self.profileGenerations.exclusive {
+                if Self.pendingRemovals.contains(profileID) {
+                    return Self.removeMarked(profileID, storage: storage)
+                }
+                do {
+                    if let data = try storage.read(profileID: profileID) {
+                        sources = try JSONDecoder().decode([IPTVSource].self, from: data)
+                    }
+                    return true
+                } catch {
+                    failure = error
+                    return false
+                }
             }
-            guard let data = try storage.read(profileID: profileID) else { return [] }
-            return try JSONDecoder().decode([IPTVSource].self, from: data)
-        }
+        } undo: {}
+        if let failure { throw failure }
+        return kept ? sources : []
     }
 
     /// The generation to capture before work that saves later (see `save(_:profileID:ifGeneration:)`).
@@ -85,75 +96,87 @@ struct IPTVSourceStore {
         profileGenerations.current(for: profileID)
     }
 
-    /// Saves only if the profile's sources weren't removed since `generation`
-    /// was captured. Returns false, saving nothing, when they were.
+    /// Returns false if the captured generation or the owner's retirement admission is no longer valid.
     @discardableResult
     func save(_ sources: [IPTVSource], profileID: String, ifGeneration generation: UInt64) throws -> Bool {
         let payload = try validated(sources, profileID: profileID)
-        var failure: Error?
-        let saved = Self.profileGenerations.commit(generation, for: profileID) {
-            do { try store(payload, profileID: profileID) } catch { failure = error }
+        return try save(payload, profileID: profileID, generation: generation)
+    }
+
+    func save(_ sources: [IPTVSource], profileID: String) throws {
+        let payload = try validated(sources, profileID: profileID)
+        guard try save(payload, profileID: profileID, generation: nil) else {
+            throw IPTVSourceStoreError.writeUnavailable
         }
+    }
+
+    private func save(_ payload: Data?, profileID: String, generation: UInt64?) throws -> Bool {
+        var failure: Error?
+        let saved = ProfileRetirement.commit(owner: profileID) {
+            let persist = {
+                do { try self.store(payload, profileID: profileID) }
+                catch { failure = error }
+            }
+            if let generation {
+                return Self.profileGenerations.commit(generation, for: profileID, persist) && failure == nil
+            }
+            Self.profileGenerations.exclusive(persist)
+            return failure == nil
+        } undo: {}
         if let failure { throw failure }
         return saved
     }
 
-    /// A profile was deleted, here or on another device. Profile ids can be
-    /// reused, so its sources (with their credentials), favourites and last
-    /// channel must not pass to a new profile; a pending save for it is stopped.
-    /// Other profiles' sources are untouched.
-    ///
-    /// If Keychain refuses the deletion, the profile stays marked: its sources
-    /// aren't read again, and the deletion is retried
-    /// on the next load and at launch. A later successful save for the id
-    /// replaces the whole Keychain item, which also clears the mark.
-    static func removeProfile(_ profileID: String, defaults: UserDefaults? = nil) {
-        guard !profileID.isEmpty else { return }
+    /// Retirement calls this after write admission has closed and drained.
+    /// Returns true only when the profile's source item has been verified absent.
+    @discardableResult
+    static func removeProfile(_ profileID: String, defaults: UserDefaults? = nil) -> Bool {
+        guard !profileID.isEmpty else { return false }
         let storage = defaultStorage
+        var erased = false
         profileGenerations.invalidate(profileID) {
-            // Mark before deleting. Preferences are persisted asynchronously;
-            // this does not guarantee durability across an immediate crash.
             pendingRemovals.insert(profileID)
-            removeMarked(profileID, storage: storage)
+            erased = removeMarked(profileID, storage: storage)
         }
         let settings = defaults ?? ProfileSettings.store(for: profileID)
         IPTVFavoritesStore(defaults: settings).save([])
         IPTVRecentChannelStore.remove(from: settings)
         IPTVCategoryPreferencesStore.removeAll(defaults: settings)
+        return erased
     }
 
-    /// Retries every deletion that failed earlier; called at launch.
+    /// Retries legacy IPTV markers. Permanent retirement uses the verified profile sweep.
     static func retryPendingRemovals(storage: (any IPTVSourceStorage)? = nil) {
         let storage = storage ?? defaultStorage
         for profileID in pendingRemovals.all {
-            retryRemoval(profileID, storage: storage)
+            guard (try? ProfileRetirement.verifyAvailable()) != nil else { return }
+            if ProfileRetirement.isRetired(profileID) {
+                // Earlier sweeps could clear their record while the IPTV marker was still pending.
+                if !ProfileRetirement.pendingSweep().contains(profileID), pendingRemovals.contains(profileID) {
+                    ProfileDataEraser.erase(profileID: profileID)
+                }
+                continue
+            }
+            ProfileRetirement.commit(owner: profileID) {
+                profileGenerations.exclusive {
+                    guard pendingRemovals.contains(profileID) else { return true }
+                    return removeMarked(profileID, storage: storage)
+                }
+            } undo: {}
         }
     }
 
-    private static func retryRemoval(_ profileID: String, storage: any IPTVSourceStorage) {
-        profileGenerations.exclusive {
-            // Another call may have finished it, or a new profile saved meanwhile.
-            guard pendingRemovals.contains(profileID) else { return }
-            removeMarked(profileID, storage: storage)
-        }
-    }
-
-    /// Called with the generations lock held.
-    private static func removeMarked(_ profileID: String, storage: any IPTVSourceStorage) {
+    /// Called with the generations lock held. The production read returns nil only for an absent item.
+    private static func removeMarked(_ profileID: String, storage: any IPTVSourceStorage) -> Bool {
         do {
             try storage.remove(profileID: profileID)
+            guard try storage.read(profileID: profileID) == nil else { return false }
             pendingRemovals.remove(profileID)
+            return true
         } catch {
-            print("IPTV sources of a deleted profile couldn't be removed yet; retrying later")
+            print("IPTV sources of a deleted profile couldn't be removed or verified yet; retrying later")
+            return false
         }
-    }
-
-    func save(_ sources: [IPTVSource], profileID: String) throws {
-        let payload = try validated(sources, profileID: profileID)
-        let failure: Error? = Self.profileGenerations.exclusive {
-            do { try store(payload, profileID: profileID); return nil } catch { return error }
-        }
-        if let failure { throw failure }
     }
 
     /// Writes (or, for no sources, deletes) the profile's sources. Run with the
@@ -165,6 +188,7 @@ struct IPTVSourceStore {
             try storage.write(payload, profileID: profileID)
         } else {
             try storage.remove(profileID: profileID)
+            guard try storage.read(profileID: profileID) == nil else { throw IPTVSourceStoreError.writeUnavailable }
         }
         Self.pendingRemovals.remove(profileID)
     }
@@ -263,6 +287,7 @@ struct IPTVKeychainStorage: IPTVSourceStorage {
     private func baseQuery(profileID: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: Self.service,
-         kSecAttrAccount as String: profileID]
+         kSecAttrAccount as String: profileID,
+         kSecAttrSynchronizable as String: false]
     }
 }

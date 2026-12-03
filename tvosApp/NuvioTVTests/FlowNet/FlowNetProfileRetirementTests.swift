@@ -7,6 +7,7 @@ import XCTest
 final class FlowNetProfileRetirementTests: XCTestCase {
     private var root: URL!
     private var registry: URL!
+    private var savedIPTVStorage: (any IPTVSourceStorage)!
     private var touched: [String] = []
 
     override func setUpWithError() throws {
@@ -15,6 +16,8 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         registry = root.appendingPathComponent("retired-profiles.json")
         ProfileRetirement.useStorageForTesting(registry)
+        savedIPTVStorage = IPTVSourceStore.defaultStorage
+        IPTVSourceStore.defaultStorage = EmptyIPTVSourceStorage()
     }
 
     override func tearDownWithError() throws {
@@ -23,6 +26,7 @@ final class FlowNetProfileRetirementTests: XCTestCase {
             LargePayloadStore.remove(key: "bingeGroups.\(id)", directory: BingeGroupStore.storageDirectoryName)
             LargePayloadStore.remove(key: "lastStreamQuality.\(id)", directory: LastStreamQualityStore.storageDirectoryName)
         }
+        IPTVSourceStore.defaultStorage = savedIPTVStorage
         ProfileRetirement.useStorageForTesting(nil)
         try? FileManager.default.removeItem(at: root)
         try super.tearDownWithError()

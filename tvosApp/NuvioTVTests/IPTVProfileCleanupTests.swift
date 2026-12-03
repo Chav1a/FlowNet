@@ -2,14 +2,23 @@ import XCTest
 import Security
 @testable import NuvioTV
 
-/// IPTV sources (with their credentials) are kept per profile id, and profile ids are reused.
-/// Deleting a profile, here or on another device, must take its sources along, leave every
-/// other profile's alone, and stop a save still pending for it.
+/// Keychain stand-in for tests that sweep profiles without IPTV data.
+struct EmptyIPTVSourceStorage: IPTVSourceStorage {
+    func read(profileID: String) throws -> Data? { nil }
+    func write(_ data: Data, profileID: String) throws { throw IPTVSourceStoreError.invalidProfile }
+    func remove(profileID: String) throws {}
+}
+
+/// IPTV cleanup covers credentials, profile isolation and pending saves.
 final class IPTVProfileCleanupTests: XCTestCase {
-    private final class MemoryStorage: IPTVSourceStorage {
+    private final class MemoryStorage: IPTVSourceStorage, @unchecked Sendable {
         var data: [String: Data] = [:]
+        var beforeWrite: (@Sendable () throws -> Void)?
         func read(profileID: String) throws -> Data? { data[profileID] }
-        func write(_ value: Data, profileID: String) throws { data[profileID] = value }
+        func write(_ value: Data, profileID: String) throws {
+            try beforeWrite?()
+            data[profileID] = value
+        }
         func remove(profileID: String) throws { data.removeValue(forKey: profileID) }
     }
 
@@ -17,13 +26,18 @@ final class IPTVProfileCleanupTests: XCTestCase {
     private final class FailingRemovalStorage: IPTVSourceStorage {
         var data: [String: Data] = [:]
         var failsRemoval = true
+        var failsRead = false
+        var leavesItemInPlace = false
         var removalAttempts = 0
-        func read(profileID: String) throws -> Data? { data[profileID] }
+        func read(profileID: String) throws -> Data? {
+            if failsRead { throw IPTVSourceStoreError.keychain(errSecInteractionNotAllowed) }
+            return data[profileID]
+        }
         func write(_ value: Data, profileID: String) throws { data[profileID] = value }
         func remove(profileID: String) throws {
             removalAttempts += 1
             if failsRemoval { throw IPTVSourceStoreError.keychain(errSecInteractionNotAllowed) }
-            data.removeValue(forKey: profileID)
+            if !leavesItemInPlace { data.removeValue(forKey: profileID) }
         }
     }
 
@@ -32,6 +46,7 @@ final class IPTVProfileCleanupTests: XCTestCase {
     private var removed = ""
     private var kept = ""
     private var directory: URL!
+    private var registry: URL!
     private var previousActive: String?
     private var savedPendingRemovals: IPTVPendingSourceRemovals!
     private var pendingDefaultsName = ""
@@ -51,6 +66,8 @@ final class IPTVProfileCleanupTests: XCTestCase {
         previousActive = UserDefaults.standard.string(forKey: "nuvio.active_profile_id")
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("iptv-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        registry = directory.appendingPathComponent("retired-profiles.json")
+        ProfileRetirement.useStorageForTesting(registry)
         // Written before the manager starts, so no stored profiles are migrated or touched.
         let profiles = [Profile(id: removed, name: "A"), Profile(id: kept, name: "B")]
         try JSONEncoder().encode(profiles.map(StoredProfile.init(from:)))
@@ -61,6 +78,7 @@ final class IPTVProfileCleanupTests: XCTestCase {
         IPTVSourceStore.defaultStorage = savedStorage
         IPTVSourceStore.pendingRemovals = savedPendingRemovals
         pendingDefaults.removePersistentDomain(forName: pendingDefaultsName)
+        ProfileRetirement.useStorageForTesting(nil)
         try? FileManager.default.removeItem(at: directory)
         UserDefaults.standard.set(previousActive, forKey: "nuvio.active_profile_id")
         for id in [removed, kept] {
@@ -91,7 +109,7 @@ final class IPTVProfileCleanupTests: XCTestCase {
     private func assertRemovedProfileIsEmptyAndKeptOneIntact(_ keptSource: IPTVSource,
                                                              file: StaticString = #filePath, line: UInt = #line) throws {
         let store = IPTVSourceStore()
-        XCTAssertEqual(try store.load(profileID: removed), [], "a reused id must not inherit the sources", file: file, line: line)
+        XCTAssertEqual(try store.load(profileID: removed), [], "a retired profile must not read its sources", file: file, line: line)
         XCTAssertTrue(IPTVFavoritesStore(defaults: ProfileSettings.store(for: removed)).load().isEmpty, file: file, line: line)
         XCTAssertNil(IPTVRecentChannelStore(defaults: ProfileSettings.store(for: removed)).load(), file: file, line: line)
 
@@ -106,6 +124,14 @@ final class IPTVProfileCleanupTests: XCTestCase {
 
         try manager.deleteProfile(id: removed)
 
+        XCTAssertNil(backend.data[removed])
+        let store = IPTVSourceStore()
+        let late = source("late")
+        XCTAssertFalse(try store.save([late], profileID: removed, ifGeneration: IPTVSourceStore.generation(for: removed)))
+        XCTAssertThrowsError(try store.save([late], profileID: removed)) { error in
+            XCTAssertEqual(error as? IPTVSourceStoreError, .writeUnavailable)
+        }
+        XCTAssertNil(backend.data[removed])
         try assertRemovedProfileIsEmptyAndKeptOneIntact(keptSource)
     }
 
@@ -212,4 +238,120 @@ final class IPTVProfileCleanupTests: XCTestCase {
         XCTAssertTrue(IPTVSourceStore.pendingRemovals.contains(kept))
         XCTAssertEqual(try store.load(profileID: kept), [])
     }
+
+    func testRetirementWaitsForAnAdmittedKeychainWrite() async throws {
+        let (original, sibling) = try seed()
+        let owner = removed
+        let generation = IPTVSourceStore.generation(for: owner)
+        let writing = expectation(description: "IPTV save entered storage")
+        let drained = expectation(description: "IPTV save released admission")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        backend.beforeWrite = {
+            writing.fulfill()
+            guard release.wait(timeout: .now() + 10) == .success else {
+                throw IPTVSourceStoreError.keychain(errSecIO)
+            }
+        }
+        let backend = self.backend
+        let save = Task.detached {
+            try IPTVSourceStore(storage: backend).save([original], profileID: owner, ifGeneration: generation)
+        }
+        await fulfillment(of: [writing], timeout: 5)
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        let acquired = ProfileRetirement.beginSweep(owner, whenDrained: { drained.fulfill() })
+        XCTAssertFalse(acquired)
+        if acquired { ProfileRetirement.endSweep(owner) }
+        XCTAssertFalse(ProfileRetirement.markSwept(owner))
+
+        release.signal()
+        let saved = try await save.value
+        XCTAssertFalse(saved)
+        await fulfillment(of: [drained], timeout: 5)
+
+        await sweep()
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        XCTAssertNil(backend.data[owner])
+        try assertRemovedProfileIsEmptyAndKeptOneIntact(sibling)
+    }
+
+    func testSweepKeepsIPTVCleanupPendingUntilTheExactAccountCanBeVerifiedAbsent() async throws {
+        let failing = FailingRemovalStorage()
+        IPTVSourceStore.defaultStorage = failing
+        let (_, sibling) = try seed()
+        XCTAssertTrue(ProfileRetirement.retire(removed))
+
+        await sweep()
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [removed])
+        XCTAssertTrue(IPTVSourceStore.pendingRemovals.contains(removed))
+        XCTAssertNotNil(failing.data[removed])
+        XCTAssertEqual(try IPTVSourceStore().load(profileID: removed), [])
+        XCTAssertEqual(failing.removalAttempts, 1, "retired reads leave deletion to the sweep")
+
+        failing.failsRemoval = false
+        failing.leavesItemInPlace = true
+        await sweep()
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [removed])
+        XCTAssertNotNil(failing.data[removed])
+
+        failing.leavesItemInPlace = false
+        failing.failsRead = true
+        await sweep()
+        XCTAssertNil(failing.data[removed])
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [removed])
+        XCTAssertTrue(IPTVSourceStore.pendingRemovals.contains(removed))
+
+        failing.failsRead = false
+        await sweep()
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        XCTAssertFalse(IPTVSourceStore.pendingRemovals.contains(removed))
+        try assertRemovedProfileIsEmptyAndKeptOneIntact(sibling)
+    }
+
+    func testLegacyMarkerReopensAPreviouslyAcknowledgedRetirement() async throws {
+        let failure = FailingRemovalStorage()
+        IPTVSourceStore.defaultStorage = failure
+        _ = try seed()
+        // Simulate an earlier version that acknowledged retirement without checking IPTV.
+        XCTAssertTrue(ProfileRetirement.retire(removed))
+        XCTAssertTrue(ProfileRetirement.beginSweep(removed, whenDrained: {}))
+        XCTAssertTrue(ProfileRetirement.markSwept(removed))
+        ProfileRetirement.endSweep(removed)
+        IPTVSourceStore.pendingRemovals.insert(removed)
+
+        IPTVSourceStore.retryPendingRemovals()
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [removed])
+        XCTAssertNotNil(failure.data[removed])
+
+        failure.failsRemoval = false
+        await sweep()
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        XCTAssertNil(failure.data[removed])
+        XCTAssertNotNil(failure.data[kept])
+    }
+
+    func testUnavailableAuthorityRejectsBothSavePathsAndLegacyRemovalRetry() throws {
+        let (original, _) = try seed()
+        let store = IPTVSourceStore()
+        let generation = IPTVSourceStore.generation(for: removed)
+        let originalBytes = backend.data[removed]
+        IPTVSourceStore.pendingRemovals.insert(removed)
+        try Data("invalid".utf8).write(to: registry)
+        ProfileRetirement.reloadForTesting()
+
+        XCTAssertFalse(try store.save([original], profileID: removed, ifGeneration: generation))
+        XCTAssertThrowsError(try store.save([], profileID: removed)) { error in
+            XCTAssertEqual(error as? IPTVSourceStoreError, .writeUnavailable)
+        }
+        XCTAssertEqual(try store.load(profileID: removed), [])
+        IPTVSourceStore.retryPendingRemovals()
+        XCTAssertEqual(backend.data[removed], originalBytes)
+        XCTAssertTrue(IPTVSourceStore.pendingRemovals.contains(removed))
+    }
+
+    private func sweep() async {
+        let emptyKeychain = ProfileDataEraser.Keychain(accounts: { _ in [] }, delete: { _, _ in true })
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: emptyKeychain, settingsDomain: { _ in [:] })
+    }
+
 }

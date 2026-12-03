@@ -35,7 +35,7 @@ enum IPTVFailureKind: Equatable {
         if let error = error as? IPTVSourceStoreError {
             switch error {
             case .invalidProfile, .invalidSource, .duplicateID: return .invalidAddress
-            case .keychain: return .storage
+            case .keychain, .writeUnavailable: return .storage
             }
         }
         if error is URLError { return .network }

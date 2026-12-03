@@ -52,12 +52,13 @@ enum ProfileDataEraser {
         guard ProfileRetirement.retire(id),
               ProfileRetirement.beginSweep(id, whenDrained: { scheduleAfterDrain(id) }) else { return }
         defer { ProfileRetirement.endSweep(id) }
-        eraseStores(profileID: id, keychain: keychain, continueWatchingFileManager: continueWatchingFileManager)
+        _ = eraseStores(profileID: id, keychain: keychain, continueWatchingFileManager: continueWatchingFileManager)
         // The synchronous deletion path can start eviction, but only the verified sweep clears pending.
         Task { await AISubtitleTranslationCache.shared.removeAll(profileScope: id) }
     }
 
-    private static func eraseStores(profileID id: String, keychain: Keychain, continueWatchingFileManager: FileManager) {
+    /// Returns whether the exact IPTV source item was verified absent.
+    private static func eraseStores(profileID id: String, keychain: Keychain, continueWatchingFileManager: FileManager) -> Bool {
         // Watch state: Continue Watching (with its progress ledger, removals and collection
         // origins), watched marks, library, collections.
         ContinueWatchingStore.eraseProfile(id, fileManager: continueWatchingFileManager)
@@ -66,7 +67,7 @@ enum ProfileDataEraser {
         CollectionsStore.eraseProfile(id)
         CalendarManualFollowStore.clear(profileID: id)
         // Sources and their credentials, including the profile PIN.
-        IPTVSourceStore.removeProfile(id)
+        let iptvErased = IPTVSourceStore.removeProfile(id)
         BuiltInUsenetStore.removeProfile(id)
         ProfileAccountLogins.remove(for: id)
         removeKeychainItems(profileID: id, keychain: keychain)
@@ -75,10 +76,11 @@ enum ProfileDataEraser {
         ProviderCredentialStore.forgetRetiredCredentials(profileScope: id)
         // Media servers' synced libraries and indexes, interrupted Jellyfin syncs, stream memory.
         RemoteLibraryStore.clearAll(for: id)
-        guard removeJellyfinSyncCheckpoints(profileID: id) else { return }
+        guard removeJellyfinSyncCheckpoints(profileID: id) else { return iptvErased }
         removePayloads(profileID: id)
         // Settings last: the stores above may read the profile's settings while erasing.
         ProfileSettings.eraseProfile(id)
+        return iptvErased
     }
 
     /// Retries pending owners independently. Busy owners are scheduled on drain,
@@ -107,10 +109,10 @@ enum ProfileDataEraser {
         guard !Task.isCancelled, ProfileRetirement.beginSweep(id, whenDrained: { scheduleSweep(id) }) else { return }
         defer { ProfileRetirement.endSweep(id) }
 
-        eraseStores(profileID: id, keychain: keychain, continueWatchingFileManager: continueWatchingFileManager)
+        let iptvErased = eraseStores(profileID: id, keychain: keychain, continueWatchingFileManager: continueWatchingFileManager)
         guard ownedKeychainItems(profileID: id, keychain: keychain)?.isEmpty == true,
               await subtitleCache.removeAll(profileScope: id),
-              !Task.isCancelled,
+              !Task.isCancelled, iptvErased,
               ContinueWatchingStore.isProfileErased(id, fileManager: continueWatchingFileManager),
               ownedPayloads(profileID: id, keys: payloadKeys)?.isEmpty == true,
               settingsDomain(id)?.isEmpty == true else { return }
