@@ -1022,6 +1022,7 @@ struct ContentView: View {
         cardMenuMeta = nil
         continueWatchingMenuItem = nil
         withAnimation(.easeInOut(duration: 0.28)) {
+            profileViewModel.clearActiveProfile()
             activeScreen = .profileSelection
         }
     }
@@ -2535,7 +2536,7 @@ struct ContentView: View {
                 // Watching, etc.), so drop the cached catalog.
                 homeStore.reset()
                 withAnimation(.easeInOut(duration: 0.28)) {
-                    profileViewModel.activeProfile = nil
+                    profileViewModel.clearActiveProfile()
                     activeScreen = .profileSelection
                 }
             },

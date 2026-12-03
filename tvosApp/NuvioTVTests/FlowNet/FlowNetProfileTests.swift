@@ -213,6 +213,124 @@ final class FlowNetProfileTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.data(forKey: Self.preferencesProfilesKey), saved)
     }
 
+    private func assertActiveProfile(_ id: String?, in viewModel: ProfileViewModel,
+                                     file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(viewModel.activeProfile?.id, id, file: file, line: line)
+        XCTAssertEqual(ProfileSettings.activeProfileID, id, file: file, line: line)
+        XCTAssertEqual(ContinueWatchingStore.activeProfileId, id, file: file, line: line)
+        XCTAssertEqual(LibraryStore.activeProfileId, id, file: file, line: line)
+        XCTAssertEqual(WatchedStore.activeProfileId, id, file: file, line: line)
+        XCTAssertEqual(CollectionsStore.activeProfileId, id, file: file, line: line)
+        if id == nil {
+            XCTAssertTrue(ProfileSettings.current === UserDefaults.standard, file: file, line: line)
+        }
+    }
+
+    func testRememberedProtectedProfileStaysNeutralUntilCorrectPIN() throws {
+        var pins: [String: String] = [:]
+        let manager = try ProfileManager(baseDir: tempDir.path, readPin: { pins[$0] })
+        try manager.ensureMainProfile()
+        let kids = try createProfile("Kids", in: manager)
+        pins[kids.id] = "1234"
+        try manager.switchProfile(id: kids.id, pin: "1234")
+
+        var publicationOwners: [String?] = []
+        let viewModel = ProfileViewModel(profileManager: manager) { publicationOwners.append($0) }
+        assertActiveProfile(nil, in: viewModel)
+        XCTAssertEqual(publicationOwners, [nil])
+
+        viewModel.requestSwitch(to: kids)
+        viewModel.verifyAndSwitch(pin: "4321")
+        viewModel.loadProfiles()
+        viewModel.loadActiveProfile()
+        assertActiveProfile(nil, in: viewModel)
+        XCTAssertTrue(publicationOwners.allSatisfy { $0 == nil })
+
+        viewModel.verifyAndSwitch(pin: "1234")
+        assertActiveProfile(kids.id, in: viewModel)
+        XCTAssertEqual(publicationOwners.compactMap { $0 }, [kids.id])
+        viewModel.loadProfiles()
+        assertActiveProfile(kids.id, in: viewModel)
+    }
+
+    func testUnavailablePINLookupKeepsRememberedProfileNeutral() throws {
+        var unavailable = false
+        let manager = try ProfileManager(baseDir: tempDir.path, readPin: { _ in
+            if unavailable { throw CocoaError(.fileReadNoPermission) }
+            return nil
+        })
+        try manager.ensureMainProfile()
+        let guest = try createProfile("Guest", in: manager)
+        try manager.switchProfile(id: guest.id)
+        unavailable = true
+
+        var publicationOwners: [String?] = []
+        let viewModel = ProfileViewModel(profileManager: manager) { publicationOwners.append($0) }
+        assertActiveProfile(nil, in: viewModel)
+        XCTAssertEqual(publicationOwners, [nil])
+        XCTAssertThrowsError(try manager.switchProfile(id: Profile.mainID))
+
+        unavailable = false
+        viewModel.loadActiveProfile()
+        assertActiveProfile(guest.id, in: viewModel)
+        XCTAssertEqual(publicationOwners.compactMap { $0 }, [guest.id])
+    }
+
+    func testProtectedMainWithMissingPINRemainsLocked() throws {
+        let main = Profile(id: Profile.mainID, name: "Main", isPinProtected: true)
+        let data = try JSONEncoder().encode([StoredProfile(from: main)])
+        try data.write(to: tempDir.appendingPathComponent("nuvio-profiles.json"), options: .atomic)
+        let manager = try ProfileManager(baseDir: tempDir.path, readPin: { _ in nil })
+        var publicationOwners: [String?] = []
+        let viewModel = ProfileViewModel(profileManager: manager) { publicationOwners.append($0) }
+
+        assertActiveProfile(nil, in: viewModel)
+        XCTAssertThrowsError(try manager.switchProfile(id: main.id, pin: "1234"))
+        viewModel.requestSwitch(to: main)
+        viewModel.verifyAndSwitch(pin: "1234")
+
+        assertActiveProfile(nil, in: viewModel)
+        XCTAssertTrue(publicationOwners.allSatisfy { $0 == nil })
+        XCTAssertTrue(try XCTUnwrap(manager.getProfiles().first).isPinProtected)
+        XCTAssertNil(UserDefaults.standard.string(forKey: "nuvio.active_profile_id"))
+    }
+
+    func testRememberedUnprotectedProfileAutomaticallyActivates() throws {
+        let manager = try ProfileManager(baseDir: tempDir.path, readPin: { _ in nil })
+        try manager.ensureMainProfile()
+        let guest = try createProfile("Guest", in: manager)
+        try manager.switchProfile(id: guest.id)
+
+        var publicationOwners: [String?] = []
+        let viewModel = ProfileViewModel(profileManager: manager) { publicationOwners.append($0) }
+        assertActiveProfile(guest.id, in: viewModel)
+        XCTAssertEqual(publicationOwners, [guest.id])
+    }
+
+    func testDeletingActiveProfileLeavesProtectedMainLocked() throws {
+        let manager = try ProfileManager(baseDir: tempDir.path, readPin: { id in
+            id == Profile.mainID ? "1234" : nil
+        })
+        try manager.ensureMainProfile()
+        let kids = try createProfile("Kids", in: manager)
+        try manager.switchProfile(id: kids.id)
+
+        var publicationOwners: [String?] = []
+        let viewModel = ProfileViewModel(profileManager: manager) { publicationOwners.append($0) }
+        assertActiveProfile(kids.id, in: viewModel)
+        XCTAssertThrowsError(try manager.switchProfile(id: Profile.mainID))
+
+        XCTAssertTrue(viewModel.deleteProfile(id: kids.id))
+        XCTAssertEqual(viewModel.profiles.map(\.id), [Profile.mainID])
+        assertActiveProfile(nil, in: viewModel)
+        XCTAssertNil(UserDefaults.standard.string(forKey: "nuvio.active_profile_id"))
+        XCTAssertEqual(publicationOwners, [kids.id, nil])
+
+        viewModel.loadActiveProfile()
+        assertActiveProfile(nil, in: viewModel)
+        XCTAssertEqual(publicationOwners.compactMap { $0 }, [kids.id])
+    }
+
     func testUnavailablePINLookupCannotSwitchOrClearProtection() throws {
         var unavailable = false
         let manager = try ProfileManager(baseDir: tempDir.path, readPin: { _ in

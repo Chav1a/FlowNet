@@ -233,25 +233,37 @@ public class ProfileManager {
         return profile
     }
 
-    public func getActiveProfile() throws -> Profile? {
+    func profileForAutomaticResume() throws -> Profile? {
         let profiles = try getProfiles()
-        if let id = UserDefaults.standard.string(forKey: Self.activeProfileIDKey),
-           let activeProfile = profiles.first(where: { $0.id == id }) {
-            return activeProfile
-        }
-        return profiles.first
+        let rememberedID = UserDefaults.standard.string(forKey: Self.activeProfileIDKey)
+        guard let profile = profiles.first(where: { $0.id == rememberedID }) ?? profiles.first else { return nil }
+        guard try isAuthorized(profile, pin: nil) else { return nil }
+        return profile
     }
 
-    public func switchProfile(id: String, pin: String? = nil) throws {
+    @discardableResult
+    public func switchProfile(id: String, pin: String? = nil) throws -> Profile {
         guard let profile = try getProfiles().first(where: { $0.id == id }) else {
             throw CocoaError(.fileReadNoSuchFile)
         }
-        if let stored = try readPin(id) {
-            guard let pin, Self.constantTimeEquals(stored, pin) else { throw ProfilePinError.invalidFormat }
-        } else if profile.isPinProtected {
+        guard try isAuthorized(profile, pin: pin) else { throw ProfilePinError.invalidFormat }
+        UserDefaults.standard.set(profile.id, forKey: Self.activeProfileIDKey)
+        return profile
+    }
+
+    fileprivate func forgetRememberedProfile() {
+        UserDefaults.standard.removeObject(forKey: Self.activeProfileIDKey)
+    }
+
+    private func isAuthorized(_ profile: Profile, pin: String?) throws -> Bool {
+        if let stored = try readPin(profile.id) {
+            guard let pin else { return false }
+            return Self.constantTimeEquals(stored, pin)
+        }
+        if profile.isPinProtected {
             throw ProfilePinError.keychain(errSecItemNotFound)
         }
-        UserDefaults.standard.set(Self.sanitizedProfileId(id), forKey: Self.activeProfileIDKey)
+        return true
     }
 
     /// Removes the profile and everything this Apple TV keeps for it (`ProfileDataEraser`). Main can't
@@ -508,10 +520,7 @@ public class ProfileViewModel: ObservableObject {
     public let contextWillChange = PassthroughSubject<Void, Never>()
     @Published public private(set) var profileLoadError: String?
     @Published public var profiles: [Profile] = []
-    @Published public var activeProfile: Profile? {
-        willSet {
-            if newValue?.id != activeProfile?.id { announceContextChange() }
-        }
+    @Published public private(set) var activeProfile: Profile? {
         didSet {
             if let id = activeProfile?.id {
                 lastActiveProfileId = id
@@ -539,9 +548,19 @@ public class ProfileViewModel: ObservableObject {
 
     private var profileManager: ProfileManager?
     private var profilesObserver: Any?
+    private let setPublicationOwner: (String?) throws -> Void
 
-    public init(profileManager: ProfileManager? = nil) {
+    public convenience init(profileManager: ProfileManager? = nil) {
+        self.init(profileManager: profileManager) { owner in
+            if NSClassFromString("XCTestCase") == nil {
+                try TopShelfFeedStore.setPublicationOwner(owner)
+            }
+        }
+    }
+
+    init(profileManager: ProfileManager?, setPublicationOwner: @escaping (String?) throws -> Void) {
         self.profileManager = profileManager
+        self.setPublicationOwner = setPublicationOwner
         lastActiveProfileId = UserDefaults.standard.string(forKey: Self.lastActiveProfileIDKey)
         loadProfiles()
         loadActiveProfile()
@@ -554,7 +573,6 @@ public class ProfileViewModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.loadProfiles()
-                self?.loadActiveProfile()
             }
         }
     }
@@ -623,10 +641,16 @@ public class ProfileViewModel: ObservableObject {
             try manager.ensureMainProfile()
             profiles = try manager.getProfiles()
             profileLoadError = nil
+            if let id = activeProfile?.id {
+                if let updated = profiles.first(where: { $0.id == id }) {
+                    activeProfile = updated
+                } else {
+                    clearActiveProfile()
+                }
+            }
         } catch {
             profiles = []
-            activeProfile = nil
-            try? TopShelfFeedStore.setPublicationOwner(nil)
+            clearActiveProfile()
             if (error as? ProfileManagerError) == .unverifiedProfileStorage {
                 profileLoadError = error.localizedDescription
             } else {
@@ -643,39 +667,40 @@ public class ProfileViewModel: ObservableObject {
         ProfileContextGeneration.advance()
     }
 
-    /// Scopes settings, watch history, library and collections to `profile` before the UI
-    /// reads them.
+    /// Applies an authorization decision to all profile-owned stores.
     private func scopeStores(to profile: Profile?) {
-        if NSClassFromString("XCTestCase") == nil {
-            do { try TopShelfFeedStore.setPublicationOwner(profile?.id) }
-            catch { print("Top Shelf publication unavailable: \(error.localizedDescription)") }
+        if activeProfile?.id != profile?.id || ProfileSettings.activeProfileID != profile?.id {
+            announceContextChange()
         }
-        prepareProfileContextChange(to: profile?.id)
-        ProfileSettings.setActiveProfile(profile?.id, isPrimary: profile?.isMain)
+        do { try setPublicationOwner(profile?.id) }
+        catch { print("Top Shelf publication unavailable: \(error.localizedDescription)") }
+
+        if let profile {
+            ProfileSettings.setActiveProfile(profile.id, isPrimary: profile.isMain)
+        } else {
+            ProfileSettings.clearActiveProfile()
+        }
         ContinueWatchingStore.setActiveProfile(profile?.id)
         LibraryStore.setActiveProfile(profile?.id)
         WatchedStore.setActiveProfile(profile?.id)
         CollectionsStore.setActiveProfile(profile?.id)
-        // Before anything else can write: an oversized preferences
-        // plist aborts the process on the next unrelated set.
-        SimklSyncCache.purgeLegacyPreferenceBlobs(in: ProfileSettings.current)
+        if profile != nil {
+            SimklSyncCache.purgeLegacyPreferenceBlobs(in: ProfileSettings.current)
+        }
+        activeProfile = profile
     }
 
-    private func prepareProfileContextChange(to id: String?) {
-        if activeProfile?.id != id || ProfileSettings.activeProfileID != id {
-            announceContextChange()
-        }
+    func clearActiveProfile() {
+        scopeStores(to: nil)
     }
 
     public func loadActiveProfile() {
-        guard profileLoadError == nil, let manager = profileManager else { return }
+        guard profileLoadError == nil, !isPinEntryVisible, let manager = profileManager else { return }
         do {
-            let profile = try manager.getActiveProfile()
-            // Scope watch history and settings to this profile before the UI reads them.
-            scopeStores(to: profile)
-            self.activeProfile = profile
+            scopeStores(to: try manager.profileForAutomaticResume())
         } catch {
-            print("Failed to load active profile: \(error)")
+            clearActiveProfile()
+            print("Failed to resume active profile: \(error)")
         }
     }
 
@@ -737,7 +762,6 @@ public class ProfileViewModel: ObservableObject {
         do {
             try manager.updateProfileName(id: id, name: name)
             loadProfiles()
-            loadActiveProfile()
         } catch {
             print("Failed to update profile name: \(error)")
         }
@@ -759,7 +783,6 @@ public class ProfileViewModel: ObservableObject {
         do {
             try manager.updateProfileAvatar(id: id, avatarId: avatarId)
             loadProfiles()
-            loadActiveProfile()
         } catch {
             print("Failed to update profile avatar: \(error)")
         }
@@ -771,7 +794,6 @@ public class ProfileViewModel: ObservableObject {
         do {
             try manager.updateProfilePin(id: id, pin: pin)
             loadProfiles()
-            loadActiveProfile()
             return true
         } catch {
             print("Failed to update profile PIN: \(error.localizedDescription)")
@@ -795,6 +817,7 @@ public class ProfileViewModel: ObservableObject {
 
     public func requestSwitch(to profile: Profile) {
         if profile.isPinProtected || profileManager?.hasPin(id: profile.id) == true {
+            clearActiveProfile()
             self.pendingProfileId = profile.id
             self.isPinEntryVisible = true
         } else {
@@ -810,14 +833,12 @@ public class ProfileViewModel: ObservableObject {
     private func switchProfile(id: String, pin: String?) {
         do {
             guard let profileManager else { return }
-            try profileManager.switchProfile(id: id, pin: pin)
-            loadActiveProfile()
+            let profile = try profileManager.switchProfile(id: id, pin: pin)
+            scopeStores(to: profile)
             isPinEntryVisible = false
             pendingProfileId = nil
             pinError = nil
-            if let profile = activeProfile {
-                profileChosen.send(profile)
-            }
+            profileChosen.send(profile)
         } catch {
             pinError = "Couldn't switch profiles. Try again."
             print("Failed to switch profile: \(error)")
@@ -825,21 +846,16 @@ public class ProfileViewModel: ObservableObject {
     }
 
     /// Fork (FlowNet TV): deletes a profile and everything this Apple TV keeps for it
-    /// (`ProfileManager.deleteProfile`). Main can't be deleted. A deleted active profile first hands over to
-    /// Main, so no store is left pointing at it and its pending work is cancelled.
+    /// (`ProfileManager.deleteProfile`). Leave the active profile before erasing it.
+    /// Main can take over only if it can be authorized without a PIN.
     @discardableResult
     public func deleteProfile(id: String) -> Bool {
         guard id != Profile.mainID,
               let profileManager,
               profiles.contains(where: { $0.id == id }) else { return false }
         if activeProfile?.id == id || ProfileSettings.activeProfileID == id {
-            do {
-                try profileManager.switchProfile(id: Profile.mainID)
-            } catch {
-                print("Failed to leave the profile being deleted: \(error)")
-                return false
-            }
-            loadActiveProfile()
+            profileManager.forgetRememberedProfile()
+            scopeStores(to: try? profileManager.switchProfile(id: Profile.mainID))
         }
         // Work started for the profile stops before its data goes, so none of it can write it back.
         announceContextChange()
@@ -850,7 +866,8 @@ public class ProfileViewModel: ObservableObject {
             return false
         }
         if UserDefaults.standard.string(forKey: Self.lastActiveProfileIDKey) == id {
-            UserDefaults.standard.set(Profile.mainID, forKey: Self.lastActiveProfileIDKey)
+            UserDefaults.standard.removeObject(forKey: Self.lastActiveProfileIDKey)
+            lastActiveProfileId = nil
         }
         loadProfiles()
         return true
