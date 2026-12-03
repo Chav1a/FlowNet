@@ -316,20 +316,64 @@ final class FlowNetProfileTests: XCTestCase {
         let kids = try createProfile("Kids", in: manager)
         let guest = try createProfile("Guest", in: manager)
         viewModel.loadProfiles()
-        // Every per-profile folder, keyed the way its store keys it.
-        for directory in ProfileDataEraser.profilePayloadDirectories {
-            for id in [kids.id, guest.id] {
-                XCTAssertTrue(LargePayloadStore.write(Data("{}".utf8), key: "\(directory).\(id)", directory: directory))
+        let payloads: [(directory: String, prefix: String, json: String)] = [
+            (PlexLibraryIndex.storageDirectoryName, "plexLibraryIndex", "{}"),
+            (JellyfinLibraryIndex.storageDirectoryName, "jellyfinLibraryIndex", "{}"),
+            (SMBLibraryIndex.storageDirectoryName, "smbLibraryIndex", "{}"),
+            (BingeGroupStore.storageDirectoryName, "bingeGroups", "{}"),
+            (LastStreamQualityStore.storageDirectoryName, "lastStreamQuality", "{}"),
+            (LastPlaybackStreamStore.storageDirectoryName, "lastPlaybackStream", "{}"),
+            (WatchProgressLedger.storageDirectoryName, WatchProgressLedger.baseKey, "[]"),
+            (LibraryStore.storageDirectoryName, LibraryStore.baseKey, #"{"items":[]}"#),
+            (CollectionsStore.storageDirectoryName, CollectionsStore.baseKey, "[]"),
+            (WatchedStore.storageDirectoryName, WatchedStore.baseKey, "[]"),
+        ]
+        XCTAssertEqual(Set(payloads.map { $0.directory } + [ContinueWatchingStore.storageDirectoryName]),
+                       Set(ProfileDataEraser.profilePayloadDirectories))
+
+        // Continue Watching writes its live snapshot directly under Caches/Nuvio.
+        let fileManager = FileManager.default
+        let caches = try XCTUnwrap(fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first)
+        let snapshotDirectory = caches.appendingPathComponent("Nuvio", isDirectory: true)
+            .appendingPathComponent(ContinueWatchingStore.storageDirectoryName, isDirectory: true)
+        func snapshotURL(for id: String) -> URL {
+            let key = "\(ContinueWatchingStore.baseKey).\(id)"
+            let name = Data(key.utf8).base64EncodedString()
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "=", with: "")
+            return snapshotDirectory.appendingPathComponent("\(name).json")
+        }
+
+        let ids = [kids.id, guest.id]
+        defer {
+            for id in ids {
+                for payload in payloads {
+                    LargePayloadStore.remove(key: "\(payload.prefix).\(id)", directory: payload.directory)
+                }
+                try? fileManager.removeItem(at: snapshotURL(for: id))
             }
         }
-        defer { ProfileDataEraser.removePayloads(profileID: guest.id) }
+        let snapshot = Data("[]".utf8)
+        try fileManager.createDirectory(at: snapshotDirectory, withIntermediateDirectories: true)
+        for id in ids {
+            for payload in payloads {
+                XCTAssertTrue(LargePayloadStore.write(Data(payload.json.utf8), key: "\(payload.prefix).\(id)",
+                                                     directory: payload.directory, owner: id), payload.directory)
+            }
+            try snapshot.write(to: snapshotURL(for: id), options: .atomic)
+        }
 
         XCTAssertTrue(viewModel.deleteProfile(id: kids.id))
 
-        for directory in ProfileDataEraser.profilePayloadDirectories {
-            XCTAssertNil(LargePayloadStore.read(key: "\(directory).\(kids.id)", directory: directory), directory)
-            XCTAssertNotNil(LargePayloadStore.read(key: "\(directory).\(guest.id)", directory: directory), directory)
+        for payload in payloads {
+            XCTAssertNil(LargePayloadStore.read(key: "\(payload.prefix).\(kids.id)", directory: payload.directory),
+                         payload.directory)
+            XCTAssertEqual(LargePayloadStore.read(key: "\(payload.prefix).\(guest.id)", directory: payload.directory),
+                           Data(payload.json.utf8), payload.directory)
         }
+        XCTAssertFalse(fileManager.fileExists(atPath: snapshotURL(for: kids.id).path))
+        XCTAssertEqual(try Data(contentsOf: snapshotURL(for: guest.id)), snapshot)
     }
 
     func testKeychainItemsAreRemovedByTheirProfileIDOnly() {
