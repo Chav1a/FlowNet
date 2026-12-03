@@ -164,7 +164,7 @@ enum AISubtitleKeyStore {
         "\(provider.rawValue.lowercased()).\(profileScope)"
     }
 
-    private static func read(for provider: AISubtitleProvider, profileScope: String) -> String? {
+    static func read(for provider: AISubtitleProvider, profileScope: String) -> String? {
         let account = accountKey(for: provider, profileScope: profileScope)
         if let cached = lock.withLock({ () -> String?? in
             if let value = cachedValues[account] { return .some(value) }

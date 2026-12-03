@@ -74,7 +74,8 @@ struct SurpriseMeFeedback: Equatable {
 
     // MARK: Storage
 
-    static func load(from defaults: UserDefaults = ProfileSettings.current) -> SurpriseMeFeedback {
+    static func load(profileID: String?) -> SurpriseMeFeedback {
+        let defaults = ProfileSettings.store(for: profileID)
         guard let data = defaults.data(forKey: storageKey),
               let entries = try? JSONDecoder().decode([SurpriseMeFeedbackEntry].self, from: data) else {
             return SurpriseMeFeedback()
@@ -82,12 +83,12 @@ struct SurpriseMeFeedback: Equatable {
         return SurpriseMeFeedback(entries: entries)
     }
 
-    func save(to defaults: UserDefaults = ProfileSettings.current) {
-        guard let data = try? JSONEncoder().encode(entries) else { return }
-        defaults.set(data, forKey: Self.storageKey)
-    }
-
-    static func clear(in defaults: UserDefaults = ProfileSettings.current) {
-        defaults.removeObject(forKey: storageKey)
+    @discardableResult
+    func save(profileID: String?) -> Bool {
+        guard let data = try? JSONEncoder().encode(entries) else { return false }
+        return ProfileRetirement.commit(owner: profileID ?? "default") {
+            ProfileSettings.store(for: profileID).set(data, forKey: Self.storageKey)
+            return true
+        } undo: {}
     }
 }

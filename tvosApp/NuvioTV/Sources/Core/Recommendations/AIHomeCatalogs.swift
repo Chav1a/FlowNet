@@ -96,17 +96,24 @@ enum AIHomeCatalogs {
 
     // MARK: Cache
 
-    static func loadCache(in defaults: UserDefaults = ProfileSettings.current) -> AIHomeCatalogCache? {
+    static func loadCache(profileID: String?) -> AIHomeCatalogCache? {
+        let defaults = ProfileSettings.store(for: profileID)
         guard let data = defaults.data(forKey: cacheKey) else { return nil }
         return try? JSONDecoder().decode(AIHomeCatalogCache.self, from: data)
     }
 
-    static func saveCache(_ cache: AIHomeCatalogCache?, in defaults: UserDefaults = ProfileSettings.current) {
-        guard let cache, let data = try? JSONEncoder().encode(cache) else {
-            defaults.removeObject(forKey: cacheKey)
-            return
-        }
-        defaults.set(data, forKey: cacheKey)
+    @discardableResult
+    static func saveCache(_ cache: AIHomeCatalogCache?, profileID: String?) -> Bool {
+        ProfileRetirement.commit(owner: profileID ?? "default") {
+            let defaults = ProfileSettings.store(for: profileID)
+            if let cache {
+                guard let data = try? JSONEncoder().encode(cache) else { return false }
+                defaults.set(data, forKey: cacheKey)
+            } else {
+                defaults.removeObject(forKey: cacheKey)
+            }
+            return true
+        } undo: {}
     }
 
     static func needsRebuild(
@@ -279,7 +286,7 @@ final class AIHomeCatalogStore: ObservableObject {
     private var buildTask: Task<Void, Never>?
     /// A refresh asked for while a build was running (true when forced), run
     /// once it ends.
-    private var pendingRefresh: Bool?
+    private var pendingRefresh: (profileID: String?, force: Bool)?
 
     struct SectionsSnapshotInput: Sendable {
         let cache: AIHomeCatalogCache?
@@ -290,8 +297,9 @@ final class AIHomeCatalogStore: ObservableObject {
     /// filtering against viewer history can run off the main actor.
     func sectionsSnapshotInput() -> SectionsSnapshotInput? {
         reloadIfProfileChanged()
-        let kinds = AIHomeCatalogs.enabledKinds()
-        guard !kinds.isEmpty, SurpriseMeAIConfiguration.current().isUsable else { return nil }
+        let profileID = loadedProfileID
+        let kinds = AIHomeCatalogs.enabledKinds(in: ProfileSettings.store(for: profileID))
+        guard !kinds.isEmpty, SurpriseMeAIConfiguration.current(profileID: profileID).isUsable else { return nil }
         return SectionsSnapshotInput(cache: cache, kinds: kinds)
     }
 
@@ -313,12 +321,13 @@ final class AIHomeCatalogStore: ObservableObject {
     /// or the history moved on. `force` rebuilds now (Settings > Refresh).
     func refreshIfNeeded(force: Bool = false) {
         reloadIfProfileChanged()
+        let profileID = loadedProfileID
         guard !isBuilding else {
-            pendingRefresh = force || pendingRefresh == true
+            pendingRefresh = (profileID, force || pendingRefresh?.force == true)
             return
         }
-        let configuration = SurpriseMeAIConfiguration.current()
-        let kinds = AIHomeCatalogs.enabledKinds()
+        let configuration = SurpriseMeAIConfiguration.current(profileID: profileID)
+        let kinds = AIHomeCatalogs.enabledKinds(in: ProfileSettings.store(for: profileID))
         guard configuration.isUsable, !kinds.isEmpty, TmdbDetailsService.isAvailableForSurpriseMe else { return }
         let history = Self.currentHistory()
         guard force || AIHomeCatalogs.needsRebuild(
@@ -329,7 +338,7 @@ final class AIHomeCatalogStore: ObservableObject {
         ) else { return }
 
         isBuilding = true
-        let feedback = SurpriseMeFeedback.load()
+        let feedback = SurpriseMeFeedback.load(profileID: profileID)
         let profile = TasteProfile.build(
             watched: history.watched,
             library: history.library,
@@ -338,15 +347,17 @@ final class AIHomeCatalogStore: ObservableObject {
         )
         let context = SurpriseMeAIContext(profile: profile, history: history, feedback: feedback)
         let language = Locale(identifier: "en").localizedString(forIdentifier: AppLocaleManager.shared.locale.identifier) ?? "English"
-        let profileID = loadedProfileID
         let buildGeneration = generation
+        let watched = WatchedStore.currentSnapshot()
+        let previousRows = cache?.rows ?? []
         let isWatched: @Sendable (NuvioMeta) -> Bool = { meta in
-            history.contains(meta) || WatchedStore.contains(meta: meta)
+            history.contains(meta) || watched.contains(meta: meta)
         }
         buildTask = Task {
             var rows: [AIHomeCatalogCache.Row] = []
             for kind in kinds {
-                guard !Task.isCancelled, buildGeneration == generation else { break }
+                guard !Task.isCancelled, buildGeneration == generation,
+                      profileID == ProfileSettings.activeProfileID else { break }
                 let items = await AIHomeCatalogs.buildRow(
                     kind: kind,
                     context: context,
@@ -357,7 +368,7 @@ final class AIHomeCatalogStore: ObservableObject {
                 // A failed row keeps what the cache had, so a hiccup doesn't empty Home.
                 if !items.isEmpty {
                     rows.append(.init(kind: kind, items: items))
-                } else if let previous = cache?.rows.first(where: { $0.kind == kind }) {
+                } else if let previous = previousRows.first(where: { $0.kind == kind }) {
                     rows.append(previous)
                 }
             }
@@ -372,8 +383,7 @@ final class AIHomeCatalogStore: ObservableObject {
                 historyCount: history.titleCount,
                 provider: configuration.provider.rawValue
             )
-            AIHomeCatalogs.saveCache(built)
-            cache = built
+            if AIHomeCatalogs.saveCache(built, profileID: profileID) { cache = built }
         }
     }
 
@@ -388,17 +398,19 @@ final class AIHomeCatalogStore: ObservableObject {
     /// A build already running is dropped, so it can't bring them back.
     func clear() {
         invalidateRunningBuild()
-        AIHomeCatalogs.saveCache(nil)
-        cache = nil
+        if AIHomeCatalogs.saveCache(nil, profileID: ProfileSettings.activeProfileID) { cache = nil }
     }
 
     private func reloadIfProfileChanged() {
         let profileID = ProfileSettings.activeProfileID
         guard !hasLoadedCache || loadedProfileID != profileID else { return }
-        if hasLoadedCache && loadedProfileID != profileID { invalidateRunningBuild() }
+        if hasLoadedCache && loadedProfileID != profileID {
+            pendingRefresh = nil
+            invalidateRunningBuild()
+        }
         hasLoadedCache = true
         loadedProfileID = profileID
-        cache = AIHomeCatalogs.loadCache()
+        cache = AIHomeCatalogs.loadCache(profileID: profileID)
     }
 
     private func invalidateRunningBuild() {
@@ -409,7 +421,8 @@ final class AIHomeCatalogStore: ObservableObject {
     private func runPendingRefresh() {
         guard let pending = pendingRefresh else { return }
         pendingRefresh = nil
-        refreshIfNeeded(force: pending)
+        guard pending.profileID == ProfileSettings.activeProfileID else { return }
+        refreshIfNeeded(force: pending.force)
     }
 
     nonisolated private static func currentHistory() -> SurpriseMeHistory {

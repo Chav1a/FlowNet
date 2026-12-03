@@ -552,6 +552,9 @@ final class FlowNetProfileTests: XCTestCase {
                        "kids-secret")
         XCTAssertEqual(UsenetSettings.configuredServers(store: ProfileSettings.store(for: guest.id)).first?.password,
                        "guest-secret")
+        XCTAssertTrue(SurpriseMeAIKeyStore.save("kids-ai", for: .deepSeek, profileScope: kids.id))
+        XCTAssertTrue(SurpriseMeAIKeyStore.save("guest-ai", for: .deepSeek, profileScope: guest.id))
+        XCTAssertEqual(SurpriseMeAIKeyStore.ownKey(for: .deepSeek, profileScope: kids.id), "kids-ai")
         XCTAssertTrue(SMBCredentialStore.save("smb-secret", forServerID: server, profileScope: kids.id))
         PlexCredentialStore.saveAccountToken("plex-secret", profileScope: kids.id)
         PlexCredentialStore.save("plex-server-secret", forServerID: server, profileScope: kids.id)
@@ -561,6 +564,10 @@ final class FlowNetProfileTests: XCTestCase {
         XCTAssertFalse(UsenetCredentialStore.save("late", forServerID: server, profileScope: kids.id))
 
         XCTAssertEqual(UsenetCredentialStore.password(forServerID: server, profileScope: kids.id), "")
+        XCTAssertFalse(SurpriseMeAIKeyStore.save("late-ai", for: .deepSeek, profileScope: kids.id))
+        let remainingAI = ProfileDataEraser.Keychain.system.accounts(SurpriseMeAIKeyStore.service)
+        XCTAssertEqual(remainingAI?.contains("deepseek.\(kids.id)"), false)
+        XCTAssertEqual(SurpriseMeAIKeyStore.ownKey(for: .deepSeek, profileScope: guest.id), "guest-ai")
         XCTAssertEqual(SMBCredentialStore.password(forServerID: server, profileScope: kids.id), "")
         XCTAssertEqual(PlexCredentialStore.accountToken(profileScope: kids.id), "")
         XCTAssertEqual(PlexCredentialStore.token(forServerID: server, profileScope: kids.id), "")

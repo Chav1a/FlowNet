@@ -11,6 +11,7 @@ import SwiftUI
 /// and says why.
 struct SurpriseMeView: View {
     @ObservedObject var homeStore: TVHomeStore
+    let profileID: String?
     let isActive: Bool
     let onOpenDetails: (NuvioMeta) -> Void
 
@@ -36,6 +37,11 @@ struct SurpriseMeView: View {
     @State private var noMovieFound = false
     @State private var historySources: [String] = []
 
+    private var profileScope: String { profileID ?? "default" }
+    private var isCurrentProfile: Bool {
+        profileID == ProfileSettings.activeProfileID && !ProfileRetirement.isRetired(profileScope)
+    }
+
     private var content: SurpriseMeContent { SurpriseMeContent(rawValue: contentRaw) ?? .all }
 
     private enum FocusTarget: Hashable { case surprise, open, another }
@@ -53,13 +59,13 @@ struct SurpriseMeView: View {
             }
         }
         .task(id: isActive) {
-            guard isActive else { return }
+            guard isActive, isCurrentProfile else { return }
             refreshProfile()
             didLoad = true
             if useTrackers {
                 // Bring the connected trackers up to date, then learn again.
-                await SurpriseMeTrackers.refreshHistoriesIfNeeded()
-                guard !Task.isCancelled else { return }
+                await SurpriseMeTrackers.refreshHistoriesIfNeeded(profileID: profileID)
+                guard !Task.isCancelled, isCurrentProfile else { return }
                 refreshProfile()
             }
             syncPool()
@@ -67,7 +73,7 @@ struct SurpriseMeView: View {
                 let fetched = await SurpriseMeOnline.candidates(history: history, profile: profile, content: content)
                 // Ignored if the tab closed, TMDB was turned off, or the profile,
                 // history or kind of titles changed while TMDB answered.
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, isCurrentProfile else { return }
                 pool.accept(online: fetched, for: requested)
             }
         }
@@ -77,7 +83,7 @@ struct SurpriseMeView: View {
 
     private var poolKey: SurpriseMeCandidatePool.Key {
         .init(
-            profileScope: ProfileSettings.activeProfileScope,
+            profileScope: profileScope,
             useTMDB: useTMDB,
             historySignature: history.signature,
             variant: content.rawValue
@@ -203,6 +209,7 @@ struct SurpriseMeView: View {
 
             HStack(spacing: 24) {
                 Button {
+                    guard isCurrentProfile else { return }
                     remember(meta, .liked)
                     onOpenDetails(meta)
                 } label: {
@@ -260,7 +267,7 @@ struct SurpriseMeView: View {
             library: SurpriseMeLibraries.allItems(),
             continueWatching: ContinueWatchingStore.items().map(\.meta)
         )
-        feedback = SurpriseMeFeedback.load()
+        feedback = SurpriseMeFeedback.load(profileID: profileID)
         profile = TasteProfile.build(
             watched: history.watched,
             library: history.library,
@@ -275,7 +282,10 @@ struct SurpriseMeView: View {
     }
 
     private func roll() async {
-        let isWatched: (NuvioMeta) -> Bool = { history.contains($0) || WatchedStore.contains(meta: $0) }
+        guard isCurrentProfile, !Task.isCancelled else { return }
+        let history = self.history
+        let watched = WatchedStore.currentSnapshot()
+        let isWatched: (NuvioMeta) -> Bool = { history.contains($0) || watched.contains(meta: $0) }
 
         syncPool()
         // AI picks wait in a queue, so "Another one" doesn't ask again each time.
@@ -285,7 +295,7 @@ struct SurpriseMeView: View {
             return
         }
 
-        let configuration = SurpriseMeAIConfiguration.current()
+        let configuration = SurpriseMeAIConfiguration.current(profileID: profileID)
         if configuration.isUsable {
             let shortlist = SurpriseMe.shortlist(
                 from: candidates, profile: profile, isWatched: isWatched, excluding: offered,
@@ -304,12 +314,14 @@ struct SurpriseMeView: View {
                     isWatched: { meta in isWatched(meta) || excluded.contains(meta.id) }
                 )
                 isThinking = false
+                guard !Task.isCancelled, isCurrentProfile else { return }
                 // The profile, TMDB setting, history or kind of titles changed
                 // while the AI answered.
                 syncPool()
                 guard pool.stillCurrent(requested) else { return }
-                if let first = picks.first {
-                    pool.accept(aiQueue: Array(picks.dropFirst()), for: requested)
+                let unwatched = picks.filter { !WatchedStore.contains(meta: $0.meta) }
+                if let first = unwatched.first {
+                    pool.accept(aiQueue: Array(unwatched.dropFirst()), for: requested)
                     show(first.meta, reason: first.reason.map { "✨ \($0)" })
                     return
                 }
@@ -330,8 +342,10 @@ struct SurpriseMeView: View {
     }
 
     private func remember(_ meta: NuvioMeta, _ verdict: SurpriseMeFeedbackEntry.Verdict) {
-        feedback.record(meta, verdict)
-        feedback.save()
+        guard isCurrentProfile else { return }
+        var updated = feedback
+        updated.record(meta, verdict)
+        if updated.save(profileID: profileID) { feedback = updated }
     }
 
     private func show(_ meta: NuvioMeta, reason: String?) {

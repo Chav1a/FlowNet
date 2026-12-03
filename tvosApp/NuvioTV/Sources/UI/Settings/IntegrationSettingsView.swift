@@ -10,6 +10,7 @@ private enum IntegrationsPane {
 
 struct IntegrationSettingsView: View {
     let accentColor: Color
+    private let profileID: String?
     private let profileStore: UserDefaults
 
     @StateObject private var traktViewModel: TraktSettingsViewModel
@@ -69,6 +70,7 @@ struct IntegrationSettingsView: View {
     init(accentColor: Color, profileID: String?) {
         self.accentColor = accentColor
         let profileStore = ProfileSettings.store(for: profileID)
+        self.profileID = profileID
         self.profileStore = profileStore
         _watchProgressSource = AppStorage(
             wrappedValue: TraktDefaults.watchProgressSource,
@@ -596,7 +598,8 @@ struct IntegrationSettingsView: View {
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .sheet(isPresented: $showingSurpriseMeOptions) {
-            SurpriseMeOptionsSheet(accentColor: accentColor)
+            SurpriseMeOptionsSheet(accentColor: accentColor, profileID: profileID)
+                .defaultAppStorage(profileStore)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .fullScreenCover(isPresented: $showingAddonsSettings, onDismiss: refreshAddonSummaryCount) {

@@ -117,14 +117,16 @@ enum SurpriseMeTrackers {
         return now.timeIntervalSince(lastRefresh) >= refreshInterval
     }
 
-    static func refreshHistoriesIfNeeded() async {
-        let profileID = ProfileSettings.activeProfileID ?? ""
-        guard needsRefresh(lastRefresh: lastRefreshByProfile[profileID]) else { return }
-        lastRefreshByProfile[profileID] = Date()
-        async let trakt = TraktHistoryService.syncWatchedHistory()
-        async let simkl = SimklHistoryService.syncWatchedHistory()
-        async let mdblist = MdbListProgressService.syncWatchedHistory()
-        async let wetrakr = WeTrakrProgressService.syncWatchedHistory()
+    static func refreshHistoriesIfNeeded(profileID: String?) async {
+        let scope = profileID ?? "default"
+        guard profileID == ProfileSettings.activeProfileID, !ProfileRetirement.isRetired(scope),
+              needsRefresh(lastRefresh: lastRefreshByProfile[scope]) else { return }
+        let store = ProfileSettings.store(for: profileID)
+        lastRefreshByProfile[scope] = Date()
+        async let trakt = TraktHistoryService.syncWatchedHistory(store: store)
+        async let simkl = SimklHistoryService.syncWatchedHistory(store: store, profileScope: scope)
+        async let mdblist = MdbListProgressService.syncWatchedHistory(store: store, profileScope: scope)
+        async let wetrakr = WeTrakrProgressService.syncWatchedHistory(store: store)
         _ = await (trakt, simkl, mdblist, wetrakr)
     }
 
@@ -181,6 +183,14 @@ enum SurpriseMeContent: String, CaseIterable, Identifiable {
 }
 
 enum SurpriseMe {
+    @discardableResult
+    static func saveOption(_ value: Any, forKey key: String, profileID: String?) -> Bool {
+        ProfileRetirement.commit(owner: profileID ?? "default") {
+            ProfileSettings.store(for: profileID).set(value, forKey: key)
+            return true
+        } undo: {}
+    }
+
     /// Random among this many of the best matches, so the pick varies.
     static let shortlistSize = 12
 

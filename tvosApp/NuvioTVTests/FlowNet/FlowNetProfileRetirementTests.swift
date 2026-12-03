@@ -179,6 +179,78 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertFalse(ProfileRetirement.beginSweep(id, whenDrained: {}), "one sweep owns this id at a time")
     }
 
+    @MainActor
+    func testDelayedSurpriseMePersistenceKeepsItsOwnerAndCannotRecreateErasedData() async {
+        let original = profile()
+        let sibling = profile()
+        let previous = ProfileSettings.activeProfileID
+        defer {
+            if let previous { ProfileSettings.setActiveProfile(previous) } else { ProfileSettings.clearActiveProfile() }
+            ProfileSettings.eraseProfile(sibling)
+        }
+        ProfileSettings.setActiveProfile(original, isPrimary: false)
+        let capturedOwner = ProfileSettings.activeProfileID
+
+        let candidate = NuvioMeta(id: "tt0000001", name: "Original pick", type: "movie")
+        var feedback = SurpriseMeFeedback()
+        feedback.record(candidate, .liked)
+        let originalFeedback = feedback
+        let originalRows = AIHomeCatalogCache(rows: [.init(kind: .movies, items: [candidate])],
+                                              builtAt: Date(), historyCount: 1, provider: "Gemini")
+        let siblingCandidate = NuvioMeta(id: "tt0000002", name: "Sibling pick", type: "movie")
+        var siblingFeedback = SurpriseMeFeedback()
+        siblingFeedback.record(siblingCandidate, .skipped)
+        let siblingRows = AIHomeCatalogCache(rows: [.init(kind: .movies, items: [siblingCandidate])],
+                                             builtAt: Date(), historyCount: 1, provider: "Gemini")
+        XCTAssertTrue(siblingFeedback.save(profileID: sibling))
+        XCTAssertTrue(AIHomeCatalogs.saveCache(siblingRows, profileID: sibling))
+        XCTAssertTrue(SurpriseMe.saveOption(SurpriseMeContent.movies.rawValue,
+                                           forKey: SettingsKey.surpriseMeContent, profileID: sibling))
+
+        // Release each suspended completion only after the profile context has changed.
+        let (releaseFirst, startFirst) = AsyncStream<Void>.makeStream()
+        let (releaseSecond, startSecond) = AsyncStream<Void>.makeStream()
+        let first = Task {
+            for await _ in releaseFirst {
+                return (originalFeedback.save(profileID: capturedOwner),
+                        AIHomeCatalogs.saveCache(originalRows, profileID: capturedOwner))
+            }
+            return (false, false)
+        }
+        let second = Task {
+            for await _ in releaseSecond {
+                return (originalFeedback.save(profileID: capturedOwner),
+                        AIHomeCatalogs.saveCache(originalRows, profileID: capturedOwner))
+            }
+            return (true, true)
+        }
+        ProfileSettings.setActiveProfile(sibling, isPrimary: false)
+        startFirst.yield(())
+        startFirst.finish()
+        let (savedFeedback, savedRows) = await first.value
+        XCTAssertTrue(savedFeedback)
+        XCTAssertTrue(savedRows)
+        XCTAssertEqual(SurpriseMeFeedback.load(profileID: original), originalFeedback)
+        XCTAssertEqual(AIHomeCatalogs.loadCache(profileID: original), originalRows)
+
+        let keychain = memoryKeychain([])
+        ProfileDataEraser.erase(profileID: original, keychain: keychain)
+        startSecond.yield(())
+        startSecond.finish()
+        let (lateFeedback, lateRows) = await second.value
+        XCTAssertFalse(lateFeedback)
+        XCTAssertFalse(lateRows)
+        XCTAssertFalse(SurpriseMeAIKeyStore.save("late-key", for: .gemini, profileScope: original))
+        XCTAssertFalse(SurpriseMe.saveOption(SurpriseMeContent.series.rawValue,
+                                            forKey: SettingsKey.surpriseMeContent, profileID: original))
+        XCTAssertNil(ProfileSettings.store(for: original).object(forKey: SettingsKey.surpriseMeContent))
+        XCTAssertEqual(SurpriseMeContent.current(defaults: ProfileSettings.store(for: sibling)), .movies)
+        XCTAssertTrue(SurpriseMeFeedback.load(profileID: original).entries.isEmpty)
+        XCTAssertNil(AIHomeCatalogs.loadCache(profileID: original))
+        XCTAssertEqual(SurpriseMeFeedback.load(profileID: sibling), siblingFeedback)
+        XCTAssertEqual(AIHomeCatalogs.loadCache(profileID: sibling), siblingRows)
+    }
+
     func testOtherProfilesAndMainKeepWritingAndMainCanNeverBeRetired() {
         let kids = profile()
         let guest = profile()
@@ -510,6 +582,9 @@ final class FlowNetProfileRetirementTests: XCTestCase {
             XCTFail("unavailable retirement authority must close admission")
             return true
         }, undo: { XCTFail("a rejected write cannot require compensation") }))
+        XCTAssertFalse(SurpriseMeFeedback().save(profileID: id))
+        XCTAssertFalse(AIHomeCatalogs.saveCache(nil, profileID: id))
+        XCTAssertFalse(SurpriseMeAIKeyStore.save("test-key", for: .deepSeek, profileScope: id))
         XCTAssertFalse(ProfileRetirement.retire(id))
         XCTAssertEqual(try Data(contentsOf: registry), invalid)
     }

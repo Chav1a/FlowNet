@@ -3,6 +3,9 @@ import SwiftUI
 /// Settings > Integrations > Surprise Me.
 struct SurpriseMeOptionsSheet: View {
     let accentColor: Color
+    let profileID: String?
+
+    private var profileScope: String { profileID ?? "default" }
 
     @AppStorage(SettingsKey.amoled) private var amoled = false
     @AppStorage(SettingsKey.bodyColor) private var bodyColor = SettingsBackground.charcoal.rawValue
@@ -24,7 +27,7 @@ struct SurpriseMeOptionsSheet: View {
     @ObservedObject private var aiCatalogStore = AIHomeCatalogStore.shared
 
     private var aiCatalogsAvailable: Bool {
-        selectedProvider != .off && !SurpriseMeAIKeyStore.apiKey(for: selectedProvider).isEmpty && tmdbReady
+        selectedProvider != .off && !SurpriseMeAIKeyStore.apiKey(for: selectedProvider, profileScope: profileScope).isEmpty && tmdbReady
     }
 
     private var aiCatalogStatus: String {
@@ -45,7 +48,7 @@ struct SurpriseMeOptionsSheet: View {
     private var selectedProvider: SurpriseMeAIProvider { SurpriseMeAIProvider(rawValue: provider) ?? .off }
     private var tmdbReady: Bool { tmdbEnabled && TmdbDetailsService.isAvailableForSurpriseMe }
     private var usesSubtitleKey: Bool {
-        apiKey.isEmpty && !SurpriseMeAIKeyStore.apiKey(for: selectedProvider).isEmpty
+        apiKey.isEmpty && !SurpriseMeAIKeyStore.apiKey(for: selectedProvider, profileScope: profileScope).isEmpty
     }
 
     var body: some View {
@@ -76,7 +79,7 @@ struct SurpriseMeOptionsSheet: View {
                             subtitle: L10n.string("surprise_me_show_tab_subtitle", fallback: "Off by default. You are asked before it turns on."),
                             isOn: Binding(
                                 get: { showTab },
-                                set: { isOn in if isOn { confirmingTab = true } else { showTab = false } }
+                                set: { isOn in if isOn { confirmingTab = true } else { setOption(false, key: SettingsKey.showSurpriseMeTab) } }
                             ),
                             accentColor: accentColor
                         )
@@ -92,7 +95,7 @@ struct SurpriseMeOptionsSheet: View {
                                 "surprise_me_content_subtitle",
                                 fallback: "With both, you get more of what you watch most"
                             ),
-                            selection: $content,
+                            selection: option($content, key: SettingsKey.surpriseMeContent),
                             options: SurpriseMeContent.allCases.map(\.rawValue),
                             accentColor: accentColor,
                             optionLabel: { SurpriseMeContent(rawValue: $0)?.label ?? $0 }
@@ -103,7 +106,7 @@ struct SurpriseMeOptionsSheet: View {
                                 "surprise_me_use_trackers_subtitle",
                                 fallback: "Refresh Trakt, Simkl, MDBList and WeTrakr history when the tab opens, at most every 30 minutes"
                             ),
-                            isOn: $useTrackers,
+                            isOn: option($useTrackers, key: SettingsKey.surpriseMeUseTrackers),
                             accentColor: accentColor
                         )
                         SettingsToggleRow(
@@ -111,7 +114,7 @@ struct SurpriseMeOptionsSheet: View {
                             subtitle: tmdbReady
                                 ? L10n.string("surprise_me_use_tmdb_subtitle", fallback: "Add TMDB's recommendations for your favourite titles and well-rated ones in your favourite genres, not only your Home catalogs")
                                 : L10n.string("surprise_me_use_tmdb_unavailable", fallback: "Turn on TMDB with an API key in Integrations > Metadata Providers to use this"),
-                            isOn: $useTMDB,
+                            isOn: option($useTMDB, key: SettingsKey.surpriseMeUseTMDB),
                             accentColor: accentColor,
                             isAvailable: tmdbReady
                         )
@@ -132,15 +135,14 @@ struct SurpriseMeOptionsSheet: View {
                             selection: Binding(
                                 get: { provider },
                                 set: { newValue in
-                                    if newValue != SurpriseMeAIProvider.off.rawValue, provider == SurpriseMeAIProvider.off.rawValue {
-                                        previousProvider = provider
-                                        provider = newValue
+                                    let oldProvider = provider
+                                    guard setOption(newValue, key: SettingsKey.surpriseMeAIProvider) else { return }
+                                    if newValue != SurpriseMeAIProvider.off.rawValue, oldProvider == SurpriseMeAIProvider.off.rawValue {
+                                        previousProvider = oldProvider
                                         confirmingAI = true
-                                    } else {
-                                        provider = newValue
                                     }
-                                    model = ""
-                                    loadKey()
+                                    setOption("", key: SettingsKey.surpriseMeAIModel)
+                                    loadKey(for: SurpriseMeAIProvider(rawValue: newValue) ?? .off)
                                 }
                             ),
                             options: SurpriseMeAIProvider.allCases.map(\.rawValue),
@@ -148,15 +150,22 @@ struct SurpriseMeOptionsSheet: View {
                         )
 
                         if selectedProvider != .off {
+                            let keyProvider = selectedProvider
                             SettingsNativeTextFieldRow(
                                 title: L10n.format("settings_ai_subtitles_provider_api_key_title", fallback: "%@ API Key", selectedProvider.rawValue),
                                 subtitle: usesSubtitleKey
                                     ? L10n.string("surprise_me_ai_uses_subtitle_key", fallback: "Using the key saved for AI Subtitles. Enter one here to use a different key.")
                                     : selectedProvider.keyHint,
                                 placeholder: L10n.string("debrid_not_set", fallback: "Not set"),
-                                text: $apiKey,
-                                isSecure: true,
-                                onCommit: { SurpriseMeAIKeyStore.save(apiKey, for: selectedProvider) }
+                                text: Binding(
+                                    get: { apiKey },
+                                    set: { value in
+                                        guard keyProvider == selectedProvider else { return }
+                                        apiKey = value
+                                        SurpriseMeAIKeyStore.save(value, for: keyProvider, profileScope: profileScope)
+                                    }
+                                ),
+                                isSecure: true
                             )
                             // A list of models known to work, never a text field. With a
                             // single model the row only shows which one is used.
@@ -168,7 +177,7 @@ struct SurpriseMeOptionsSheet: View {
                                     : L10n.string("surprise_me_ai_model_only", fallback: "The only model available for this provider"),
                                 selection: Binding(
                                     get: { SurpriseMeAIConfiguration.normalizedModel(model, for: selectedProvider) },
-                                    set: { model = $0 }
+                                    set: { setOption($0, key: SettingsKey.surpriseMeAIModel) }
                                 ),
                                 options: models.map(\.id),
                                 accentColor: accentColor,
@@ -201,28 +210,28 @@ struct SurpriseMeOptionsSheet: View {
                         SettingsToggleRow(
                             title: L10n.string("ai_catalog_movies_toggle", fallback: "Movies for you"),
                             subtitle: L10n.string("ai_catalog_movies_toggle_subtitle", fallback: "A row of movies picked for you"),
-                            isOn: $aiCatalogMovies,
+                            isOn: option($aiCatalogMovies, key: SettingsKey.aiCatalogMovies),
                             accentColor: accentColor,
                             isAvailable: aiCatalogsAvailable
                         )
                         SettingsToggleRow(
                             title: L10n.string("ai_catalog_series_toggle", fallback: "Series for you"),
                             subtitle: L10n.string("ai_catalog_series_toggle_subtitle", fallback: "A row of series picked for you"),
-                            isOn: $aiCatalogSeries,
+                            isOn: option($aiCatalogSeries, key: SettingsKey.aiCatalogSeries),
                             accentColor: accentColor,
                             isAvailable: aiCatalogsAvailable
                         )
                         SettingsToggleRow(
                             title: L10n.string("ai_catalog_anime_movies_toggle", fallback: "Anime movies for you"),
                             subtitle: L10n.string("ai_catalog_anime_movies_toggle_subtitle", fallback: "A row of anime films picked for you"),
-                            isOn: $aiCatalogAnimeMovies,
+                            isOn: option($aiCatalogAnimeMovies, key: SettingsKey.aiCatalogAnimeMovies),
                             accentColor: accentColor,
                             isAvailable: aiCatalogsAvailable
                         )
                         SettingsToggleRow(
                             title: L10n.string("ai_catalog_anime_series_toggle", fallback: "Anime series for you"),
                             subtitle: L10n.string("ai_catalog_anime_series_toggle_subtitle", fallback: "A row of anime series picked for you"),
-                            isOn: $aiCatalogAnimeSeries,
+                            isOn: option($aiCatalogAnimeSeries, key: SettingsKey.aiCatalogAnimeSeries),
                             accentColor: accentColor,
                             isAvailable: aiCatalogsAvailable
                         )
@@ -233,7 +242,9 @@ struct SurpriseMeOptionsSheet: View {
                                 value: aiCatalogStore.isBuilding ? "…" : L10n.string("ai_catalog_refresh_action", fallback: "Refresh"),
                                 accentColor: accentColor
                             ) {
-                                aiCatalogStore.refreshIfNeeded(force: true)
+                                if profileID == ProfileSettings.activeProfileID {
+                                    aiCatalogStore.refreshIfNeeded(force: true)
+                                }
                             }
                         }
                     }
@@ -244,20 +255,17 @@ struct SurpriseMeOptionsSheet: View {
             }
             .focusSection()
         }
-        .onAppear(perform: loadKey)
-        .onChange(of: apiKey) { _, newValue in
-            SurpriseMeAIKeyStore.save(newValue, for: selectedProvider)
-        }
-        .onChange(of: aiCatalogMovies) { _, _ in aiCatalogStore.settingsChanged() }
-        .onChange(of: aiCatalogSeries) { _, _ in aiCatalogStore.settingsChanged() }
-        .onChange(of: aiCatalogAnimeMovies) { _, _ in aiCatalogStore.settingsChanged() }
-        .onChange(of: aiCatalogAnimeSeries) { _, _ in aiCatalogStore.settingsChanged() }
-        .onChange(of: provider) { _, _ in aiCatalogStore.settingsChanged() }
+        .onAppear { loadKey(for: selectedProvider) }
+        .onChange(of: aiCatalogMovies) { _, _ in catalogSettingsChanged() }
+        .onChange(of: aiCatalogSeries) { _, _ in catalogSettingsChanged() }
+        .onChange(of: aiCatalogAnimeMovies) { _, _ in catalogSettingsChanged() }
+        .onChange(of: aiCatalogAnimeSeries) { _, _ in catalogSettingsChanged() }
+        .onChange(of: provider) { _, _ in catalogSettingsChanged() }
         .alert(
             L10n.string("surprise_me_consent_title", fallback: "Turn on Surprise Me?"),
             isPresented: $confirmingTab
         ) {
-            Button(L10n.string("surprise_me_consent_confirm", fallback: "Turn On")) { showTab = true }
+            Button(L10n.string("surprise_me_consent_confirm", fallback: "Turn On")) { setOption(true, key: SettingsKey.showSurpriseMeTab) }
             Button(L10n.string("action_cancel", fallback: "Cancel"), role: .cancel) {}
         } message: {
             Text(L10n.string(
@@ -271,8 +279,8 @@ struct SurpriseMeOptionsSheet: View {
         ) {
             Button(L10n.string("surprise_me_consent_confirm", fallback: "Turn On")) {}
             Button(L10n.string("action_cancel", fallback: "Cancel"), role: .cancel) {
-                provider = previousProvider
-                loadKey()
+                setOption(previousProvider, key: SettingsKey.surpriseMeAIProvider)
+                loadKey(for: SurpriseMeAIProvider(rawValue: previousProvider) ?? .off)
             }
         } message: {
             Text(L10n.string(
@@ -282,7 +290,21 @@ struct SurpriseMeOptionsSheet: View {
         }
     }
 
-    private func loadKey() {
-        apiKey = SurpriseMeAIKeyStore.ownKey(for: selectedProvider)
+    private func option<Value>(_ binding: Binding<Value>, key: String) -> Binding<Value> {
+        Binding(get: { binding.wrappedValue }, set: { setOption($0, key: key) })
+    }
+
+    @discardableResult
+    private func setOption<Value>(_ value: Value, key: String) -> Bool {
+        SurpriseMe.saveOption(value, forKey: key, profileID: profileID)
+    }
+
+    private func catalogSettingsChanged() {
+        guard profileID == ProfileSettings.activeProfileID else { return }
+        aiCatalogStore.settingsChanged()
+    }
+
+    private func loadKey(for provider: SurpriseMeAIProvider) {
+        apiKey = SurpriseMeAIKeyStore.ownKey(for: provider, profileScope: profileScope)
     }
 }

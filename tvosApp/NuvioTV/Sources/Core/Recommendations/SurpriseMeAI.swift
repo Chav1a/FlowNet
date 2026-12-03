@@ -64,45 +64,50 @@ enum SurpriseMeAIKeyStore {
     /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's items.
     static let service = "com.nuvio.tv.surprise-me-ai"
 
-    static func apiKey(for provider: SurpriseMeAIProvider) -> String {
-        guard provider != .off else { return "" }
-        if let own = read(provider), !own.isEmpty { return own }
+    static func apiKey(for provider: SurpriseMeAIProvider, profileScope: String) -> String {
+        guard provider != .off, !ProfileRetirement.isRetired(profileScope) else { return "" }
+        if let own = read(provider, profileScope: profileScope), !own.isEmpty { return own }
         switch provider {
-        case .gemini: return AISubtitleKeyStore.apiKey(for: .gemini)
-        case .openRouter: return AISubtitleKeyStore.apiKey(for: .openRouter)
+        case .gemini: return AISubtitleKeyStore.read(for: .gemini, profileScope: profileScope) ?? ""
+        case .openRouter: return AISubtitleKeyStore.read(for: .openRouter, profileScope: profileScope) ?? ""
         case .deepSeek, .off: return ""
         }
     }
 
     /// The key saved for Surprise Me itself, without the AI Subtitles fallback.
-    static func ownKey(for provider: SurpriseMeAIProvider) -> String {
-        read(provider) ?? ""
+    static func ownKey(for provider: SurpriseMeAIProvider, profileScope: String) -> String {
+        guard !ProfileRetirement.isRetired(profileScope) else { return "" }
+        return read(provider, profileScope: profileScope) ?? ""
     }
 
     @discardableResult
-    static func save(_ key: String, for provider: SurpriseMeAIProvider) -> Bool {
+    static func save(_ key: String, for provider: SurpriseMeAIProvider, profileScope: String) -> Bool {
         guard provider != .off else { return false }
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return remove(provider) }
-        let data = Data(trimmed.utf8)
-        var add = query(provider)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        add[kSecValueData as String] = data
-        let status = SecItemAdd(add as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            return SecItemUpdate(query(provider) as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecSuccess
+        let request = query(provider, profileScope: profileScope)
+        return ProfileRetirement.commit(owner: profileScope) {
+            guard !trimmed.isEmpty else { return delete(request) }
+            let data = Data(trimmed.utf8)
+            var add = request
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            add[kSecValueData as String] = data
+            let status = SecItemAdd(add as CFDictionary, nil)
+            if status == errSecDuplicateItem {
+                return SecItemUpdate(request as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecSuccess
+            }
+            return status == errSecSuccess
+        } undo: {
+            _ = delete(request)
         }
-        return status == errSecSuccess
     }
 
-    @discardableResult
-    static func remove(_ provider: SurpriseMeAIProvider) -> Bool {
-        let status = SecItemDelete(query(provider) as CFDictionary)
+    private static func delete(_ request: [String: Any]) -> Bool {
+        let status = SecItemDelete(request as CFDictionary)
         return status == errSecSuccess || status == errSecItemNotFound
     }
 
-    private static func read(_ provider: SurpriseMeAIProvider) -> String? {
-        var request = query(provider)
+    private static func read(_ provider: SurpriseMeAIProvider, profileScope: String) -> String? {
+        var request = query(provider, profileScope: profileScope)
         request[kSecReturnData as String] = kCFBooleanTrue
         request[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
@@ -111,11 +116,11 @@ enum SurpriseMeAIKeyStore {
         return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func query(_ provider: SurpriseMeAIProvider) -> [String: Any] {
+    private static func query(_ provider: SurpriseMeAIProvider, profileScope: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: "\(provider.rawValue.lowercased()).\(ProfileSettings.activeProfileScope)",
+            kSecAttrAccount as String: "\(provider.rawValue.lowercased()).\(profileScope)",
         ]
     }
 }
@@ -127,11 +132,12 @@ struct SurpriseMeAIConfiguration: Equatable {
 
     var isUsable: Bool { provider != .off && !apiKey.isEmpty }
 
-    static func current(defaults: UserDefaults = ProfileSettings.current) -> Self {
+    static func current(profileID: String?) -> Self {
+        let defaults = ProfileSettings.store(for: profileID)
         let provider = SurpriseMeAIProvider(rawValue: defaults.string(forKey: SettingsKey.surpriseMeAIProvider) ?? "") ?? .off
         return Self(
             provider: provider,
-            apiKey: SurpriseMeAIKeyStore.apiKey(for: provider),
+            apiKey: SurpriseMeAIKeyStore.apiKey(for: provider, profileScope: profileID ?? "default"),
             model: normalizedModel(defaults.string(forKey: SettingsKey.surpriseMeAIModel), for: provider)
         )
     }

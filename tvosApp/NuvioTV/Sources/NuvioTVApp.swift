@@ -4548,6 +4548,7 @@ private struct TVMainTabView: View {
     private var surpriseMeTabContent: some View {
         SurpriseMeView(
             homeStore: homeStore,
+            profileID: activeProfile?.id,
             isActive: selectedTab == .surprise,
             onOpenDetails: { meta in onNavigateToDetails(meta.id, meta.type) }
         )
