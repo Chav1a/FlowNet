@@ -2,12 +2,14 @@ import SwiftUI
 
 struct JellyfinSettingsSection: View {
     let accentColor: Color
+    let profileID: String
 
     @ObservedObject private var serverStore = JellyfinServerStore.shared
     @ObservedObject private var sessionManager = JellyfinSessionManager.shared
     @State private var editingServer: JellyfinServerConfig?
     @State private var isAddingServer = false
     @State private var syncingServer: JellyfinServerConfig?
+    @State private var deletionFailed = false
 
     private var connectedServers: [JellyfinServerConfig] {
         serverStore.servers.filter { sessionManager.connectionState(for: $0.id).isConnected }
@@ -49,28 +51,30 @@ struct JellyfinSettingsSection: View {
                     connectionState: sessionManager.connectionState(for: server.id),
                     syncState: sessionManager.syncState(for: server.id),
                     onEdit: { editingServer = server },
-                    onConnect: { Task { await sessionManager.connect(server) } },
-                    onDisconnect: { Task { await sessionManager.disconnect(server) } },
+                    onConnect: { Task { await sessionManager.connect(server, profileID: profileID) } },
+                    onDisconnect: { sessionManager.disconnect(server, profileID: profileID) },
                     onSync: { syncingServer = server },
                     onDelete: {
-                        Task {
-                            await sessionManager.disconnect(server)
-                            serverStore.remove(server.id)
-                        }
+                        guard ProfileSettings.activeProfileID == profileID else { return }
+                        sessionManager.disconnect(server, profileID: profileID)
+                        deletionFailed = !serverStore.remove(server.id, profileID: profileID)
                     }
                 )
             }
         }
+        .alert(L10n.string("jellyfin_delete_error", fallback: "Could not remove the Jellyfin server."), isPresented: $deletionFailed) {
+            Button(L10n.string("action_ok", fallback: "OK"), role: .cancel) {}
+        }
         .sheet(isPresented: $isAddingServer) {
-            JellyfinServerEditSheet(server: nil, accentColor: accentColor)
+            JellyfinServerEditSheet(server: nil, accentColor: accentColor, profileID: profileID)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .sheet(item: $editingServer) { server in
-            JellyfinServerEditSheet(server: server, accentColor: accentColor)
+            JellyfinServerEditSheet(server: server, accentColor: accentColor, profileID: profileID)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .sheet(item: $syncingServer) { server in
-            JellyfinLibrarySelectionSheet(server: server, accentColor: accentColor)
+            JellyfinLibrarySelectionSheet(server: server, accentColor: accentColor, profileID: profileID)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
     }
@@ -185,6 +189,7 @@ private struct JellyfinServerRow: View {
 private struct JellyfinServerEditSheet: View {
     let server: JellyfinServerConfig?
     let accentColor: Color
+    let profileID: String
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.amoled) private var amoled = false
@@ -202,14 +207,15 @@ private struct JellyfinServerEditSheet: View {
     @State private var saveTask: Task<Void, Never>?
     @State private var saveGeneration: UInt64 = 0
 
-    init(server: JellyfinServerConfig?, accentColor: Color) {
+    init(server: JellyfinServerConfig?, accentColor: Color, profileID: String) {
         self.server = server
         self.accentColor = accentColor
+        self.profileID = profileID
         _displayName = State(initialValue: server?.displayName ?? "")
         _baseURLString = State(initialValue: server?.baseURLString ?? "")
         _authKind = State(initialValue: server?.authKind ?? .apiKey)
         _username = State(initialValue: server?.username ?? "")
-        let storedToken = server.map { JellyfinCredentialStore.token(forServerID: $0.id) } ?? ""
+        let storedToken = server.map { JellyfinCredentialStore.token(forServerID: $0.id, profileScope: profileID) } ?? ""
         _password = State(initialValue: server?.authKind == .login ? storedToken : "")
         _apiKey = State(initialValue: server?.authKind == .apiKey ? storedToken : "")
         _syncAutomatically = State(initialValue: server?.syncAutomatically ?? true)
@@ -354,9 +360,6 @@ private struct JellyfinServerEditSheet: View {
         let selectedAPIKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let selectedUsername = username
         let selectedPassword = password
-        // Fork (FlowNet TV): the server and its token belong to the profile the sign-in started in.
-        let profileID = ProfileSettings.activeProfileID
-
         saveTask = Task { @MainActor in
             defer {
                 if generation == saveGeneration {
@@ -364,7 +367,9 @@ private struct JellyfinServerEditSheet: View {
                     isSaving = false
                 }
             }
-            guard !Task.isCancelled, generation == saveGeneration else { return }
+            guard !Task.isCancelled, generation == saveGeneration,
+                  ProfileSettings.activeProfileID == profileID,
+                  !ProfileRetirement.isRetired(profileID) else { return }
             do {
                 let token: String
                 let userId: String
@@ -393,8 +398,10 @@ private struct JellyfinServerEditSheet: View {
                     lastSyncTitleCount: server?.lastSyncTitleCount,
                     syncAutomatically: syncAutomatically
                 )
-                JellyfinCredentialStore.save(token, forServerID: id)
-                JellyfinServerStore.shared.upsert(config)
+                guard JellyfinServerStore.shared.upsert(config, profileID: profileID, token: token) else {
+                    errorMessage = L10n.string("jellyfin_save_error", fallback: "Could not save the Jellyfin server.")
+                    return
+                }
                 dismiss()
             } catch {
                 guard !Task.isCancelled, generation == saveGeneration else { return }
@@ -416,6 +423,7 @@ private struct JellyfinServerEditSheet: View {
 private struct JellyfinLibrarySelectionSheet: View {
     let server: JellyfinServerConfig
     let accentColor: Color
+    let profileID: String
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.amoled) private var amoled = false
@@ -424,9 +432,10 @@ private struct JellyfinLibrarySelectionSheet: View {
     @State private var selectedLibraryIDs: Set<String>
     @State private var syncAutomatically: Bool
 
-    init(server: JellyfinServerConfig, accentColor: Color) {
+    init(server: JellyfinServerConfig, accentColor: Color, profileID: String) {
         self.server = server
         self.accentColor = accentColor
+        self.profileID = profileID
         _selectedLibraryIDs = State(initialValue: Set(server.selectedLibraryIDs))
         _syncAutomatically = State(initialValue: server.syncAutomatically)
     }
@@ -515,9 +524,10 @@ private struct JellyfinLibrarySelectionSheet: View {
             get: { syncAutomatically },
             set: { newValue in
                 syncAutomatically = newValue
-                if var current = JellyfinServerStore.shared.server(id: server.id) {
+                if ProfileSettings.activeProfileID == profileID,
+                   var current = JellyfinServerStore.shared.server(id: server.id) {
                     current.syncAutomatically = newValue
-                    JellyfinServerStore.shared.upsert(current)
+                    JellyfinServerStore.shared.upsert(current, profileID: profileID)
                 }
             }
         )
@@ -527,8 +537,8 @@ private struct JellyfinLibrarySelectionSheet: View {
         var updated = server
         updated.selectedLibraryIDs = Array(selectedLibraryIDs)
         updated.syncAutomatically = syncAutomatically
-        JellyfinServerStore.shared.upsert(updated)
-        sessionManager.sync(updated)
+        guard JellyfinServerStore.shared.upsert(updated, profileID: profileID) else { return }
+        sessionManager.sync(updated, profileID: profileID)
     }
 
     @ViewBuilder

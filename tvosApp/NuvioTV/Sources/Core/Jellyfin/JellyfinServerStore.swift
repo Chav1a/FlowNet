@@ -12,48 +12,76 @@ final class JellyfinServerStore: ObservableObject {
     @Published private(set) var servers: [JellyfinServerConfig] = []
 
     private init() {
-        servers = Self.load()
+        reload()
     }
 
     /// Re-reads from the active profile's store. Call after a profile switch.
     func reload() {
-        servers = Self.load()
+        guard let profileID = ProfileSettings.activeProfileID,
+              !ProfileRetirement.isRetired(profileID) else {
+            servers = []
+            return
+        }
+        let suite = ProfileSettings.store(for: profileID)
+        servers = suite === UserDefaults.standard ? [] : Self.load(from: suite) ?? []
     }
 
     func server(id: String) -> JellyfinServerConfig? {
         servers.first { $0.id == id }
     }
 
-    func upsert(_ server: JellyfinServerConfig) {
-        var updated = servers
-        if let index = updated.firstIndex(where: { $0.id == server.id }) {
-            updated[index] = server
-        } else {
-            updated.append(server)
+    @discardableResult
+    func upsert(_ server: JellyfinServerConfig, profileID: String, token: String? = nil) -> Bool {
+        update(profileID: profileID, beforeSave: {
+            guard let token else { return true }
+            return !token.isEmpty && JellyfinCredentialStore.save(token, forServerID: server.id, profileScope: profileID)
+        }) { servers in
+            if let index = servers.firstIndex(where: { $0.id == server.id }) {
+                servers[index] = server
+            } else {
+                servers.append(server)
+            }
         }
-        persist(updated)
     }
 
-    func remove(_ serverID: String) {
-        var updated = servers
-        updated.removeAll { $0.id == serverID }
-        persist(updated)
-        JellyfinCredentialStore.remove(forServerID: serverID)
-        JellyfinLibraryIndex.shared.removeAll(forServerID: serverID)
-        // An interrupted sync leaves its checkpoint and listing pages behind.
-        JellyfinSyncCheckpoints.remove(profileID: ProfileSettings.activeProfileID ?? "default", serverID: serverID)
+    @discardableResult
+    func remove(_ serverID: String, profileID: String) -> Bool {
+        let saved = update(profileID: profileID, beforeSave: {
+            // Keep the server ID available if either cleanup operation needs a retry.
+            JellyfinSyncCheckpoints.remove(profileID: profileID, serverID: serverID, includeLegacyPages: false)
+                && JellyfinCredentialStore.remove(forServerID: serverID, profileScope: profileID)
+        }) { servers in
+            servers.removeAll { $0.id == serverID }
+        }
+        if saved, ProfileSettings.activeProfileID == profileID {
+            JellyfinLibraryIndex.shared.removeAll(forServerID: serverID)
+        }
+        return saved
     }
 
-    private func persist(_ servers: [JellyfinServerConfig]) {
-        self.servers = servers
-        guard let data = try? JSONEncoder().encode(servers) else { return }
-        ProfileSettings.current.set(data, forKey: SettingsKey.jellyfinServers)
-        NotificationCenter.default.post(name: Self.changedNotification, object: nil)
+    private func update(
+        profileID: String, beforeSave: () -> Bool, _ change: (inout [JellyfinServerConfig]) -> Void
+    ) -> Bool {
+        guard ProfileSettings.activeProfileID == profileID else { return false }
+        var updated: [JellyfinServerConfig]?
+        let admitted = ProfileSettings.commitPreferences(for: profileID) { suite in
+            guard var servers = Self.load(from: suite) else { return }
+            change(&servers)
+            guard let data = try? JSONEncoder().encode(servers), beforeSave() else { return }
+            suite.set(data, forKey: SettingsKey.jellyfinServers)
+            updated = servers
+        }
+        guard admitted, let updated else { return false }
+        if ProfileSettings.activeProfileID == profileID {
+            servers = updated
+            NotificationCenter.default.post(name: Self.changedNotification, object: nil)
+        }
+        return true
     }
 
-    private static func load() -> [JellyfinServerConfig] {
-        guard let data = ProfileSettings.current.data(forKey: SettingsKey.jellyfinServers),
-              let servers = try? JSONDecoder().decode([JellyfinServerConfig].self, from: data) else { return [] }
-        return servers
+    private static func load(from suite: UserDefaults) -> [JellyfinServerConfig]? {
+        guard let value = suite.object(forKey: SettingsKey.jellyfinServers) else { return [] }
+        guard let data = value as? Data else { return nil }
+        return try? JSONDecoder().decode([JellyfinServerConfig].self, from: data)
     }
 }

@@ -668,6 +668,152 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertTrue(CollectionSidebarPreferences.collectionIDs(profileID: owner).isEmpty)
     }
 
+    private final class TestJellyfinCredentials: JellyfinCredentialStorage {
+        var tokens: [String: String] = [:]
+        var beforeSave: (() -> Void)?
+        var allowRemoval = true
+
+        func token(forServerID id: String, profileScope: String) -> String? {
+            tokens["\(id).\(profileScope)"]
+        }
+
+        func save(_ token: String, forServerID id: String, profileScope: String) -> Bool {
+            beforeSave?()
+            tokens["\(id).\(profileScope)"] = token
+            return true
+        }
+
+        func remove(forServerID id: String, profileScope: String) -> Bool {
+            guard allowRemoval else { return false }
+            tokens.removeValue(forKey: "\(id).\(profileScope)")
+            return true
+        }
+    }
+
+    @MainActor
+    func testJellyfinLateConfigurationAndCredentialsCannotWriteIntoSibling() throws {
+        let owner = profile(), sibling = profile()
+        let store = JellyfinServerStore.shared
+        let previousID = ProfileSettings.activeProfileID
+        let wasPrimary = ProfileSettings.isPrimaryProfileStore(ProfileSettings.current)
+        let oldStorage = JellyfinCredentialStore.storage
+        let credentials = TestJellyfinCredentials()
+        JellyfinCredentialStore.storage = credentials
+        defer {
+            JellyfinCredentialStore.storage = oldStorage
+            for id in [owner, sibling] { UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(id)") }
+            if let previousID { ProfileSettings.setActiveProfile(previousID, isPrimary: wasPrimary) }
+            else { ProfileSettings.clearActiveProfile() }
+            store.reload()
+        }
+
+        let original = JellyfinServerConfig(id: "shared-server", displayName: "Original", baseURLString: "https://owner.example")
+        let other = JellyfinServerConfig(id: original.id, displayName: "Sibling", baseURLString: "https://sibling.example")
+        ProfileSettings.setActiveProfile(owner, isPrimary: false)
+        XCTAssertTrue(store.upsert(original, profileID: owner, token: "owner-token"))
+
+        ProfileSettings.setActiveProfile(sibling, isPrimary: false)
+        // Even with the previous store's published cache, the sibling starts from its own suite.
+        XCTAssertTrue(store.upsert(other, profileID: sibling, token: "sibling-token"))
+        XCTAssertFalse(store.upsert(original, profileID: owner, token: "late-token"))
+        XCTAssertFalse(store.remove(original.id, profileID: owner))
+        XCTAssertEqual(store.servers, [other])
+        XCTAssertEqual(credentials.token(forServerID: original.id, profileScope: owner), "owner-token")
+        XCTAssertEqual(credentials.token(forServerID: original.id, profileScope: sibling), "sibling-token")
+
+        ProfileSettings.setActiveProfile(owner, isPrimary: false)
+        credentials.allowRemoval = false
+        XCTAssertFalse(store.remove(original.id, profileID: owner))
+        store.reload()
+        XCTAssertEqual(store.servers, [original], "the server ID must remain available for retry")
+
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        XCTAssertFalse(store.upsert(original, profileID: owner, token: "late-token"))
+        try Data("invalid".utf8).write(to: registry)
+        ProfileRetirement.reloadForTesting()
+        ProfileSettings.setActiveProfile(sibling, isPrimary: false)
+        XCTAssertFalse(store.upsert(other, profileID: sibling, token: "late-token"))
+        XCTAssertFalse(store.remove(other.id, profileID: sibling))
+        XCTAssertEqual(credentials.token(forServerID: original.id, profileScope: sibling), "sibling-token")
+        XCTAssertEqual(try JSONDecoder().decode([JellyfinServerConfig].self, from: XCTUnwrap(
+            ProfileSettings.store(for: sibling).data(forKey: SettingsKey.jellyfinServers)
+        )), [other])
+    }
+
+    @MainActor
+    func testJellyfinConfigurationAdmissionDrainsAfterCredentialPersistence() async throws {
+        let owner = profile(), sibling = profile()
+        let previousID = ProfileSettings.activeProfileID
+        let wasPrimary = ProfileSettings.isPrimaryProfileStore(ProfileSettings.current)
+        let oldStorage = JellyfinCredentialStore.storage
+        let credentials = TestJellyfinCredentials()
+        JellyfinCredentialStore.storage = credentials
+        let store = JellyfinServerStore.shared
+        defer {
+            JellyfinCredentialStore.storage = oldStorage
+            for id in [owner, sibling] { UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(id)") }
+            if let previousID { ProfileSettings.setActiveProfile(previousID, isPrimary: wasPrimary) }
+            else { ProfileSettings.clearActiveProfile() }
+            store.reload()
+        }
+
+        ProfileSettings.setActiveProfile(owner, isPrimary: false)
+        let server = JellyfinServerConfig(id: "shared-server", displayName: "Jellyfin", baseURLString: "https://jellyfin.example")
+        XCTAssertTrue(store.upsert(server, profileID: owner, token: "existing"))
+        let drained = expectation(description: "retirement resumed after the save returned")
+        let keychain = memoryKeychain([])
+        credentials.beforeSave = {
+            ProfileDataEraser.erase(profileID: owner, keychain: keychain, scheduleAfterDrain: { _ in drained.fulfill() })
+            XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
+            XCTAssertFalse(ProfileRetirement.markSwept(owner))
+            XCTAssertNotNil(ProfileSettings.store(for: owner).data(forKey: SettingsKey.jellyfinServers))
+        }
+        XCTAssertFalse(store.upsert(server, profileID: owner, token: "late"))
+        await fulfillment(of: [drained], timeout: 5)
+        XCTAssertNil(credentials.token(forServerID: server.id, profileScope: owner))
+
+        ProfileSettings.setActiveProfile(sibling, isPrimary: false)
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        XCTAssertNil(ProfileSettings.store(for: owner).object(forKey: SettingsKey.jellyfinServers))
+    }
+
+    func testJellyfinCleanupKeepsUnreadableConfigPendingAndRetriesExactServer() async throws {
+        let owner = profile(), sibling = profile()
+        let serverID = "shared-server"
+        let settings = ProfileSettings.store(for: owner)
+        let config = JellyfinServerConfig(id: serverID, displayName: "Jellyfin", baseURLString: "https://jellyfin.example")
+        let key = SettingsKey.jellyfinServers
+        let directory = "jellyfinSyncCheckpoints"
+        let checkpoint = JellyfinSyncCheckpoints.checkpointKey(profileID: owner, serverID: serverID)
+        let page = JellyfinSyncCheckpoints.pageKey(profileID: owner, serverID: serverID, runID: "run", entity: "library", startIndex: 0)
+        let siblingPage = JellyfinSyncCheckpoints.pageKey(profileID: sibling, serverID: serverID, runID: "run", entity: "library", startIndex: 0)
+        let bytes = Data("{}".utf8)
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(owner)")
+            for key in [checkpoint, page, siblingPage] { LargePayloadStore.remove(key: key, directory: directory) }
+        }
+        for key in [checkpoint, page, siblingPage] {
+            XCTAssertTrue(LargePayloadStore.write(bytes, key: key, directory: directory))
+        }
+        settings.set("unreadable", forKey: key)
+        let keychain = memoryKeychain(["\(serverID).\(owner)", "\(serverID).\(sibling)"])
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
+        XCTAssertEqual(settings.string(forKey: key), "unreadable")
+        XCTAssertEqual(LargePayloadStore.read(key: page, directory: directory), bytes)
+
+        settings.set(try JSONEncoder().encode([config]), forKey: key)
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })
+        XCTAssertTrue(ProfileRetirement.pendingSweep().isEmpty)
+        XCTAssertNil(LargePayloadStore.read(key: checkpoint, directory: directory))
+        XCTAssertNil(LargePayloadStore.read(key: page, directory: directory))
+        XCTAssertEqual(LargePayloadStore.read(key: siblingPage, directory: directory), bytes)
+        XCTAssertTrue(ProfileDataEraser.ownedKeychainItems(profileID: owner, keychain: keychain)?.isEmpty == true)
+        XCTAssertTrue(ProfileDataEraser.ownedKeychainItems(profileID: sibling, keychain: keychain)?.isEmpty == false)
+    }
+
     private func snapshotURL(for id: String, at location: FileManager.SearchPathDirectory) throws -> URL {
         let base = try XCTUnwrap(FileManager.default.urls(for: location, in: .userDomainMask).first)
         let parent = location == .documentDirectory ? base : base.appendingPathComponent("Nuvio", isDirectory: true)

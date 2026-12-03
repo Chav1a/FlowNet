@@ -59,7 +59,7 @@ enum ProfileDataEraser {
         Task { await AISubtitleTranslationCache.shared.removeAll(profileScope: id) }
     }
 
-    /// Returns whether the exact IPTV source item was verified absent.
+    /// Returns whether IPTV credentials and Jellyfin checkpoints were verified absent.
     private static func eraseStores(profileID id: String, keychain: Keychain, continueWatchingFileManager: FileManager) -> Bool {
         // Watch state: Continue Watching (with its progress ledger, removals and collection
         // origins), watched marks, library, collections.
@@ -81,7 +81,7 @@ enum ProfileDataEraser {
         MdbListKeychainTokenStorage.forgetCachedValues(profileScope: id)
         // Media servers' synced libraries and indexes, interrupted Jellyfin syncs, stream memory.
         RemoteLibraryStore.clearAll(for: id)
-        guard removeJellyfinSyncCheckpoints(profileID: id) else { return iptvErased }
+        guard removeJellyfinSyncCheckpoints(profileID: id) else { return false }
         removePayloads(profileID: id)
         // Settings last: the stores above may read the profile's settings while erasing.
         ProfileSettings.eraseProfile(id)
@@ -114,10 +114,10 @@ enum ProfileDataEraser {
         guard !Task.isCancelled, ProfileRetirement.beginSweep(id, whenDrained: { scheduleSweep(id) }) else { return }
         defer { ProfileRetirement.endSweep(id) }
 
-        let iptvErased = eraseStores(profileID: id, keychain: keychain, continueWatchingFileManager: continueWatchingFileManager)
+        let sourcesErased = eraseStores(profileID: id, keychain: keychain, continueWatchingFileManager: continueWatchingFileManager)
         guard ownedKeychainItems(profileID: id, keychain: keychain)?.isEmpty == true,
               await subtitleCache.removeAll(profileScope: id),
-              !Task.isCancelled, iptvErased,
+              !Task.isCancelled, sourcesErased,
               ContinueWatchingStore.isProfileErased(id, fileManager: continueWatchingFileManager),
               ownedPayloads(profileID: id, keys: payloadKeys)?.isEmpty == true,
               !CollectionsStore.hasLegacyPreferences(for: id),
@@ -214,10 +214,12 @@ enum ProfileDataEraser {
     /// An interrupted Jellyfin sync keeps its checkpoint and listing pages under a hash of the
     /// profile and server, so they are found through the profile's saved servers.
     private static func removeJellyfinSyncCheckpoints(profileID id: String) -> Bool {
-        guard let data = ProfileSettings.store(for: id).data(forKey: SettingsKey.jellyfinServers) else { return true }
-        guard let servers = try? JSONDecoder().decode([JellyfinServerConfig].self, from: data) else { return false }
+        guard let settings = settingsDomain(id) else { return false }
+        guard let stored = settings[SettingsKey.jellyfinServers] else { return true }
+        guard let data = stored as? Data,
+              let servers = try? JSONDecoder().decode([JellyfinServerConfig].self, from: data) else { return false }
         for server in servers {
-            guard JellyfinSyncCheckpoints.remove(profileID: id, serverID: server.id) else { return false }
+            guard JellyfinSyncCheckpoints.remove(profileID: id, serverID: server.id, includeLegacyPages: false) else { return false }
         }
         return true
     }

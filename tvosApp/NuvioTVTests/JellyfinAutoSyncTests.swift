@@ -53,7 +53,7 @@ final class JellyfinAutoSyncTests: XCTestCase {
         session = nil
         for server in JellyfinServerStore.shared.servers {
             JellyfinSessionManager.shared.cancelSync(forServerID: server.id)
-            JellyfinServerStore.shared.remove(server.id)
+            JellyfinServerStore.shared.remove(server.id, profileID: testProfileID)
         }
         if let previousProfileID {
             ProfileSettings.setActiveProfile(previousProfileID, isPrimary: previousProfileIsPrimary)
@@ -126,7 +126,7 @@ final class JellyfinAutoSyncTests: XCTestCase {
             selectedLibraryIDs: ["lib-1"],
             syncAutomatically: false
         )
-        JellyfinServerStore.shared.upsert(server)
+        JellyfinServerStore.shared.upsert(server, profileID: testProfileID)
 
         let client = JellyfinClient(baseURL: baseURL, accessToken: "token-1", session: session)
         JellyfinSessionManager.shared.setClientForTesting(client, forServerID: server.id)
@@ -146,7 +146,7 @@ final class JellyfinAutoSyncTests: XCTestCase {
             selectedLibraryIDs: [],
             syncAutomatically: true
         )
-        JellyfinServerStore.shared.upsert(server)
+        JellyfinServerStore.shared.upsert(server, profileID: testProfileID)
 
         let client = JellyfinClient(baseURL: baseURL, accessToken: "token-1", session: session)
         JellyfinSessionManager.shared.setClientForTesting(client, forServerID: server.id)
@@ -166,7 +166,7 @@ final class JellyfinAutoSyncTests: XCTestCase {
             selectedLibraryIDs: ["lib-1"],
             syncAutomatically: true
         )
-        JellyfinServerStore.shared.upsert(server)
+        JellyfinServerStore.shared.upsert(server, profileID: testProfileID)
 
         JellyfinSessionManager.shared.setConnectionStateForTesting(.disconnected, forServerID: server.id)
 
@@ -186,7 +186,7 @@ final class JellyfinAutoSyncTests: XCTestCase {
             lastSyncDate: recentSyncDate,
             syncAutomatically: true
         )
-        JellyfinServerStore.shared.upsert(server)
+        JellyfinServerStore.shared.upsert(server, profileID: testProfileID)
 
         let client = JellyfinClient(baseURL: baseURL, accessToken: "token-1", session: session)
         JellyfinSessionManager.shared.setClientForTesting(client, forServerID: server.id)
@@ -209,7 +209,7 @@ final class JellyfinAutoSyncTests: XCTestCase {
             lastSyncDate: oldSyncDate,
             syncAutomatically: true
         )
-        JellyfinServerStore.shared.upsert(server)
+        JellyfinServerStore.shared.upsert(server, profileID: testProfileID)
 
         JellyfinAutoSyncMockProtocol.requestHandler = { request in
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
@@ -245,7 +245,7 @@ final class JellyfinAutoSyncTests: XCTestCase {
             selectedLibraryIDs: ["lib-silo"],
             syncAutomatically: false
         )
-        JellyfinServerStore.shared.upsert(server)
+        JellyfinServerStore.shared.upsert(server, profileID: testProfileID)
 
         var requestedShowsEpisodesPath: String?
 
@@ -321,7 +321,7 @@ final class JellyfinAutoSyncTests: XCTestCase {
             forServerID: serverID
         )
 
-        JellyfinSessionManager.shared.sync(server)
+        JellyfinSessionManager.shared.sync(server, profileID: testProfileID)
 
         // Wait for sync to complete
         var report: JellyfinSyncReport?
@@ -365,7 +365,7 @@ final class JellyfinAutoSyncTests: XCTestCase {
             selectedLibraryIDs: ["lib-resume"],
             syncAutomatically: false
         )
-        JellyfinServerStore.shared.upsert(server)
+        JellyfinServerStore.shared.upsert(server, profileID: testProfileID)
         let oldTitles = JellyfinLibraryResolver.resolve(
             [movieItem(id: "old-movie", name: "Old Index")],
             serverID: serverID,
@@ -399,7 +399,7 @@ final class JellyfinAutoSyncTests: XCTestCase {
             forServerID: serverID
         )
 
-        JellyfinSessionManager.shared.sync(server)
+        JellyfinSessionManager.shared.sync(server, profileID: testProfileID)
         for _ in 0..<100 {
             if case .failed = JellyfinSessionManager.shared.syncState(for: serverID) { break }
             try await Task.sleep(nanoseconds: 20_000_000)
@@ -410,7 +410,7 @@ final class JellyfinAutoSyncTests: XCTestCase {
         }
         XCTAssertEqual(JellyfinLibraryIndex.shared.titles().filter { $0.serverID == serverID }.map(\.name), ["Old Index"])
 
-        JellyfinSessionManager.shared.sync(server)
+        JellyfinSessionManager.shared.sync(server, profileID: testProfileID)
         var completed = false
         for _ in 0..<100 {
             if case .done = JellyfinSessionManager.shared.syncState(for: serverID) {

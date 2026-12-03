@@ -554,7 +554,10 @@ struct IntegrationSettingsView: View {
     @ViewBuilder
     private var mediaServersPane: some View {
         SMBSettingsSection(accentColor: accentColor)
-        JellyfinSettingsSection(accentColor: accentColor)
+        if let profileID {
+            JellyfinSettingsSection(accentColor: accentColor, profileID: profileID)
+                .id(profileID)
+        }
         PlexSettingsSection(accentColor: accentColor)
     }
 

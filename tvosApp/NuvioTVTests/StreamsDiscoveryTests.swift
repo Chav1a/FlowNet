@@ -1820,7 +1820,8 @@ final class StreamsDiscoveryTests: XCTestCase {
 
         let previousProfileID = ProfileSettings.activeProfileID
         let previousProfileIsPrimary = ProfileSettings.isPrimaryProfileStore(ProfileSettings.current)
-        ProfileSettings.setActiveProfile("jellyfin-meta-\(UUID().uuidString)", isPrimary: false)
+        let testProfileID = "jellyfin-meta-\(UUID().uuidString)"
+        ProfileSettings.setActiveProfile(testProfileID, isPrimary: false)
         defer {
             if let previousProfileID {
                 ProfileSettings.setActiveProfile(previousProfileID, isPrimary: previousProfileIsPrimary)
@@ -1838,12 +1839,12 @@ final class StreamsDiscoveryTests: XCTestCase {
                 baseURLString: "http://127.0.0.1:8096",
                 userId: "user-\(serverID)",
                 syncAutomatically: false
-            ))
+            ), profileID: testProfileID)
             JellyfinCredentialStore.save("test-token-\(serverID)", forServerID: serverID)
         }
         defer {
-            JellyfinServerStore.shared.remove(secondServerID)
-            JellyfinServerStore.shared.remove(firstServerID)
+            JellyfinServerStore.shared.remove(secondServerID, profileID: testProfileID)
+            JellyfinServerStore.shared.remove(firstServerID, profileID: testProfileID)
         }
 
         func indexedTitle(serverID: String, name: String, contentId: String? = nil) -> JellyfinIndexedTitle {
@@ -1946,7 +1947,7 @@ final class StreamsDiscoveryTests: XCTestCase {
             lastSyncTitleCount: 1,
             syncAutomatically: false
         )
-        JellyfinServerStore.shared.upsert(server)
+        JellyfinServerStore.shared.upsert(server, profileID: testProfileID)
         let testToken = "test-token-123"
         XCTAssertTrue(JellyfinCredentialStore.save(
             testToken,
@@ -1960,7 +1961,7 @@ final class StreamsDiscoveryTests: XCTestCase {
         )
         defer {
             JellyfinCredentialStore.remove(forServerID: serverID, profileScope: credentialProfileScope)
-            JellyfinServerStore.shared.remove(serverID)
+            JellyfinServerStore.shared.remove(serverID, profileID: testProfileID)
         }
 
         // Index Blade Runner 2049 with IMDb id tt1856101
@@ -2055,12 +2056,12 @@ final class StreamsDiscoveryTests: XCTestCase {
             lastSyncTitleCount: 1,
             syncAutomatically: false
         )
-        JellyfinServerStore.shared.upsert(server)
+        JellyfinServerStore.shared.upsert(server, profileID: testProfileID)
         let testToken = "test-token-series"
         XCTAssertTrue(JellyfinCredentialStore.save(testToken, forServerID: serverID))
         defer {
             JellyfinCredentialStore.remove(forServerID: serverID)
-            JellyfinServerStore.shared.remove(serverID)
+            JellyfinServerStore.shared.remove(serverID, profileID: testProfileID)
         }
 
         let seriesTitle = JellyfinIndexedTitle(

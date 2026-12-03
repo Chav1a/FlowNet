@@ -267,13 +267,13 @@ final class JellyfinSyncCheckpointStore: @unchecked Sendable {
     /// the checkpoint is unreadable or never listed a page, and never touches
     /// another profile's or server's pages.
     @discardableResult
-    static func remove(profileID: String, serverID: String) -> Bool {
+    static func remove(profileID: String, serverID: String, includeLegacyPages: Bool = true) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let key = checkpointKey(profileID: profileID, serverID: serverID)
         removePages(forKey: key, keeping: [])
         LargePayloadStore.remove(key: key, directory: directory)
-        removeLegacyPages()
+        if includeLegacyPages { removeLegacyPages() }
         let prefix = pagePrefix(forKey: key)
         return LargePayloadStore.keysIfReadable(directory: directory)?.contains { $0 == key || $0.hasPrefix(prefix) } == false
     }
@@ -329,8 +329,10 @@ final class JellyfinSyncCheckpointStore: @unchecked Sendable {
 /// Removal of interrupted Jellyfin sync checkpoints (a finished sync removes its own).
 enum JellyfinSyncCheckpoints {
     @discardableResult
-    static func remove(profileID: String, serverID: String) -> Bool {
-        JellyfinSyncCheckpointStore.remove(profileID: profileID, serverID: serverID)
+    static func remove(profileID: String, serverID: String, includeLegacyPages: Bool = true) -> Bool {
+        JellyfinSyncCheckpointStore.remove(
+            profileID: profileID, serverID: serverID, includeLegacyPages: includeLegacyPages
+        )
     }
 
     // For tests: how checkpoint and page files are named.
@@ -389,10 +391,10 @@ final class JellyfinSessionManager: ObservableObject {
     /// `SMBSessionManager.connectAll()`. If `autoSync` is true, automatically
     /// triggers a background refresh for eligible servers.
     func connectAll(autoSync: Bool = true) async {
+        guard let profileID = ProfileSettings.activeProfileID else { return }
         await withTaskGroup(of: Void.self) { group in
             for server in JellyfinServerStore.shared.servers {
-                let activeProfileID = ProfileSettings.activeProfileID ?? "default"
-                if connectionProfileIDs[server.id] != activeProfileID {
+                if connectionProfileIDs[server.id] != profileID {
                     clients[server.id] = nil
                     connectionStates[server.id] = .disconnected
                 }
@@ -401,12 +403,13 @@ final class JellyfinSessionManager: ObservableObject {
                     continue
                 case .disconnected, .failed:
                     group.addTask { [weak self] in
-                        await self?.connect(server)
+                        await self?.connect(server, profileID: profileID)
                     }
                 }
             }
         }
-        if autoSync, NSClassFromString("XCTestCase") == nil {
+        if autoSync, ProfileSettings.activeProfileID == profileID, !Task.isCancelled,
+           NSClassFromString("XCTestCase") == nil {
             autoSyncConnectedServers(minimumInterval: Self.launchAutoSyncCooldown)
         }
     }
@@ -415,8 +418,10 @@ final class JellyfinSessionManager: ObservableObject {
     /// servers and runs background sync for any server whose lastSyncDate is
     /// older than `minimumInterval` (default 6 hours).
     func handleForegroundSession(minimumInterval: TimeInterval = foregroundAutoSyncInterval) async {
+        guard let profileID = ProfileSettings.activeProfileID else { return }
         await connectAll(autoSync: false)
-        if NSClassFromString("XCTestCase") == nil {
+        if ProfileSettings.activeProfileID == profileID, !Task.isCancelled,
+           NSClassFromString("XCTestCase") == nil {
             autoSyncConnectedServers(minimumInterval: minimumInterval)
         }
     }
@@ -425,6 +430,8 @@ final class JellyfinSessionManager: ObservableObject {
     /// Skips servers where `syncAutomatically` is false, libraries are not selected,
     /// a sync is already in flight, or `lastSyncDate` is fresher than `minimumInterval`.
     func autoSyncConnectedServers(minimumInterval: TimeInterval? = nil) {
+        guard let profileID = ProfileSettings.activeProfileID,
+              !ProfileRetirement.isRetired(profileID) else { return }
         for var server in JellyfinServerStore.shared.servers {
             guard server.syncAutomatically,
                   case .connected(let libraries) = connectionState(for: server.id) else {
@@ -439,7 +446,7 @@ final class JellyfinSessionManager: ObservableObject {
                 let video = Self.videoLibraryIDs(libraries)
                 guard !video.isEmpty else { continue }
                 server.selectedLibraryIDs = video
-                JellyfinServerStore.shared.upsert(server)
+                guard JellyfinServerStore.shared.upsert(server, profileID: profileID) else { continue }
             }
             guard !server.selectedLibraryIDs.isEmpty else { continue }
             let indexedTitles = JellyfinLibraryIndex.shared.titlesByServerID[server.id]?.count ?? 0
@@ -449,7 +456,7 @@ final class JellyfinSessionManager: ObservableObject {
                     continue
                 }
             }
-            sync(server)
+            sync(server, profileID: profileID)
         }
     }
 
@@ -471,9 +478,10 @@ final class JellyfinSessionManager: ObservableObject {
         indexedTitles == 0 && (server.lastSyncDate == nil || (server.lastSyncTitleCount ?? 0) > 0)
     }
 
-    func connect(_ server: JellyfinServerConfig) async {
+    func connect(_ server: JellyfinServerConfig, profileID: String) async {
+        guard ProfileSettings.activeProfileID == profileID,
+              !ProfileRetirement.isRetired(profileID), !Task.isCancelled else { return }
         cancelSync(forServerID: server.id)
-        let profileID = ProfileSettings.activeProfileID ?? "default"
         let generation = (connectionGenerations[server.id] ?? 0) &+ 1
         connectionGenerations[server.id] = generation
         clients[server.id] = nil
@@ -484,7 +492,7 @@ final class JellyfinSessionManager: ObservableObject {
         }
         connectionStates[server.id] = .connecting
         do {
-            let token = JellyfinCredentialStore.token(forServerID: server.id)
+            let token = JellyfinCredentialStore.token(forServerID: server.id, profileScope: profileID)
             var resolvedUserId = server.userId
             if resolvedUserId.isEmpty {
                 resolvedUserId = try await JellyfinClient.currentUserId(baseURL: baseURL, apiKey: token, username: server.username)
@@ -493,7 +501,9 @@ final class JellyfinSessionManager: ObservableObject {
                       !Task.isCancelled else { return }
                 var updated = server
                 updated.userId = resolvedUserId
-                JellyfinServerStore.shared.upsert(updated)
+                guard JellyfinServerStore.shared.upsert(updated, profileID: profileID) else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
             }
             let client = JellyfinClient(baseURL: baseURL, accessToken: token)
             try await client.ping()
@@ -516,7 +526,8 @@ final class JellyfinSessionManager: ObservableObject {
         }
     }
 
-    func disconnect(_ server: JellyfinServerConfig) async {
+    func disconnect(_ server: JellyfinServerConfig, profileID: String) {
+        guard ProfileSettings.activeProfileID == profileID else { return }
         connectionGenerations[server.id] = (connectionGenerations[server.id] ?? 0) &+ 1
         cancelSync(forServerID: server.id)
         clients[server.id] = nil
@@ -531,9 +542,9 @@ final class JellyfinSessionManager: ObservableObject {
     /// all metadata comes from Jellyfin's own response, nothing is looked up
     /// elsewhere. Only meaningful once connected. Cancels a prior in-flight
     /// sync for the same server.
-    func sync(_ server: JellyfinServerConfig) {
-        guard !server.selectedLibraryIDs.isEmpty else { return }
-        let profileID = ProfileSettings.activeProfileID ?? "default"
+    func sync(_ server: JellyfinServerConfig, profileID: String) {
+        guard !server.selectedLibraryIDs.isEmpty, ProfileSettings.activeProfileID == profileID,
+              !ProfileRetirement.isRetired(profileID) else { return }
         guard connectionProfileIDs[server.id] == profileID else {
             connectionStates[server.id] = .disconnected
             return
@@ -750,7 +761,9 @@ final class JellyfinSessionManager: ObservableObject {
                 var updatedServer = JellyfinServerStore.shared.server(id: server.id) ?? server
                 updatedServer.lastSyncDate = resolution.completedAt
                 updatedServer.lastSyncTitleCount = resolution.titles.count
-                JellyfinServerStore.shared.upsert(updatedServer)
+                guard JellyfinServerStore.shared.upsert(updatedServer, profileID: profileID) else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
 
                 syncStates[server.id] = .done(
                     JellyfinSyncReport(
@@ -782,7 +795,7 @@ final class JellyfinSessionManager: ObservableObject {
 
     private func isCurrentSync(_ server: JellyfinServerConfig, generation: Int, profileID: String) -> Bool {
         guard syncGenerations[server.id] == generation else { return false }
-        guard (ProfileSettings.activeProfileID ?? "default") == profileID else { return false }
+        guard ProfileSettings.activeProfileID == profileID, !ProfileRetirement.isRetired(profileID) else { return false }
         guard let current = JellyfinServerStore.shared.server(id: server.id),
               current.baseURLString == server.baseURLString,
               current.userId == server.userId,
