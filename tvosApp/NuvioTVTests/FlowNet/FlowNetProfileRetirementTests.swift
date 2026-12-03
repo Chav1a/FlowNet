@@ -944,6 +944,125 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertEqual(LargePayloadStore.read(key: keys[1], directory: directory), data)
     }
 
+    @MainActor
+    func testPlexDiscoveryAndSessionResultsKeepTheirCapturedOwner() async throws {
+        let owner = profile(), sibling = profile()
+        let previousID = ProfileSettings.activeProfileID
+        let wasPrimary = ProfileSettings.isPrimaryProfileStore(ProfileSettings.current)
+        let store = PlexServerStore.shared
+        defer {
+            for id in [owner, sibling] { UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(id)") }
+            if let previousID { ProfileSettings.setActiveProfile(previousID, isPrimary: wasPrimary) }
+            else { ProfileSettings.clearActiveProfile() }
+            store.reload()
+        }
+        func resource(_ name: String) -> PlexResource {
+            PlexResource(name: name, clientIdentifier: "server", accessToken: nil, isOwned: true, connections: [])
+        }
+
+        ProfileSettings.setActiveProfile(owner, isPrimary: false)
+        let operation = try XCTUnwrap(store.operation(for: owner))
+        let old = try XCTUnwrap(store.beginDiscovery(for: operation))
+        let latest = try XCTUnwrap(store.beginDiscovery(for: operation))
+        XCTAssertTrue(store.merge([resource("Current")], operation: operation, discovery: latest))
+        XCTAssertFalse(store.merge([resource("Out of order")], operation: operation, discovery: old))
+        XCTAssertTrue(store.updateServer("server", operation: operation) { $0.selectedLibraryIDs = ["movies"]; return true })
+        let discovery = try XCTUnwrap(store.beginDiscovery(for: operation))
+        XCTAssertTrue(store.updateServer("server", operation: operation) { $0.selectedLibraryIDs = ["new choice"]; return true })
+        XCTAssertTrue(store.merge([resource("Renamed")], operation: operation, discovery: discovery))
+        XCTAssertEqual(store.server(id: "server")?.selectedLibraryIDs, ["new choice"])
+
+        let directory = PlexLibraryIndex.storageDirectoryName
+        let manifest = "plexLibraryIndex.v2|\(owner)|servers"
+        let corrupt = Data("unreadable".utf8)
+        XCTAssertTrue(LargePayloadStore.write(corrupt, key: manifest, directory: directory, owner: owner))
+        defer {
+            LargePayloadStore.remove(key: manifest, directory: directory)
+            PlexLibraryIndex.shared.reload()
+        }
+        let server = try XCTUnwrap(store.server(id: "server"))
+        let removed = await PlexSessionManager.shared.remove(server, operation: operation)
+        XCTAssertFalse(removed)
+        XCTAssertEqual(store.server(id: "server"), server, "failed index inspection must preserve its server identifier")
+        XCTAssertEqual(LargePayloadStore.read(key: manifest, directory: directory), corrupt)
+
+        ProfileSettings.setActiveProfile(sibling, isPrimary: false)
+        let siblingOperation = try XCTUnwrap(store.operation(for: sibling))
+        let siblingDiscovery = try XCTUnwrap(store.beginDiscovery(for: siblingOperation))
+        XCTAssertTrue(store.merge([resource("Sibling")], operation: siblingOperation, discovery: siblingDiscovery))
+        XCTAssertFalse(store.updateServer("server", operation: operation) { XCTFail("stale mutation ran"); return true })
+        XCTAssertNil(store.setAccount(name: "Late sign-in", token: "late", ownerToken: true, operation: operation))
+        XCTAssertEqual(store.server(id: "server")?.displayName, "Sibling")
+
+        ProfileSettings.setActiveProfile(owner, isPrimary: false)
+        ProfileContextGeneration.advance()
+        XCTAssertFalse(store.isCurrent(operation))
+        let sameProfile = try XCTUnwrap(store.operation(for: owner))
+        let pending = try XCTUnwrap(store.beginDiscovery(for: sameProfile))
+        let newAccount = try XCTUnwrap(store.beginAccountChange(profileID: owner))
+        XCTAssertFalse(store.merge([resource("Old account")], operation: sameProfile, discovery: pending))
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        XCTAssertFalse(store.updateServer("server", operation: newAccount) { XCTFail("retired mutation ran"); return true })
+
+        let validRegistry = try Data(contentsOf: registry)
+        defer {
+            try? validRegistry.write(to: registry)
+            ProfileRetirement.reloadForTesting()
+        }
+        ProfileSettings.setActiveProfile(sibling, isPrimary: false)
+        let live = try XCTUnwrap(store.operation(for: sibling))
+        try Data("invalid".utf8).write(to: registry)
+        ProfileRetirement.reloadForTesting()
+        XCTAssertFalse(store.updateServer("server", operation: live) { XCTFail("write without authority ran"); return true })
+    }
+
+    func testPlexRetirementRetriesExactAccountsAndIndex() async throws {
+        let owner = profile(), sibling = profile()
+        let directory = PlexLibraryIndex.storageDirectoryName
+        let keys = [owner, sibling].map { "plexLibraryIndex.v2|\($0)|library|machine|library" }
+        let settingsKey = SettingsKey.plexServers
+        let config = PlexServerConfig(id: "machine", displayName: "Plex")
+        let bytes = try JSONEncoder().encode([config])
+        for id in [owner, sibling] { ProfileSettings.store(for: id).set(bytes, forKey: settingsKey) }
+        defer {
+            for id in [owner, sibling] { UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(id)") }
+            for key in keys { LargePayloadStore.remove(key: key, directory: directory) }
+        }
+        for key in keys { XCTAssertTrue(LargePayloadStore.write(Data("[]".utf8), key: key, directory: directory)) }
+
+        let owned = Set(["account", "owner", "server.machine"].map { "\($0).\(owner)" })
+        let retained = Set(["account", "owner", "server.machine"].map { "\($0).\(sibling)" })
+        var accounts = owned.union(retained)
+        var allowRemoval = false
+        let keychain = ProfileDataEraser.Keychain(
+            accounts: { $0 == PlexCredentialStore.service ? Array(accounts) : [] },
+            delete: { service, account in
+                XCTAssertEqual(service, PlexCredentialStore.service)
+                XCTAssertTrue(owned.contains(account))
+                guard allowRemoval else { return false }
+                accounts.remove(account)
+                return true
+            }
+        )
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
+        XCTAssertEqual(accounts, owned.union(retained))
+        allowRemoval = true
+        await ProfileDataEraser.sweepRetiredProfiles(
+            keychain: keychain, payloadKeys: { $0 == directory ? nil : LargePayloadStore.keysIfReadable(directory: $0) },
+            settingsDomain: { _ in [:] }
+        )
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
+        XCTAssertEqual(accounts, retained)
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })
+        XCTAssertTrue(ProfileRetirement.pendingSweep().isEmpty)
+        XCTAssertNil(ProfileSettings.store(for: owner).object(forKey: settingsKey))
+        XCTAssertEqual(ProfileSettings.store(for: sibling).data(forKey: settingsKey), bytes)
+        XCTAssertNil(LargePayloadStore.read(key: keys[0], directory: directory))
+        XCTAssertNotNil(LargePayloadStore.read(key: keys[1], directory: directory))
+    }
+
     private func snapshotURL(for id: String, at location: FileManager.SearchPathDirectory) throws -> URL {
         let base = try XCTUnwrap(FileManager.default.urls(for: location, in: .userDomainMask).first)
         let parent = location == .documentDirectory ? base : base.appendingPathComponent("Nuvio", isDirectory: true)

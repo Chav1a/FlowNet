@@ -561,7 +561,10 @@ struct IntegrationSettingsView: View {
             JellyfinSettingsSection(accentColor: accentColor, profileID: profileID)
                 .id(profileID)
         }
-        PlexSettingsSection(accentColor: accentColor)
+        if let profileID {
+            PlexSettingsSection(accentColor: accentColor, profileID: profileID)
+                .id(profileID)
+        }
     }
 
     var body: some View {

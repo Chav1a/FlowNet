@@ -54,112 +54,201 @@ struct PlexServerConfig: Codable, Identifiable, Equatable {
     }
 }
 
-/// The Plex account and its servers for the active profile, stored the same way
-/// as `JellyfinServerStore`: a profile-scoped JSON blob plus a notification.
+/// The Plex account and servers in the active profile's preferences.
 @MainActor
 final class PlexServerStore: ObservableObject {
-    static let shared = PlexServerStore()
+    /// A profile/account identity captured before network work begins.
+    struct Operation: Equatable, Sendable {
+        let profileID: String
+        fileprivate let profileGeneration: UInt64
+        fileprivate let accountGeneration: UInt64
+    }
 
+    static let shared = PlexServerStore()
     static let changedNotification = Notification.Name("nuvio.tv.plex.servers.changed")
 
     @Published private(set) var servers: [PlexServerConfig] = []
     @Published private(set) var accountName: String?
+    private var loadedProfileID: String?
+    private var accountGeneration: UInt64 = 0
+    private var discoveryGeneration: UInt64 = 0
 
-    private init() {
-        reload()
-    }
+    private init() { reload() }
 
     var isSignedIn: Bool {
-        !PlexCredentialStore.accountToken().isEmpty
+        guard let owner = ProfileSettings.activeProfileID else { return false }
+        return !PlexCredentialStore.accountToken(profileScope: owner).isEmpty
+    }
+
+    func operation(for profileID: String) -> Operation? {
+        guard ProfileSettings.activeProfileID == profileID, !ProfileRetirement.isRetired(profileID) else { return nil }
+        return Operation(profileID: profileID, profileGeneration: ProfileContextGeneration.generation,
+                         accountGeneration: accountGeneration)
+    }
+
+    func isCurrent(_ operation: Operation) -> Bool {
+        self.operation(for: operation.profileID) == operation && !Task.isCancelled
+    }
+
+    func beginAccountChange(profileID: String) -> Operation? {
+        guard operation(for: profileID) != nil, !Task.isCancelled else { return nil }
+        accountGeneration &+= 1
+        return operation(for: profileID)
+    }
+
+    func beginDiscovery(for operation: Operation) -> UInt64? {
+        guard isCurrent(operation) else { return nil }
+        discoveryGeneration &+= 1
+        return discoveryGeneration
+    }
+
+    func isCurrentDiscovery(_ generation: UInt64, for operation: Operation) -> Bool {
+        isCurrent(operation) && discoveryGeneration == generation
     }
 
     func reload() {
-        servers = Self.loadServers()
-        accountName = ProfileSettings.current.string(forKey: SettingsKey.plexAccountName)
+        if let profileID = ProfileSettings.activeProfileID, operation(for: profileID) != nil {
+            let suite = ProfileSettings.store(for: profileID)
+            if suite !== UserDefaults.standard {
+                publish(from: suite, profileID: profileID)
+                return
+            }
+        }
+        loadedProfileID = nil
+        servers = []
+        accountName = nil
     }
 
     func server(id: String) -> PlexServerConfig? {
-        servers.first { $0.id == id }
+        guard let loadedProfileID, loadedProfileID == ProfileSettings.activeProfileID else { return nil }
+        return servers.first { $0.id == id }
     }
 
-    /// A fresh sign-in: `token` is the account owner's, and also the one in use
-    /// until a Plex Home user is chosen.
-    func signedIn(name: String, token: String) {
-        PlexCredentialStore.saveOwnerToken(token)
-        setAccount(name: name, token: token)
-    }
-
-    /// The token and name in use: the owner's, or a Plex Home user's.
-    func setAccount(name: String, token: String) {
-        PlexCredentialStore.saveAccountToken(token)
-        ProfileSettings.current.set(name, forKey: SettingsKey.plexAccountName)
-        accountName = name
-        NotificationCenter.default.post(name: Self.changedNotification, object: nil)
-    }
-
-    /// Adds servers the account can reach and refreshes names and tokens of
-    /// ones already added, keeping each server's library choices.
-    func merge(_ resources: [PlexResource]) {
-        var updated = servers
-        for resource in resources {
-            if let token = resource.accessToken, !token.isEmpty {
-                PlexCredentialStore.save(token, forServerID: resource.clientIdentifier)
+    /// Store an authenticated account. Plex Home changes also discard the old user's per-server tokens.
+    func setAccount(name: String, token: String, ownerToken: Bool, operation: Operation) -> Operation? {
+        guard isCurrent(operation), !token.isEmpty else { return nil }
+        // Invalidate work that started while authentication was in flight.
+        guard let committed = beginAccountChange(profileID: operation.profileID) else { return nil }
+        let profileID = committed.profileID
+        guard write(for: committed, { suite in
+            guard var servers = Self.loadServers(from: suite) else { return false }
+            if !ownerToken {
+                for index in servers.indices {
+                    let id = servers[index].id
+                    guard PlexCredentialStore.remove(forServerID: id, profileScope: profileID) else { return false }
+                    servers[index].watchStateReadAt = nil
+                    servers[index].libraryChangeMarkers = nil
+                    servers[index].lastSyncDate = nil
+                    servers[index].lastSyncAttemptDate = nil
+                    servers[index].oversizedLibraries = nil
+                }
             }
-            if let index = updated.firstIndex(where: { $0.id == resource.clientIdentifier }) {
-                updated[index].displayName = resource.name
-                updated[index].isOwned = resource.isOwned
-            } else {
-                updated.append(PlexServerConfig(
-                    id: resource.clientIdentifier,
-                    displayName: resource.name,
-                    isOwned: resource.isOwned
-                ))
+            guard let data = try? JSONEncoder().encode(servers),
+                  PlexCredentialStore.saveAccountToken(token, profileScope: profileID) else { return false }
+            if ownerToken, !PlexCredentialStore.saveOwnerToken(token, profileScope: profileID) { return false }
+            suite.set(name, forKey: SettingsKey.plexAccountName)
+            suite.set(data, forKey: SettingsKey.plexServers)
+            return true
+        }) else { return nil }
+        return committed
+    }
+
+    /// Discovery refreshes names and tokens without replacing current server settings.
+    func merge(_ resources: [PlexResource], operation: Operation, discovery: UInt64) -> Bool {
+        guard isCurrentDiscovery(discovery, for: operation) else { return false }
+        return update(for: operation, beforeSave: {
+            for resource in resources {
+                if let token = resource.accessToken, !token.isEmpty,
+                   !PlexCredentialStore.save(token, forServerID: resource.clientIdentifier, profileScope: operation.profileID) {
+                    return false
+                }
             }
+            return true
+        }) { servers in
+            for resource in resources {
+                if let index = servers.firstIndex(where: { $0.id == resource.clientIdentifier }) {
+                    servers[index].displayName = resource.name
+                    servers[index].isOwned = resource.isOwned
+                } else {
+                    servers.append(PlexServerConfig(id: resource.clientIdentifier, displayName: resource.name, isOwned: resource.isOwned))
+                }
+            }
+            return true
         }
-        persist(updated)
     }
 
-    func upsert(_ server: PlexServerConfig) {
-        var updated = servers
-        if let index = updated.firstIndex(where: { $0.id == server.id }) {
-            updated[index] = server
-        } else {
-            updated.append(server)
+    func updateServer(
+        _ id: String, operation: Operation, _ change: (inout PlexServerConfig) -> Bool
+    ) -> Bool {
+        update(for: operation) { servers in
+            guard let index = servers.firstIndex(where: { $0.id == id }) else { return false }
+            return change(&servers[index])
         }
-        persist(updated)
     }
 
-    func remove(_ serverID: String) {
-        persist(servers.filter { $0.id != serverID })
-        PlexCredentialStore.remove(forServerID: serverID)
-        PlexLibraryIndex.shared.removeAll(forServerID: serverID)
+    func remove(_ server: PlexServerConfig, operation: Operation) -> Bool {
+        guard isCurrent(operation) else { return false }
+        discoveryGeneration &+= 1
+        return update(for: operation, beforeSave: {
+            PlexCredentialStore.remove(forServerID: server.id, profileScope: operation.profileID)
+        }) { servers in
+            guard let index = servers.firstIndex(of: server) else { return false }
+            servers.remove(at: index)
+            return true
+        }
     }
 
-    /// Forgets the account, every server, and every synced title.
-    func signOut() {
-        for server in servers {
-            PlexCredentialStore.remove(forServerID: server.id)
-            PlexLibraryIndex.shared.removeAll(forServerID: server.id)
+    func signOut(operation: Operation) -> Bool {
+        guard isCurrent(operation),
+              let operation = beginAccountChange(profileID: operation.profileID) else { return false }
+        return write(for: operation) { suite in
+            guard let servers = Self.loadServers(from: suite) else { return false }
+            // Keep server identifiers if a credential deletion needs retrying.
+            for server in servers {
+                guard PlexCredentialStore.remove(forServerID: server.id, profileScope: operation.profileID) else { return false }
+            }
+            guard PlexCredentialStore.removeOwnerToken(profileScope: operation.profileID),
+                  PlexCredentialStore.removeAccountToken(profileScope: operation.profileID) else { return false }
+            suite.removeObject(forKey: SettingsKey.plexAccountName)
+            suite.removeObject(forKey: SettingsKey.plexServers)
+            return true
         }
-        PlexCredentialStore.removeAccountToken()
-        PlexCredentialStore.removeOwnerToken()
-        ProfileSettings.current.removeObject(forKey: SettingsKey.plexAccountName)
-        accountName = nil
-        persist([])
     }
 
-    private func persist(_ servers: [PlexServerConfig]) {
-        self.servers = servers
-        if let data = try? JSONEncoder().encode(servers) {
-            ProfileSettings.current.set(data, forKey: SettingsKey.plexServers)
+    private func update(
+        for operation: Operation, beforeSave: () -> Bool = { true },
+        _ change: (inout [PlexServerConfig]) -> Bool
+    ) -> Bool {
+        write(for: operation) { suite in
+            guard var servers = Self.loadServers(from: suite), change(&servers),
+                  let data = try? JSONEncoder().encode(servers), beforeSave() else { return false }
+            suite.set(data, forKey: SettingsKey.plexServers)
+            return true
         }
+    }
+
+    private func write(for operation: Operation, _ mutation: (UserDefaults) -> Bool) -> Bool {
+        guard isCurrent(operation) else { return false }
+        var saved = false
+        let admitted = ProfileSettings.commitPreferences(for: operation.profileID) { suite in
+            saved = mutation(suite)
+        }
+        guard admitted, saved, isCurrent(operation) else { return false }
+        reload()
         NotificationCenter.default.post(name: Self.changedNotification, object: nil)
+        return true
     }
 
-    private static func loadServers() -> [PlexServerConfig] {
-        guard let data = ProfileSettings.current.data(forKey: SettingsKey.plexServers),
-              let servers = try? JSONDecoder().decode([PlexServerConfig].self, from: data) else { return [] }
-        return servers
+    private func publish(from suite: UserDefaults, profileID: String) {
+        loadedProfileID = profileID
+        servers = Self.loadServers(from: suite) ?? []
+        accountName = suite.string(forKey: SettingsKey.plexAccountName)
+    }
+
+    private static func loadServers(from suite: UserDefaults) -> [PlexServerConfig]? {
+        guard let stored = suite.object(forKey: SettingsKey.plexServers) else { return [] }
+        guard let data = stored as? Data else { return nil }
+        return try? JSONDecoder().decode([PlexServerConfig].self, from: data)
     }
 }
 
@@ -183,11 +272,13 @@ enum PlexCredentialStore {
         return read(account: "\(accountKey).\(profileScope)") ?? ""
     }
 
-    static func saveAccountToken(_ token: String, profileScope: String = ProfileSettings.activeProfileScope) {
+    @discardableResult
+    static func saveAccountToken(_ token: String, profileScope: String = ProfileSettings.activeProfileScope) -> Bool {
         write(token, owner: profileScope, account: "\(accountKey).\(profileScope)")
     }
 
-    static func removeAccountToken(profileScope: String = ProfileSettings.activeProfileScope) {
+    @discardableResult
+    static func removeAccountToken(profileScope: String = ProfileSettings.activeProfileScope) -> Bool {
         delete(account: "\(accountKey).\(profileScope)")
     }
 
@@ -200,11 +291,13 @@ enum PlexCredentialStore {
         return accountToken(profileScope: profileScope)
     }
 
-    static func saveOwnerToken(_ token: String, profileScope: String = ProfileSettings.activeProfileScope) {
+    @discardableResult
+    static func saveOwnerToken(_ token: String, profileScope: String = ProfileSettings.activeProfileScope) -> Bool {
         write(token, owner: profileScope, account: "owner.\(profileScope)")
     }
 
-    static func removeOwnerToken(profileScope: String = ProfileSettings.activeProfileScope) {
+    @discardableResult
+    static func removeOwnerToken(profileScope: String = ProfileSettings.activeProfileScope) -> Bool {
         delete(account: "owner.\(profileScope)")
     }
 
@@ -218,11 +311,13 @@ enum PlexCredentialStore {
         return accountToken(profileScope: profileScope)
     }
 
-    static func save(_ token: String, forServerID serverID: String, profileScope: String = ProfileSettings.activeProfileScope) {
+    @discardableResult
+    static func save(_ token: String, forServerID serverID: String, profileScope: String = ProfileSettings.activeProfileScope) -> Bool {
         write(token, owner: profileScope, account: "server.\(serverID).\(profileScope)")
     }
 
-    static func remove(forServerID serverID: String, profileScope: String = ProfileSettings.activeProfileScope) {
+    @discardableResult
+    static func remove(forServerID serverID: String, profileScope: String = ProfileSettings.activeProfileScope) -> Bool {
         delete(account: "server.\(serverID).\(profileScope)")
     }
 
@@ -264,18 +359,17 @@ enum PlexCredentialStore {
         return value
     }
 
-    private static func write(_ value: String, owner: String, account: String) {
+    private static func write(_ value: String, owner: String, account: String) -> Bool {
         ProfileRetirement.commit(owner: owner) {
             persist(value, account: account)
         } undo: {
-            delete(account: account)
+            _ = delete(account: account)
         }
     }
 
     private static func persist(_ value: String, account: String) -> Bool {
         guard !value.isEmpty else {
-            delete(account: account)
-            return true
+            return delete(account: account)
         }
         let data = Data(value.utf8)
         var add = query(account)
@@ -297,13 +391,13 @@ enum PlexCredentialStore {
         return succeeded
     }
 
-    private static func delete(account: String) {
+    private static func delete(account: String) -> Bool {
         let status = SecItemDelete(query(account) as CFDictionary)
-        if status == errSecSuccess || status == errSecItemNotFound {
-            lock.withLock {
-                cachedValues.removeValue(forKey: account)
-                missingAccounts.insert(account)
-            }
+        guard status == errSecSuccess || status == errSecItemNotFound else { return false }
+        lock.withLock {
+            cachedValues.removeValue(forKey: account)
+            missingAccounts.insert(account)
         }
+        return true
     }
 }

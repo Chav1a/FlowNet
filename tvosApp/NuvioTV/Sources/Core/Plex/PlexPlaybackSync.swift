@@ -33,13 +33,15 @@ final class PlexPlaybackSync {
     private var sessions: [Item: Session] = [:]
     /// Where reports go; replaced in tests.
     var sendTimeline: (Item, PlexClient.TimelineState, _ timeMs: Int64, _ durationMs: Int64) -> Void = { item, state, timeMs, durationMs in
-        guard let client = PlexSessionManager.shared.client(forServerID: item.serverID) else { return }
+        let manager = PlexSessionManager.shared
+        guard let client = manager.client(forServerID: item.serverID),
+              let operation = manager.reconnectOperation(forServerID: item.serverID) else { return }
         Task.detached(priority: .utility) {
             do {
                 try await client.reportTimeline(ratingKey: item.ratingKey, state: state, timeMs: timeMs, durationMs: durationMs)
             } catch {
                 print("[Plex] timeline report failed: \(error.localizedDescription)")
-                await PlexSessionManager.shared.reconnectIfNeeded(serverID: item.serverID)
+                await manager.reconnectIfNeeded(serverID: item.serverID, operation: operation)
             }
         }
     }

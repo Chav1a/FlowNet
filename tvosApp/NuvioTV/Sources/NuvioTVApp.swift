@@ -914,10 +914,11 @@ struct ContentView: View {
             JellyfinServerStore.shared.reload()
             PlexServerStore.shared.reload()
             PlexLibraryIndex.shared.reload()
+            let plexOperation = PlexServerStore.shared.operation(for: profile.id)
             Task(priority: .utility) {
                 await SMBSessionManager.shared.connectAll(profileID: profile.id, contextGeneration: smbContextGeneration)
                 await JellyfinSessionManager.shared.connectAll()
-                await PlexSessionManager.shared.connectAll()
+                if let plexOperation { await PlexSessionManager.shared.connectAll(operation: plexOperation) }
             }
         }
         .onChange(of: scenePhase) { _, phase in

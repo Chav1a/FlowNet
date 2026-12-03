@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PlexSettingsSection: View {
     let accentColor: Color
+    let profileID: String
 
     @ObservedObject private var serverStore = PlexServerStore.shared
     @ObservedObject private var sessionManager = PlexSessionManager.shared
@@ -9,6 +10,7 @@ struct PlexSettingsSection: View {
     @State private var isChoosingHomeUser = false
     @State private var syncingServer: PlexServerConfig?
     @State private var refreshError: String?
+    @State private var removalFailed = false
     @AppStorage(SettingsKey.plexLocalRowEnabled) private var showsOnHome = true
 
     private var statusTitle: String {
@@ -63,11 +65,13 @@ struct PlexSettingsSection: View {
                     value: "",
                     accentColor: accentColor
                 ) {
+                    guard let operation = serverStore.operation(for: profileID) else { return }
                     Task {
                         do {
-                            try await sessionManager.refreshServers()
+                            try await sessionManager.refreshServers(operation: operation)
                             refreshError = nil
-                            await sessionManager.connectAll(autoSync: false)
+                            await sessionManager.connectAll(operation: operation, autoSync: false)
+                        } catch is CancellationError {
                         } catch {
                             refreshError = error.localizedDescription
                         }
@@ -90,12 +94,20 @@ struct PlexSettingsSection: View {
                         accentColor: accentColor,
                         connectionState: sessionManager.connectionState(for: server.id),
                         syncState: sessionManager.syncState(for: server.id),
-                        onConnect: { Task { await sessionManager.connect(server) } },
-                        onDisconnect: { sessionManager.disconnect(server) },
+                        onConnect: {
+                            guard let operation = serverStore.operation(for: profileID) else { return }
+                            Task { await sessionManager.connect(server, operation: operation) }
+                        },
+                        onDisconnect: {
+                            guard let operation = serverStore.operation(for: profileID) else { return }
+                            sessionManager.disconnect(server, operation: operation)
+                        },
                         onSync: { syncingServer = server },
                         onDelete: {
-                            sessionManager.disconnect(server)
-                            serverStore.remove(server.id)
+                            guard let operation = serverStore.operation(for: profileID) else { return }
+                            Task {
+                                removalFailed = !(await sessionManager.remove(server, operation: operation))
+                            }
                         }
                     )
                 }
@@ -106,7 +118,10 @@ struct PlexSettingsSection: View {
                     value: "",
                     accentColor: accentColor
                 ) {
-                    sessionManager.signOut()
+                    guard let operation = serverStore.operation(for: profileID) else { return }
+                    Task {
+                        removalFailed = !(await sessionManager.signOut(operation: operation))
+                    }
                 }
             } else {
                 SettingsActionRow(
@@ -119,17 +134,26 @@ struct PlexSettingsSection: View {
                 }
             }
         }
+        .alert(L10n.string("plex_remove_error", fallback: "Could not remove the Plex data. Please try again."), isPresented: $removalFailed) {
+            Button(L10n.string("action_ok", fallback: "OK"), role: .cancel) {}
+        }
         .sheet(isPresented: $isSigningIn) {
-            PlexSignInSheet(accentColor: accentColor)
-                .modifier(ClearPresentationBackgroundIfAvailable())
+            if let operation = serverStore.operation(for: profileID) {
+                PlexSignInSheet(accentColor: accentColor, operation: operation)
+                    .modifier(ClearPresentationBackgroundIfAvailable())
+            }
         }
         .sheet(isPresented: $isChoosingHomeUser) {
-            PlexHomeUserSheet(accentColor: accentColor)
-                .modifier(ClearPresentationBackgroundIfAvailable())
+            if let operation = serverStore.operation(for: profileID) {
+                PlexHomeUserSheet(accentColor: accentColor, operation: operation)
+                    .modifier(ClearPresentationBackgroundIfAvailable())
+            }
         }
         .sheet(item: $syncingServer) { server in
-            PlexLibrarySelectionSheet(server: server, accentColor: accentColor)
-                .modifier(ClearPresentationBackgroundIfAvailable())
+            if let operation = serverStore.operation(for: profileID) {
+                PlexLibrarySelectionSheet(server: server, accentColor: accentColor, operation: operation)
+                    .modifier(ClearPresentationBackgroundIfAvailable())
+            }
         }
     }
 }
@@ -228,6 +252,7 @@ private struct PlexServerRow: View {
 /// Shows a plex.tv/link code and waits for it to be entered on another device.
 private struct PlexSignInSheet: View {
     let accentColor: Color
+    let operation: PlexServerStore.Operation
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.amoled) private var amoled = false
@@ -294,6 +319,8 @@ private struct PlexSignInSheet: View {
         task?.cancel()
         pin = nil
         status = nil
+        let manager = PlexSessionManager.shared
+        guard let request = manager.beginAuthentication(operation: operation) else { return }
         task = Task { @MainActor in
             do {
                 let created = try await PlexClient.createPin()
@@ -306,7 +333,7 @@ private struct PlexSignInSheet: View {
                     guard let token = try? await PlexClient.checkPin(created) else { continue }
                     status = L10n.string("plex_finding_servers", fallback: "Signed in. Finding your servers…")
                     let name = (try? await PlexClient.accountName(token: token)) ?? "Plex"
-                    try await PlexSessionManager.shared.signedIn(name: name, token: token)
+                    try await manager.signedIn(name: name, token: token, operation: operation, request: request)
                     dismiss()
                     return
                 }
@@ -324,6 +351,7 @@ private struct PlexSignInSheet: View {
 /// Choose which member of the Plex Home to watch as.
 private struct PlexHomeUserSheet: View {
     let accentColor: Color
+    let operation: PlexServerStore.Operation
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.amoled) private var amoled = false
@@ -386,7 +414,7 @@ private struct PlexHomeUserSheet: View {
         }
         .task {
             do {
-                users = try await PlexSessionManager.shared.homeUsers()
+                users = try await PlexSessionManager.shared.homeUsers(operation: operation)
             } catch {
                 message = error.localizedDescription
             }
@@ -399,12 +427,15 @@ private struct PlexHomeUserSheet: View {
             message = L10n.string("plex_home_pin_needed", fallback: "Enter this user's PIN above first.")
             return
         }
+        let manager = PlexSessionManager.shared
+        guard let request = manager.beginAuthentication(operation: operation) else { return }
+        let selectedPIN = user.isProtected ? pin : nil
         isWorking = true
         message = L10n.string("plex_home_switching", fallback: "Switching user…")
         Task { @MainActor in
             defer { isWorking = false }
             do {
-                try await PlexSessionManager.shared.switchHomeUser(user, pin: user.isProtected ? pin : nil)
+                try await manager.switchHomeUser(user, pin: selectedPIN, operation: operation, request: request)
                 dismiss()
             } catch {
                 message = error.localizedDescription
@@ -417,6 +448,7 @@ private struct PlexHomeUserSheet: View {
 private struct PlexLibrarySelectionSheet: View {
     let server: PlexServerConfig
     let accentColor: Color
+    let operation: PlexServerStore.Operation
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.amoled) private var amoled = false
@@ -426,9 +458,15 @@ private struct PlexLibrarySelectionSheet: View {
     @State private var selectedLibraryIDs: Set<String>
     @State private var syncAutomatically: Bool
 
-    init(server: PlexServerConfig, accentColor: Color) {
+    @State private var savedSelection: [String]
+    @State private var savedAutomatic: Bool
+
+    init(server: PlexServerConfig, accentColor: Color, operation: PlexServerStore.Operation) {
         self.server = server
         self.accentColor = accentColor
+        self.operation = operation
+        _savedSelection = State(initialValue: server.selectedLibraryIDs)
+        _savedAutomatic = State(initialValue: server.syncAutomatically)
         _selectedLibraryIDs = State(initialValue: Set(server.selectedLibraryIDs))
         _syncAutomatically = State(initialValue: server.syncAutomatically)
     }
@@ -497,11 +535,16 @@ private struct PlexLibrarySelectionSheet: View {
                             isPrimary: true,
                             enabled: !selectedLibraryIDs.isEmpty && !isSyncing
                         ) {
-                            var updated = PlexServerStore.shared.server(id: server.id) ?? server
-                            updated.selectedLibraryIDs = Array(selectedLibraryIDs)
-                            updated.syncAutomatically = syncAutomatically
-                            PlexServerStore.shared.upsert(updated)
-                            sessionManager.sync(updated, force: true)
+                            let saved = serverStore.updateServer(server.id, operation: operation) { current in
+                                guard current.selectedLibraryIDs == savedSelection, current.syncAutomatically == savedAutomatic else { return false }
+                                current.selectedLibraryIDs = Array(selectedLibraryIDs).sorted()
+                                current.syncAutomatically = syncAutomatically
+                                return true
+                            }
+                            guard saved, let updated = serverStore.server(id: server.id) else { return }
+                            savedSelection = updated.selectedLibraryIDs
+                            savedAutomatic = updated.syncAutomatically
+                            sessionManager.sync(updated, force: true, operation: operation)
                         }
                     }
                     .focusSection()

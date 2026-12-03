@@ -323,7 +323,12 @@ final class PlexLibraryIndex: ObservableObject {
     }
 
     /// Replaces a server's states (after a full sync) or merges newer ones in.
-    func setWatchStates(_ states: [String: PlexWatchState], forServerID serverID: String, merging: Bool) {
+    func setWatchStates(
+        _ states: [String: PlexWatchState], forServerID serverID: String, merging: Bool,
+        profileID: String? = ProfileSettings.activeProfileID
+    ) {
+        guard ProfileSettings.activeProfileID == profileID, !ProfileRetirement.isRetired(profileID) else { return }
+        let watchStateKey = Self.watchStateKey
         var updated = watchStatesByServerID
         if merging {
             updated[serverID, default: [:]].merge(states) { _, new in new }
@@ -333,11 +338,9 @@ final class PlexLibraryIndex: ObservableObject {
         guard updated != watchStatesByServerID else { return }
         watchStatesByServerID = updated
         PlexWatched.rebuild(titles: titlesByServerID, states: updated)
-        let watchStateKey = Self.watchStateKey
-        let owner = ProfileSettings.activeProfileID
         Self.writeQueue.async {
             if let data = try? JSONEncoder().encode(updated) {
-                _ = LargePayloadStore.write(data, key: watchStateKey, directory: Self.storageDirectoryName, owner: owner)
+                _ = LargePayloadStore.write(data, key: watchStateKey, directory: Self.storageDirectoryName, owner: profileID)
             }
         }
         NotificationCenter.default.post(name: Self.watchStateChangedNotification, object: nil)
@@ -528,18 +531,23 @@ final class PlexLibraryIndex: ObservableObject {
     /// the main actor, then shows the new titles. One file per library keeps
     /// the memory a save needs to that of the largest library, and the main
     /// actor stays free while a large library is written.
-    func replace(titles: [PlexIndexedTitle], forServerID serverID: String) async throws {
+    func replace(
+        titles: [PlexIndexedTitle], forServerID serverID: String, profileID: String? = ProfileSettings.activeProfileID
+    ) async throws {
+        guard ProfileSettings.activeProfileID == profileID, !ProfileRetirement.isRetired(profileID) else { throw CancellationError() }
         let existingTitles = titlesByServerID[serverID] ?? []
         let onDisk = savedLibraryIDs[serverID] ?? []
         let prefix = Self.storagePrefix
-        let owner = ProfileSettings.activeProfileID
+        let owner = profileID
         let removal = removals[serverID, default: 0]
         let (saved, order) = await Self.onWriteQueue {
             let previous = Dictionary(grouping: existingTitles, by: \.libraryID)
             let libraries = Self.groupedByLibrary(titles)
             let changed = libraries.filter { !onDisk.contains($0.libraryID) || previous[$0.libraryID] != $0.titles }
             let order = libraries.map(\.libraryID)
-            let saved = Self.writeServer(serverID, changed: changed, order: order, prefix: prefix, owner: owner)
+            let saved = ProfileRetirement.commit(owner: owner) {
+                Self.writeServer(serverID, changed: changed, order: order, prefix: prefix, owner: owner)
+            } undo: {}
             return (saved, order)
         }
         // The server was removed or the profile changed while this was
@@ -558,37 +566,78 @@ final class PlexLibraryIndex: ObservableObject {
         NotificationCenter.default.post(name: Self.changedNotification, object: nil)
     }
 
-    func removeAll(forServerID serverID: String) {
+    func removeAll(
+        forServerID serverID: String, profileID: String? = ProfileSettings.activeProfileID,
+        completion: (@MainActor @Sendable (Bool) -> Void)? = nil
+    ) {
+        guard ProfileSettings.activeProfileID == profileID else {
+            completion?(false)
+            return
+        }
+        var scheduled = false
+        ProfileRetirement.commit(owner: profileID) {
+            scheduled = removeServerIndex(forServerID: serverID, profileID: profileID, completion: completion)
+            return scheduled
+        } undo: {}
+        if !scheduled { completion?(false) }
+    }
+
+    private func removeServerIndex(
+        forServerID serverID: String, profileID: String?, completion: (@MainActor @Sendable (Bool) -> Void)?
+    ) -> Bool {
+        let prefix = Self.storagePrefix
+        let watchStateKey = Self.watchStateKey
+        let rememberedKey = Self.rememberedKey
         for key in Array(lookedUpTitles.keys) {
             lookedUpTitles[key]?.removeAll { $0.serverID == serverID }
         }
         for key in Array(lookupTimes.keys) {
             lookupTimes[key] = lookupTimes[key]?.filter { !$0.key.hasPrefix("\(serverID)|") }
         }
-        if rememberedItems.contains(where: { $0.serverID == serverID }) {
-            rememberedItems.removeAll { $0.serverID == serverID }
-            persistRememberedItems()
+        let remembered = rememberedItems.filter { $0.serverID != serverID }
+        if remembered.count != rememberedItems.count {
+            guard let data = try? JSONEncoder().encode(remembered),
+                  LargePayloadStore.write(data, key: rememberedKey, directory: Self.storageDirectoryName, owner: profileID)
+            else { return false }
+            rememberedItems = remembered
         }
-        if watchStatesByServerID[serverID] != nil {
-            var states = watchStatesByServerID
-            states.removeValue(forKey: serverID)
-            watchStatesByServerID = states
-            if let data = try? JSONEncoder().encode(states) {
-                _ = LargePayloadStore.write(data, key: Self.watchStateKey, directory: Self.storageDirectoryName)
-            }
-        }
+        watchStatesByServerID.removeValue(forKey: serverID)
         // Deleted from disk even when nothing is in memory: a sync may be
         // writing the server's first titles right now.
         removals[serverID, default: 0] += 1
         savedLibraryIDs[serverID] = nil
-        let prefix = Self.storagePrefix
-        let owner = ProfileSettings.activeProfileID
-        Self.writeQueue.async { _ = Self.writeServer(serverID, changed: [], order: [], prefix: prefix, owner: owner) }
+        Self.writeQueue.async {
+            let erased = ProfileRetirement.commit(owner: profileID) {
+                guard !serverID.contains("|"),
+                      let keys = LargePayloadStore.keysIfReadable(directory: Self.storageDirectoryName),
+                      !keys.contains(Self.manifestKey(prefix: prefix)) || Self.readManifest(prefix: prefix) != nil
+                else { return false }
+                if keys.contains(watchStateKey) {
+                    guard let bytes = LargePayloadStore.read(key: watchStateKey, directory: Self.storageDirectoryName),
+                          var states = try? JSONDecoder().decode([String: [String: PlexWatchState]].self, from: bytes)
+                    else { return false }
+                    if states.removeValue(forKey: serverID) != nil {
+                        guard let data = try? JSONEncoder().encode(states),
+                              LargePayloadStore.write(data, key: watchStateKey, directory: Self.storageDirectoryName, owner: profileID)
+                        else { return false }
+                    }
+                }
+                let libraryPrefix = Self.libraryKey(prefix: prefix, serverID: serverID, libraryID: "")
+                let owned = keys.filter { $0.hasPrefix(libraryPrefix) }
+                guard Self.writeServer(serverID, changed: [], order: [], prefix: prefix, owner: profileID) else { return false }
+                for key in owned { LargePayloadStore.remove(key: key, directory: Self.storageDirectoryName) }
+                return LargePayloadStore.keysIfReadable(directory: Self.storageDirectoryName)?
+                    .contains(where: { $0.hasPrefix(libraryPrefix) }) == false
+            } undo: {}
+            if let completion { Task { @MainActor in completion(erased) } }
+        }
         var updated = titlesByServerID
-        guard updated.removeValue(forKey: serverID) != nil else { return }
-        titlesByServerID = updated
-        PlexWatched.rebuild(titles: updated, states: watchStatesByServerID)
-        NotificationCenter.default.post(name: Self.changedNotification, object: nil)
+        if updated.removeValue(forKey: serverID) != nil {
+            titlesByServerID = updated
+            PlexWatched.rebuild(titles: updated, states: watchStatesByServerID)
+            NotificationCenter.default.post(name: Self.changedNotification, object: nil)
+        }
+        return true
     }
 
     /// Fork (FlowNet TV): read by `ProfileDataEraser` to remove a deleted profile's files.

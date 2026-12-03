@@ -6,6 +6,9 @@ import XCTest
 final class PlexPlaybackSyncTests: XCTestCase {
     private let serverID = "test-plex-server"
     private let partPath = "/library/parts/9/1/file.mkv"
+    private let testProfileID = "plex-playback-\(UUID().uuidString)"
+    private var previousProfileID: String?
+    private var wasPrimary = false
     private var sync: PlexPlaybackSync!
     private var sent: [(state: PlexClient.TimelineState, timeMs: Int64)] = []
     private var clock = Date(timeIntervalSince1970: 1_700_000_000)
@@ -13,7 +16,20 @@ final class PlexPlaybackSyncTests: XCTestCase {
     private var storedLink: String { "http://10.0.0.5:32400\(partPath)?X-Plex-Token=old" }
 
     override func setUp() async throws {
-        PlexServerStore.shared.upsert(PlexServerConfig(id: serverID, displayName: "Test", baseURLString: "http://192.168.1.10:32400"))
+        previousProfileID = ProfileSettings.activeProfileID
+        wasPrimary = ProfileSettings.isPrimaryProfileStore(ProfileSettings.current)
+        ProfileSettings.setActiveProfile(testProfileID, isPrimary: false)
+        let store = PlexServerStore.shared
+        store.reload()
+        PlexLibraryIndex.shared.reload()
+        let owner = try XCTUnwrap(store.operation(for: testProfileID))
+        let discovery = try XCTUnwrap(store.beginDiscovery(for: owner))
+        let resource = PlexResource(name: "Test", clientIdentifier: serverID, accessToken: nil, isOwned: true, connections: [])
+        XCTAssertTrue(store.merge([resource], operation: owner, discovery: discovery))
+        XCTAssertTrue(store.updateServer(serverID, operation: owner) {
+            $0.baseURLString = "http://192.168.1.10:32400"
+            return true
+        })
         let item = PlexIndexedItem(ratingKey: "101", partKey: partPath, container: "mkv", size: 1, durationMs: 600_000, season: 1, episode: 1)
         let title = PlexIndexedTitle(
             contentId: "plex-\(serverID)-50", serverID: serverID, libraryID: "4", libraryName: "TV", ratingKey: "50",
@@ -30,7 +46,17 @@ final class PlexPlaybackSyncTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        PlexServerStore.shared.remove(serverID)
+        PlexLibraryIndex.shared.removeAll(forServerID: serverID, profileID: testProfileID)
+        PlexLibraryIndex.waitForPendingWrites()
+        UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(testProfileID)")
+        let directory = PlexLibraryIndex.storageDirectoryName
+        for key in LargePayloadStore.keys(directory: directory) where ProfileDataEraser.payloadKey(key, belongsTo: testProfileID) {
+            LargePayloadStore.remove(key: key, directory: directory)
+        }
+        if let previousProfileID { ProfileSettings.setActiveProfile(previousProfileID, isPrimary: wasPrimary) }
+        else { ProfileSettings.clearActiveProfile() }
+        PlexServerStore.shared.reload()
+        PlexLibraryIndex.shared.reload()
     }
 
     func testStoredLinkIsRecognisedAndPointedAtTheCurrentAddressWithoutAToken() {
