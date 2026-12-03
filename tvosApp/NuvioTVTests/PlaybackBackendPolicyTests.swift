@@ -2084,7 +2084,8 @@ final class PlaybackBackendPolicyTests: XCTestCase {
             model: "empty-cue-test",
             targetLanguage: "Norwegian",
             autoSelect: true,
-            stripHearingImpaired: true
+            stripHearingImpaired: true,
+            profileScope: "default"
         )
 
         state.update(sourceText: "", settings: settings)
@@ -2145,7 +2146,8 @@ final class PlaybackBackendPolicyTests: XCTestCase {
             model: model,
             targetLanguage: "Norwegian",
             autoSelect: true,
-            stripHearingImpaired: true
+            stripHearingImpaired: true,
+            profileScope: "default"
         )
     }
 

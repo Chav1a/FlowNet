@@ -53,6 +53,8 @@ enum ProfileDataEraser {
               ProfileRetirement.beginSweep(id, whenDrained: { scheduleAfterDrain(id) }) else { return }
         defer { ProfileRetirement.endSweep(id) }
         eraseStores(profileID: id, keychain: keychain, continueWatchingFileManager: continueWatchingFileManager)
+        // The synchronous deletion path can start eviction, but only the verified sweep clears pending.
+        Task { await AISubtitleTranslationCache.shared.removeAll(profileScope: id) }
     }
 
     private static func eraseStores(profileID id: String, keychain: Keychain, continueWatchingFileManager: FileManager) {
@@ -69,6 +71,7 @@ enum ProfileDataEraser {
         ProfileAccountLogins.remove(for: id)
         removeKeychainItems(profileID: id, keychain: keychain)
         PlexCredentialStore.forgetCachedValues()
+        AISubtitleKeyStore.forgetCachedValues(profileScope: id)
         // Media servers' synced libraries and indexes, interrupted Jellyfin syncs, stream memory.
         RemoteLibraryStore.clearAll(for: id)
         guard removeJellyfinSyncCheckpoints(profileID: id) else { return }
@@ -82,11 +85,12 @@ enum ProfileDataEraser {
     static func sweepRetiredProfiles(keychain: Keychain = .system,
                                      payloadKeys: (String) -> Set<String>? = LargePayloadStore.keysIfReadable,
                                      settingsDomain: (String) -> [String: Any]? = ProfileDataEraser.settingsDomain,
-                                     continueWatchingFileManager: FileManager = .default) async {
+                                     continueWatchingFileManager: FileManager = .default,
+                                     subtitleCache: AISubtitleTranslationCache = .shared) async {
         for id in ProfileRetirement.pendingSweep() {
             guard !Task.isCancelled else { return }
             await sweep(id, keychain: keychain, payloadKeys: payloadKeys, settingsDomain: settingsDomain,
-                        continueWatchingFileManager: continueWatchingFileManager)
+                        continueWatchingFileManager: continueWatchingFileManager, subtitleCache: subtitleCache)
         }
     }
 
@@ -97,13 +101,14 @@ enum ProfileDataEraser {
     private static func sweep(_ id: String, keychain: Keychain = .system,
                               payloadKeys: (String) -> Set<String>? = LargePayloadStore.keysIfReadable,
                               settingsDomain: (String) -> [String: Any]? = ProfileDataEraser.settingsDomain,
-                              continueWatchingFileManager: FileManager = .default) async {
+                              continueWatchingFileManager: FileManager = .default,
+                              subtitleCache: AISubtitleTranslationCache = .shared) async {
         guard !Task.isCancelled, ProfileRetirement.beginSweep(id, whenDrained: { scheduleSweep(id) }) else { return }
         defer { ProfileRetirement.endSweep(id) }
 
         eraseStores(profileID: id, keychain: keychain, continueWatchingFileManager: continueWatchingFileManager)
         guard ownedKeychainItems(profileID: id, keychain: keychain)?.isEmpty == true,
-              await AISubtitleTranslationCache.shared.removeAll(profileScope: id),
+              await subtitleCache.removeAll(profileScope: id),
               !Task.isCancelled,
               ContinueWatchingStore.isProfileErased(id, fileManager: continueWatchingFileManager),
               ownedPayloads(profileID: id, keys: payloadKeys)?.isEmpty == true,

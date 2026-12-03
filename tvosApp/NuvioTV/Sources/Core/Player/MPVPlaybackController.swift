@@ -344,7 +344,7 @@ final class MPVSubtitleTranslationState: ObservableObject {
 
     private func translate(source: String, settings: AISubtitleTranslationSettings) {
         let activeSession = sessionID
-        let profileScope = ProfileSettings.activeProfileScope
+        let profileScope = settings.profileScope
         let translationRequest = requestTranslation
         let pacer = requestPacer
         isTranslating = currentSource == source

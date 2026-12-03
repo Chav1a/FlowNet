@@ -251,6 +251,148 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertEqual(AIHomeCatalogs.loadCache(profileID: sibling), siblingRows)
     }
 
+    func testSubtitleCacheWriteKeepsAdmissionUntilTheDiskOperationReturns() async {
+        let owner = profile()
+        let directory = root.appendingPathComponent("subtitle-write-drain", isDirectory: true)
+        let writing = expectation(description: "cache write reached disk I/O")
+        let drained = expectation(description: "cache write released admission")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let fileManager = PausingCacheFileManager {
+            writing.fulfill()
+            guard release.wait(timeout: .now() + 10) == .success else { throw CocoaError(.fileWriteUnknown) }
+        }
+        let cache = AISubtitleTranslationCache(directory: directory, fileManager: fileManager)
+        let write = Task.detached {
+            await cache.store("Hei", for: "Hello", targetLanguage: "Norwegian",
+                              model: "Gemini:test", stripHearingImpaired: true, profileScope: owner)
+        }
+        await fulfillment(of: [writing], timeout: 5)
+
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        let enteredSweep = ProfileRetirement.beginSweep(owner, whenDrained: { drained.fulfill() })
+        XCTAssertFalse(enteredSweep)
+        if enteredSweep { ProfileRetirement.endSweep(owner) }
+        XCTAssertFalse(ProfileRetirement.markSwept(owner))
+
+        release.signal()
+        let saved = await write.value
+        XCTAssertFalse(saved, "a write which lost its owner may not report success")
+        await fulfillment(of: [drained], timeout: 5)
+
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: memoryKeychain([]), settingsDomain: { _ in [:] },
+                                                     subtitleCache: cache)
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+    }
+
+    private final class PausingCacheFileManager: FileManager, @unchecked Sendable {
+        private let beforeWrite: @Sendable () throws -> Void
+
+        init(beforeWrite: @escaping @Sendable () throws -> Void) {
+            self.beforeWrite = beforeWrite
+            super.init()
+        }
+
+        override func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool,
+                                      attributes: [FileAttributeKey: Any]? = nil) throws {
+            try beforeWrite()
+            try super.createDirectory(at: url, withIntermediateDirectories: createIntermediates, attributes: attributes)
+        }
+    }
+
+    func testSubtitleCacheRejectsLateBatchesAndSweepVerifiesTheOwnedFileIsGone() async throws {
+        let owner = profile()
+        let sibling = profile()
+        let directory = root.appendingPathComponent("AISubtitleTranslations", isDirectory: true)
+        let cache = AISubtitleTranslationCache(directory: directory)
+        let model = "Gemini:test"
+        let saved = await cache.store("Hei", for: "Hello", targetLanguage: "Norwegian",
+                                      model: model, stripHearingImpaired: true, profileScope: owner)
+        XCTAssertTrue(saved)
+        let ownedFile = try XCTUnwrap(FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil
+        ).first)
+        let kept = await cache.store("Hallo", for: "Hello", targetLanguage: "Norwegian",
+                                     model: model, stripHearingImpaired: true, profileScope: sibling)
+        XCTAssertTrue(kept)
+
+        // Simulate an answer arriving after the translation request's owner was retired.
+        let (finishRequest, resume) = AsyncStream<Void>.makeStream()
+        let late = Task {
+            for await _ in finishRequest {
+                return await cache.store([.init(translatedText: "Ha det", source: "Goodbye")],
+                                         targetLanguage: "Norwegian", model: model,
+                                         stripHearingImpaired: true, profileScope: owner)
+            }
+            return true
+        }
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        let keychain = memoryKeychain([])
+        let failedCleanup = AISubtitleTranslationCache(
+            directory: directory, fileManager: LeavingFileInPlace(ownedFile)
+        )
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] },
+                                                     subtitleCache: failedCleanup)
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: ownedFile.path))
+
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] },
+                                                     subtitleCache: cache)
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ownedFile.path))
+
+        resume.yield(())
+        resume.finish()
+        let lateSaved = await late.value
+        XCTAssertFalse(lateSaved)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ownedFile.path))
+        let siblingText = await cache.translation(for: "Hello", targetLanguage: "Norwegian",
+                                                  model: model, stripHearingImpaired: true, profileScope: sibling)
+        XCTAssertEqual(siblingText, "Hallo")
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        XCTAssertEqual(files.count, 1)
+    }
+
+    private final class LeavingFileInPlace: FileManager, @unchecked Sendable {
+        private let path: String
+
+        init(_ url: URL) {
+            path = url.path
+            super.init()
+        }
+
+        override func removeItem(at url: URL) throws {
+            if url.path != path { try super.removeItem(at: url) }
+        }
+    }
+
+    func testSubtitleSettingsAndLegacyMigrationRejectRetiredOrUnavailableOwners() throws {
+        let owner = profile()
+        let sibling = profile()
+        let ownerStore = ProfileSettings.store(for: owner)
+        defer {
+            ProfileSettings.eraseProfile(owner)
+            ProfileSettings.eraseProfile(sibling)
+        }
+        // A legacy preference can exist even if migration cannot run.
+        ownerStore.set("legacy-key", forKey: SettingsKey.aiSubtitlesGeminiAPIKey)
+        XCTAssertTrue(AISubtitleTranslationSettings.saveOption(AISubtitleProvider.openRouter.rawValue,
+                                                               forKey: SettingsKey.aiSubtitlesProvider, profileID: sibling))
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        XCTAssertFalse(AISubtitleTranslationSettings.saveOption(true, forKey: SettingsKey.aiSubtitlesEnabled, profileID: owner))
+        XCTAssertFalse(AISubtitleKeyStore.save("late", for: .openRouter, profileScope: owner))
+        XCTAssertEqual(AISubtitleKeyStore.migrateLegacyKey(profileID: owner), "")
+        XCTAssertEqual(ownerStore.string(forKey: SettingsKey.aiSubtitlesGeminiAPIKey), "legacy-key")
+        XCTAssertEqual(AISubtitleTranslationSettings.current(profileID: sibling).provider, .openRouter)
+
+        try Data("invalid".utf8).write(to: registry)
+        ProfileRetirement.reloadForTesting()
+        XCTAssertFalse(AISubtitleTranslationSettings.saveOption(AISubtitleProvider.gemini.rawValue,
+                                                               forKey: SettingsKey.aiSubtitlesProvider, profileID: sibling))
+        XCTAssertFalse(AISubtitleKeyStore.save("late", for: .gemini, profileScope: sibling))
+        XCTAssertEqual(AISubtitleTranslationSettings.current(profileID: sibling).provider, .openRouter)
+    }
+
     func testOtherProfilesAndMainKeepWritingAndMainCanNeverBeRetired() {
         let kids = profile()
         let guest = profile()

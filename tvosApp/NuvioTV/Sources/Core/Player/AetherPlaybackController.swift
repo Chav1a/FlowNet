@@ -378,7 +378,7 @@ final class AISubtitleTranslationState: ObservableObject {
         guard batchTask == nil, !pendingCues.isEmpty else { return }
         translatingCueIDs.formUnion(pendingCues.map(\.id))
         let activeSession = sessionID
-        let profileScope = ProfileSettings.activeProfileScope
+        let profileScope = settings.profileScope
         batchTask = Task { [weak self] in
             do {
                 var translations: [Int: String] = [:]
@@ -461,7 +461,7 @@ final class AISubtitleTranslationState: ObservableObject {
         guard slots > 0 else { return }
 
         let activeSession = sessionID
-        let profileScope = ProfileSettings.activeProfileScope
+        let profileScope = settings.profileScope
         for cue in availablePriorityCues.prefix(slots) {
             translatingCueIDs.insert(cue.id)
             priorityTasks[cue.id] = Task { [weak self] in

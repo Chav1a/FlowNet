@@ -183,7 +183,9 @@ struct AdvancedSettingsView: View {
 
     private func resetSettings() {
         // Reset only the active profile's settings, not other profiles'.
-        let defaults = ProfileSettings.current
+        let profileID = ProfileSettings.activeProfileID
+        let profileScope = profileID ?? "default"
+        let defaults = ProfileSettings.store(for: profileID)
         PlaybackTimelineRecorder.setEnabled(false)
         defaults.removeObject(forKey: PlaybackTimelineRecorder.enabledKey)
         _ = ProviderCredentialStore.removeAll(in: defaults, profileScope: ProfileSettings.activeProfileScope)
@@ -192,12 +194,14 @@ struct AdvancedSettingsView: View {
             .filter {
                 !SettingsKey.syncedViaAddonRPC.contains($0)
                     && !ProviderCredentialStore.keys.contains($0)
+                    && !AISubtitleTranslationSettings.optionKeys.contains($0)
             }
             .forEach { defaults.removeObject(forKey: $0) }
         ProfileSettings.resetTrailerSoundPreference(in: defaults)
         defaults.removeObject(forKey: SettingsKey.homeCatalogDisabledAddonIDs)
         defaults.removeObject(forKey: SettingsKey.homeCatalogDisabledAddonNames)
-        AISubtitleKeyStore.remove()
-        Task { await AISubtitleTranslationCache.shared.removeAll(profileScope: ProfileSettings.activeProfileScope) }
+        AISubtitleTranslationSettings.resetOptions(profileID: profileID)
+        AISubtitleKeyStore.remove(profileScope: profileScope)
+        Task { await AISubtitleTranslationCache.shared.clear(profileScope: profileScope) }
     }
 }

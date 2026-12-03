@@ -71,76 +71,71 @@ enum AISubtitleKeyStore {
         lock.lock(); cachedValues.removeAll(); missingAccounts.removeAll(); lock.unlock()
     }
 
-    static func apiKey(
-        for provider: AISubtitleProvider,
-        defaults: UserDefaults = ProfileSettings.current
-    ) -> String {
-        let scope = ProfileSettings.activeProfileScope
-        if provider == .gemini {
-            return migrateLegacyKey(from: defaults, profileScope: scope)
-        }
-        return read(for: provider, profileScope: scope) ?? ""
+    static func apiKey(for provider: AISubtitleProvider, profileID: String?) -> String {
+        if provider == .gemini { return migrateLegacyKey(profileID: profileID) }
+        return read(for: provider, profileScope: profileID ?? "default") ?? ""
     }
 
-    /// Moves a legacy UserDefaults key into the named Keychain namespace. This
-    /// is internal so profile activation can migrate the pre-profile store
-    /// before its value is intentionally excluded from settings copies.
+    /// Moves a legacy preference to the same owner's Keychain before removing the preference.
     @discardableResult
-    static func migrateLegacyKey(from defaults: UserDefaults, profileScope: String) -> String {
-        if let secureKey = read(for: .gemini, profileScope: profileScope) {
-            if defaults.object(forKey: SettingsKey.aiSubtitlesGeminiAPIKey) != nil {
-                defaults.removeObject(forKey: SettingsKey.aiSubtitlesGeminiAPIKey)
+    static func migrateLegacyKey(profileID: String?) -> String {
+        let scope = profileID ?? "default"
+        let defaults = ProfileSettings.store(for: profileID)
+        let key = SettingsKey.aiSubtitlesGeminiAPIKey
+        guard defaults.object(forKey: key) != nil else {
+            return read(for: .gemini, profileScope: scope) ?? ""
+        }
+
+        var migrated = ""
+        let kept = ProfileRetirement.commit(owner: scope) {
+            if let secureKey = readKey(for: .gemini, profileScope: scope) {
+                migrated = secureKey
+            } else {
+                let legacyKey = (defaults.string(forKey: key) ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !legacyKey.isEmpty, write(legacyKey, for: .gemini, profileScope: scope) else { return false }
+                migrated = legacyKey
             }
-            return secureKey
+            defaults.removeObject(forKey: key)
+            return true
+        } undo: {
+            forgetCachedValues(profileScope: scope)
         }
-        let legacyKey = (defaults.string(forKey: SettingsKey.aiSubtitlesGeminiAPIKey) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !legacyKey.isEmpty else { return "" }
-        guard save(legacyKey, for: .gemini, profileScope: profileScope) else { return "" }
-        defaults.removeObject(forKey: SettingsKey.aiSubtitlesGeminiAPIKey)
-        return legacyKey
+        return kept ? migrated : ""
     }
 
     @discardableResult
-    static func save(
-        _ key: String,
-        for provider: AISubtitleProvider,
-        profileScope: String = ProfileSettings.activeProfileScope
-    ) -> Bool {
+    static func save(_ key: String, for provider: AISubtitleProvider, profileScope: String) -> Bool {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            return remove(for: provider, profileScope: profileScope)
+        return ProfileRetirement.commit(owner: profileScope) {
+            if trimmed.isEmpty { return delete(for: provider, profileScope: profileScope) }
+            return write(trimmed, for: provider, profileScope: profileScope)
+        } undo: {
+            forgetCachedValues(profileScope: profileScope)
         }
+    }
 
+    private static func write(_ key: String, for provider: AISubtitleProvider, profileScope: String) -> Bool {
         let account = accountKey(for: provider, profileScope: profileScope)
-        let data = Data(trimmed.utf8)
-        var addQuery = keychainQuery(for: provider, profileScope: profileScope)
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        addQuery[kSecValueData as String] = data
-        let status = SecItemAdd(addQuery as CFDictionary, nil)
-        let succeeded: Bool
-        if status == errSecDuplicateItem {
-            succeeded = SecItemUpdate(
-                keychainQuery(for: provider, profileScope: profileScope) as CFDictionary,
-                [kSecValueData as String: data] as CFDictionary
-            ) == errSecSuccess
-        } else {
-            succeeded = status == errSecSuccess
-        }
+        let data = Data(key.utf8)
+        let query = keychainQuery(for: provider, profileScope: profileScope)
+        var add = query
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        add[kSecValueData as String] = data
+        let status = SecItemAdd(add as CFDictionary, nil)
+        let succeeded = status == errSecDuplicateItem
+            ? SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecSuccess
+            : status == errSecSuccess
         if succeeded {
             lock.withLock {
-                cachedValues[account] = trimmed
+                cachedValues[account] = key
                 missingAccounts.remove(account)
             }
         }
         return succeeded
     }
 
-    @discardableResult
-    static func remove(
-        for provider: AISubtitleProvider,
-        profileScope: String = ProfileSettings.activeProfileScope
-    ) -> Bool {
+    private static func delete(for provider: AISubtitleProvider, profileScope: String) -> Bool {
         let account = accountKey(for: provider, profileScope: profileScope)
         let status = SecItemDelete(keychainQuery(for: provider, profileScope: profileScope) as CFDictionary)
         let succeeded = status == errSecSuccess || status == errSecItemNotFound
@@ -154,9 +149,23 @@ enum AISubtitleKeyStore {
     }
 
     @discardableResult
-    static func remove(profileScope: String = ProfileSettings.activeProfileScope) -> Bool {
-        AISubtitleProvider.allCases.reduce(true) { result, provider in
-            remove(for: provider, profileScope: profileScope) && result
+    static func remove(profileScope: String) -> Bool {
+        ProfileRetirement.commit(owner: profileScope) {
+            AISubtitleProvider.allCases.reduce(true) { result, provider in
+                delete(for: provider, profileScope: profileScope) && result
+            }
+        } undo: {
+            forgetCachedValues(profileScope: profileScope)
+        }
+    }
+
+    static func forgetCachedValues(profileScope: String) {
+        lock.withLock {
+            for provider in AISubtitleProvider.allCases {
+                let account = accountKey(for: provider, profileScope: profileScope)
+                cachedValues.removeValue(forKey: account)
+                missingAccounts.remove(account)
+            }
         }
     }
 
@@ -165,6 +174,17 @@ enum AISubtitleKeyStore {
     }
 
     static func read(for provider: AISubtitleProvider, profileScope: String) -> String? {
+        var value: String?
+        let available = ProfileRetirement.commit(owner: profileScope) {
+            value = readKey(for: provider, profileScope: profileScope)
+            return true
+        } undo: {
+            forgetCachedValues(profileScope: profileScope)
+        }
+        return available ? value : nil
+    }
+
+    private static func readKey(for provider: AISubtitleProvider, profileScope: String) -> String? {
         let account = accountKey(for: provider, profileScope: profileScope)
         if let cached = lock.withLock({ () -> String?? in
             if let value = cachedValues[account] { return .some(value) }
@@ -236,7 +256,33 @@ struct AISubtitleTranslationSettings: Equatable {
     let autoSelect: Bool
     let stripHearingImpaired: Bool
 
-    static func current(defaults: UserDefaults = ProfileSettings.current) -> Self {
+    let profileScope: String
+
+    static let optionKeys: Set<String> = [
+        SettingsKey.aiSubtitlesEnabled, SettingsKey.aiSubtitlesProvider, SettingsKey.aiSubtitlesGeminiAPIKey,
+        SettingsKey.aiSubtitlesGeminiModel, SettingsKey.aiSubtitlesOpenRouterModel,
+        SettingsKey.aiSubtitlesTargetLanguage, SettingsKey.aiSubtitlesAutoSelect, SettingsKey.aiSubtitlesStripHearingImpaired,
+    ]
+
+    @discardableResult
+    static func saveOption(_ value: Any, forKey key: String, profileID: String?) -> Bool {
+        guard optionKeys.contains(key), key != SettingsKey.aiSubtitlesGeminiAPIKey else { return false }
+        return ProfileRetirement.commit(owner: profileID ?? "default") {
+            ProfileSettings.store(for: profileID).set(value, forKey: key)
+            return true
+        } undo: {}
+    }
+
+    static func resetOptions(profileID: String?) {
+        ProfileRetirement.commit(owner: profileID ?? "default") {
+            let defaults = ProfileSettings.store(for: profileID)
+            for key in optionKeys { defaults.removeObject(forKey: key) }
+            return true
+        } undo: {}
+    }
+
+    static func current(profileID: String? = ProfileSettings.activeProfileID) -> Self {
+        let defaults = ProfileSettings.store(for: profileID)
         let preferredLanguage = SubtitleLanguagePreferences.orderedFromDefaults(defaults: defaults).first
             ?? SubtitleLanguagePreferences.preferredAudioLanguage(defaults: defaults)
             ?? "English"
@@ -254,11 +300,12 @@ struct AISubtitleTranslationSettings: Equatable {
         return Self(
             isEnabled: defaults.bool(forKey: SettingsKey.aiSubtitlesEnabled),
             provider: provider,
-            apiKey: AISubtitleKeyStore.apiKey(for: provider, defaults: defaults),
+            apiKey: AISubtitleKeyStore.apiKey(for: provider, profileID: profileID),
             model: model,
             targetLanguage: configuredTarget == "Preferred Subtitle" ? preferredLanguage : configuredTarget,
             autoSelect: defaults.object(forKey: SettingsKey.aiSubtitlesAutoSelect) as? Bool ?? true,
-            stripHearingImpaired: defaults.object(forKey: SettingsKey.aiSubtitlesStripHearingImpaired) as? Bool ?? true
+            stripHearingImpaired: defaults.object(forKey: SettingsKey.aiSubtitlesStripHearingImpaired) as? Bool ?? true,
+            profileScope: profileID ?? "default"
         )
     }
 

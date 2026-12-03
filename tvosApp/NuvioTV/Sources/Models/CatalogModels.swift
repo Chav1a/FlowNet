@@ -13094,7 +13094,7 @@ enum ProfileSettings {
         _ = SimklAuthStore.state(in: suite, profileScope: id, tokenStorage: SimklKeychainTokenStorage())
         _ = WeTrakrAuthStore.state(in: suite, profileScope: id, tokenStorage: WeTrakrKeychainTokenStorage())
         migrateTrailerSoundIfNeeded(in: suite)
-        AISubtitleKeyStore.migrateLegacyKey(from: suite, profileScope: id)
+        AISubtitleKeyStore.migrateLegacyKey(profileID: id)
         // Must run after `current` is pointed at the profile, and after the
         // watch-state stores have been scoped, because it inspects this
         // profile's Trakt/Simkl credentials.
@@ -13189,8 +13189,6 @@ enum ProfileSettings {
         SimklAuthStore.clearAuth(profileScope: id, store: profileDefaults, tokenStorage: SimklKeychainTokenStorage())
         WeTrakrAuthStore.clearAuth(profileScope: id, store: profileDefaults, tokenStorage: WeTrakrKeychainTokenStorage())
         MdbListAuthStore.clearAuth(profileScope: id, store: profileDefaults, tokenStorage: MdbListKeychainTokenStorage())
-        AISubtitleKeyStore.remove(profileScope: id)
-        Task { await AISubtitleTranslationCache.shared.removeAll(profileScope: id) }
         StreamBadgeSettingsStore.removeRules(for: id)
         AniListAccount.removeLogin(for: id)
         MALKeychain.remove(for: id)

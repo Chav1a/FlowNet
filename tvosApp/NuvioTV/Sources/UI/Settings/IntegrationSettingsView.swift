@@ -594,7 +594,8 @@ struct IntegrationSettingsView: View {
             RemoteTrackingState.normalizeLibrarySource()
         }
         .sheet(isPresented: $showingAISubtitleOptions) {
-            AISubtitleOptionsSheet(accentColor: accentColor)
+            AISubtitleOptionsSheet(accentColor: accentColor, profileID: profileID)
+                .defaultAppStorage(profileStore)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .sheet(isPresented: $showingSurpriseMeOptions) {
@@ -890,7 +891,7 @@ struct IntegrationSettingsView: View {
     }
 
     private var aiSubtitlesHasApiKey: Bool {
-        !AISubtitleTranslationSettings.current().apiKey.isEmpty
+        !AISubtitleTranslationSettings.current(profileID: profileID).apiKey.isEmpty
     }
 
     private var traktCredentialsReady: Bool {
