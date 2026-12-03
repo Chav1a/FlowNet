@@ -90,28 +90,6 @@ enum ProfileDataEraser {
         UserDefaults.standard.persistentDomain(forName: "nuvio.tv.profile.settings.\(id)")
     }
 
-    /// At launch, once the profile list was read successfully: profiles whose settings suite is
-    /// still on this Apple TV but that aren't listed are a deletion the app didn't finish
-    /// recording. They are retired and erased. Main is never touched. Returns their ids.
-    @discardableResult
-    static func eraseOrphanedProfiles(liveProfileIDs: Set<String>, preferencesDirectory: URL? = nil) -> [String] {
-        let directory = preferencesDirectory ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-            .appendingPathComponent("Library/Preferences", isDirectory: true)
-        let prefix = "nuvio.tv.profile.settings."
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        let orphans = names.compactMap { name -> String? in
-            guard name.hasPrefix(prefix), name.hasSuffix(".plist") else { return nil }
-            let id = String(name.dropFirst(prefix.count).dropLast(".plist".count))
-            guard !id.isEmpty, !id.contains("."), id != Profile.mainID, id != "default",
-                  !liveProfileIDs.contains(id) else { return nil }
-            return id
-        }
-        for id in orphans {
-            erase(profileID: id)
-        }
-        return orphans.sorted()
-    }
-
     /// Whether `key` is one of the profile's payload files, by its exact format (never by a
     /// substring: another key could contain the id).
     static func payloadKey(_ key: String, belongsTo id: String) -> Bool {

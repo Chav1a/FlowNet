@@ -259,28 +259,23 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         ProfileRetirement.reloadForTesting()
 
         XCTAssertEqual(try manager.getProfiles().map(\.id), [guest.id])
-        XCTAssertEqual(manager.listedProfileIDsIfReadable(), [guest.id], "the list was saved again without it")
+        XCTAssertEqual(try manager.getProfiles().map(\.id), [guest.id])
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids.id], "and its data is erased at launch")
     }
 
-    func testOrphanedProfileSettingsAreErasedButListedProfilesAndMainStay() throws {
-        let preferences = root.appendingPathComponent("Preferences")
-        try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
-        let orphan = profile()
-        let listed = profile()
-        for id in [orphan, listed, Profile.mainID, "default"] {
-            FileManager.default.createFile(atPath: preferences.appendingPathComponent("nuvio.tv.profile.settings.\(id).plist").path,
-                                           contents: Data())
-        }
-        FileManager.default.createFile(atPath: preferences.appendingPathComponent("chav1a.flownet.plist").path, contents: Data())
-
-        let erased = ProfileDataEraser.eraseOrphanedProfiles(liveProfileIDs: [Profile.mainID, listed],
-                                                              preferencesDirectory: preferences)
-
-        XCTAssertEqual(erased, [orphan])
-        XCTAssertTrue(ProfileRetirement.isRetired(orphan))
-        XCTAssertFalse(ProfileRetirement.isRetired(listed))
-        XCTAssertFalse(ProfileRetirement.isRetired(Profile.mainID))
-        XCTAssertEqual(ProfileRetirement.pendingSweep(), [orphan])
+    @MainActor
+    func testUnreadableListNeverAuthorizesMainCreationOrOrphanRemoval() throws {
+        let manager = try emptyManager()
+        let sibling = try manager.createProfile(input: CreateProfileInput(name: "Guest"))
+        touched.append(sibling.id)
+        let list = root.appendingPathComponent("profiles/nuvio-profiles.json")
+        let invalid = Data("corrupt".utf8)
+        try invalid.write(to: list)
+        let viewModel = ProfileViewModel(profileManager: manager)
+        XCTAssertNotNil(viewModel.profileLoadError)
+        XCTAssertTrue(viewModel.profiles.isEmpty)
+        XCTAssertThrowsError(try manager.ensureMainProfile())
+        XCTAssertEqual(try Data(contentsOf: list), invalid)
+        XCTAssertFalse(ProfileRetirement.isRetired(sibling.id))
     }
 }

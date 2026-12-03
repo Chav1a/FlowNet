@@ -93,7 +93,7 @@ public class ProfileManager {
     private static let maxProfileNameCharacters = 80
 
     public var canCreateProfile: Bool {
-        ((try? getProfiles())?.count ?? 0) < Self.maxProfiles
+        (try? getProfiles().count).map { $0 < Self.maxProfiles } ?? false
     }
 
     private let profilesURL: URL?
@@ -103,7 +103,6 @@ public class ProfileManager {
         let baseURL = URL(fileURLWithPath: baseDir, isDirectory: true)
         try FileManager.default.createDirectory(at: baseURL, withIntermediateDirectories: true)
         profilesURL = baseURL.appendingPathComponent("nuvio-profiles.json")
-        try migrateProfilesFromUserDefaultsIfNeeded()
     }
 
     private init(userDefaultsBacked: Void) {
@@ -116,46 +115,30 @@ public class ProfileManager {
     }
 
     public func getProfiles() throws -> [Profile] {
-        do {
-            let data: Data
-            if let profilesURL {
-                if FileManager.default.fileExists(atPath: profilesURL.path) {
-                    data = try Data(contentsOf: profilesURL)
-                } else if let stored = UserDefaults.standard.data(forKey: Self.profilesKey) {
-                    data = stored
-                    try? stored.write(to: profilesURL, options: [.atomic])
-                } else {
-                    return []
-                }
-            } else {
-                guard let stored = UserDefaults.standard.data(forKey: Self.profilesKey) else {
-                    return []
-                }
-                data = stored
+        let data: Data
+        if let profilesURL {
+            do {
+                data = try Data(contentsOf: profilesURL)
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                // A missing primary may have an older defaults mirror. Never use a
+                // mirror to authorize deletion of data belonging to unlisted IDs.
+                guard let mirror = UserDefaults.standard.object(forKey: Self.profilesKey) else { return [] }
+                guard let bytes = mirror as? Data else { throw CocoaError(.fileReadCorruptFile) }
+                data = bytes
             }
-
-            let decoded = try JSONDecoder().decode([StoredProfile].self, from: data)
-            let rawProfiles = decoded.map { $0.toProfile() }
-            // Fork (FlowNet TV): a retired (deleted) profile is never listed, even when the app ended
-            // before the list without it was saved; the list is saved again without it below.
-            let profiles = Self.sanitizedProfiles(rawProfiles).filter { !ProfileRetirement.isRetired($0.id) }.map { profile in
-                var profile = profile
-                // The PIN lives in the Keychain: the stored flag follows it.
-                profile.isPinProtected = ProfilePinStore.hasPin(for: profile.id)
-                return profile
-            }
-            if profiles != rawProfiles {
-                try writeProfiles(profiles)
-            }
-            return profiles
-        } catch {
-            quarantineUnreadableProfilesFile()
-            return []
+        } else {
+            guard let mirror = UserDefaults.standard.object(forKey: Self.profilesKey) else { return [] }
+            guard let bytes = mirror as? Data else { throw CocoaError(.fileReadCorruptFile) }
+            data = bytes
         }
+        let profiles = try JSONDecoder().decode([StoredProfile].self, from: data).map { $0.toProfile() }
+        guard profiles.allSatisfy({ !$0.id.isEmpty && $0.id == Self.sanitizedProfileId($0.id) }),
+              Set(profiles.map(\.id)).count == profiles.count else { throw CocoaError(.fileReadCorruptFile) }
+        return profiles.filter { !ProfileRetirement.isRetired($0.id) }
     }
 
     public func createProfile(input: CreateProfileInput) throws -> Profile {
-        var profiles = (try? getProfiles()) ?? []
+        var profiles = try getProfiles()
         guard profiles.count < Self.maxProfiles else {
             throw ProfileManagerError.maxProfilesReached
         }
@@ -182,7 +165,7 @@ public class ProfileManager {
     }
 
     public func getActiveProfile() throws -> Profile? {
-        let profiles = (try? getProfiles()) ?? []
+        let profiles = try getProfiles()
         if let id = UserDefaults.standard.string(forKey: Self.activeProfileIDKey),
            let activeProfile = profiles.first(where: { $0.id == id }) {
             return activeProfile
@@ -201,7 +184,7 @@ public class ProfileManager {
         // Fork (FlowNet TV): the durable commit point. Until the retirement is written, nothing is
         // removed; once it is, the profile is gone even if the app ends now (see ProfileRetirement).
         guard ProfileRetirement.retire(id) else { throw ProfileManagerError.deletionNotRecorded }
-        var profiles = (try? getProfiles()) ?? []
+        var profiles = try getProfiles()
         profiles.removeAll(where: { $0.id == id })
         let saved = Result { try saveProfiles(profiles) }
         try? ProfilePinStore.removePin(for: id)
@@ -209,48 +192,31 @@ public class ProfileManager {
         try saved.get()
     }
 
-    /// Fork (FlowNet TV): the listed profile ids, read strictly: nil when the list is missing,
-    /// can't be read or can't be decoded, never an empty list in its place. Launch reconciliation
-    /// (`ProfileDataEraser.eraseOrphanedProfiles`) runs only on a list read this way.
-    func listedProfileIDsIfReadable() -> Set<String>? {
-        let data: Data
-        if let profilesURL, FileManager.default.fileExists(atPath: profilesURL.path) {
-            guard let fileData = try? Data(contentsOf: profilesURL) else { return nil }
-            data = fileData
-        } else if let stored = UserDefaults.standard.data(forKey: Self.profilesKey) {
-            data = stored
-        } else {
-            return nil
-        }
-        guard let decoded = try? JSONDecoder().decode([StoredProfile].self, from: data) else { return nil }
-        return Set(decoded.map(\.id))
-    }
-
     /// Fork (FlowNet TV): creates Main when the list is empty (first launch, or an unreadable list),
     /// and puts it back first if the list somehow lost it.
     public func ensureMainProfile() throws {
-        var profiles = (try? getProfiles()) ?? []
+        var profiles = try getProfiles()
         guard !profiles.contains(where: \.isMain) else { return }
         profiles.insert(Profile(id: Profile.mainID, name: "Main"), at: 0)
         try saveProfiles(profiles)
     }
 
     public func updateProfileAvatar(id: String, avatarId: String) throws {
-        var profiles = (try? getProfiles()) ?? []
+        var profiles = try getProfiles()
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].avatarId = avatarId
         try saveProfiles(profiles)
     }
 
     public func updateProfileName(id: String, name: String) throws {
-        var profiles = (try? getProfiles()) ?? []
+        var profiles = try getProfiles()
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].name = name
         try saveProfiles(profiles)
     }
 
     public func updateProfilePin(id: String, pin: String?) throws {
-        var profiles = (try? getProfiles()) ?? []
+        var profiles = try getProfiles()
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
 
         let pin = try Self.validatedPin(pin)
@@ -298,27 +264,6 @@ public class ProfileManager {
             try data.write(to: profilesURL, options: [.atomic])
         }
         UserDefaults.standard.set(data, forKey: Self.profilesKey)
-    }
-
-    private func migrateProfilesFromUserDefaultsIfNeeded() throws {
-        guard let profilesURL,
-              !FileManager.default.fileExists(atPath: profilesURL.path),
-              let data = UserDefaults.standard.data(forKey: Self.profilesKey),
-              let decoded = try? JSONDecoder().decode([StoredProfile].self, from: data) else {
-            return
-        }
-
-        try writeProfiles(decoded.map { $0.toProfile() })
-    }
-
-    private func quarantineUnreadableProfilesFile() {
-        guard let profilesURL else {
-            UserDefaults.standard.removeObject(forKey: Self.profilesKey)
-            return
-        }
-        let backupURL = profilesURL.deletingPathExtension().appendingPathExtension("invalid.json")
-        try? FileManager.default.removeItem(at: backupURL)
-        try? FileManager.default.moveItem(at: profilesURL, to: backupURL)
     }
 
     private static func sanitizedProfiles(_ profiles: [Profile]) -> [Profile] {
@@ -493,6 +438,7 @@ public class ProfileViewModel: ObservableObject {
     /// Profile-bound transient work must stop before settings/watch stores change scope.
     /// Same-profile metadata refreshes deliberately do not cross this boundary.
     public let contextWillChange = PassthroughSubject<Void, Never>()
+    @Published public private(set) var profileLoadError: String?
     @Published public var profiles: [Profile] = []
     @Published public var activeProfile: Profile? {
         willSet {
@@ -665,20 +611,14 @@ public class ProfileViewModel: ObservableObject {
         do {
             try manager.ensureMainProfile()
             profiles = try manager.getProfiles()
+            profileLoadError = nil
         } catch {
+            profiles = []
+            activeProfile = nil
+            profileLoadError = "Profiles could not be read. Your saved data has been preserved."
             print("Failed to load profiles: \(error)")
         }
-        // Fork (FlowNet TV): once per launch, profiles whose settings remain but that aren't listed
-        // (a deletion the app didn't finish recording) are retired and erased. Only on a list read
-        // strictly, and never inside the unit tests, which share this app's preferences.
-        if !Self.reconciledThisLaunch, NSClassFromString("XCTestCase") == nil,
-           let listed = manager.listedProfileIDsIfReadable() {
-            Self.reconciledThisLaunch = true
-            ProfileDataEraser.eraseOrphanedProfiles(liveProfileIDs: listed)
-        }
     }
-
-    private static var reconciledThisLaunch = false
 
     /// Announces that profile-bound work must stop: the profile, or what it is bound to,
     /// changes next.

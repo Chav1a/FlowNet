@@ -49,6 +49,15 @@ public struct UserProfileView: View {
 
                 // Centered single row of profiles.
                 HStack(alignment: .top, spacing: 56) {
+                    if let error = viewModel.profileLoadError {
+                        VStack {
+                            Text(error)
+                            Button("Retry") {
+                                viewModel.loadProfiles()
+                                viewModel.loadActiveProfile()
+                            }
+                        }
+                    }
                     ForEach(viewModel.profiles, id: \.id) { profile in
                         ProfileCard(
                             profile: profile,
