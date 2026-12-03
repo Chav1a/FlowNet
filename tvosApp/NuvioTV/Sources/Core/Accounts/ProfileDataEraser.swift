@@ -33,6 +33,11 @@ enum ProfileDataEraser {
         SMBLibraryIndex.storageDirectoryName,
         BingeGroupStore.storageDirectoryName,
         LastStreamQualityStore.storageDirectoryName,
+        WatchProgressLedger.storageDirectoryName,
+        ContinueWatchingStore.storageDirectoryName,
+        LibraryStore.storageDirectoryName,
+        CollectionsStore.storageDirectoryName,
+        WatchedStore.storageDirectoryName,
         LastPlaybackStreamStore.storageDirectoryName,
     ]
 
@@ -40,6 +45,11 @@ enum ProfileDataEraser {
     /// per-library files under "plexLibraryIndex.v2|<profile id>|".
     static let profilePayloadKeyPrefixes: Set<String> = [
         "plexLibraryIndex", "plexWatchStates", "plexRememberedItems", "jellyfinLibraryIndex",
+        WatchProgressLedger.baseKey,
+        ContinueWatchingStore.baseKey,
+        LibraryStore.baseKey,
+        CollectionsStore.baseKey,
+        WatchedStore.baseKey,
         "smbLibraryIndex", "bingeGroups", "lastStreamQuality", "lastPlaybackStream",
     ]
 
@@ -63,7 +73,7 @@ enum ProfileDataEraser {
         PlexCredentialStore.forgetCachedValues()
         // Media servers' synced libraries and indexes, interrupted Jellyfin syncs, stream memory.
         RemoteLibraryStore.clearAll(for: id)
-        removeJellyfinSyncCheckpoints(profileID: id)
+        guard removeJellyfinSyncCheckpoints(profileID: id) else { return }
         removePayloads(profileID: id)
         // Settings last: the stores above may read the profile's settings while erasing.
         ProfileSettings.eraseProfile(id)
@@ -75,19 +85,25 @@ enum ProfileDataEraser {
     /// nothing of it: a failed inventory is never taken for an empty one.
     static func sweepRetiredProfiles(keychain: Keychain = .system,
                                      payloadKeys: (String) -> Set<String>? = LargePayloadStore.keysIfReadable,
-                                     settingsDomain: (String) -> [String: Any]? = ProfileDataEraser.settingsDomain) {
+                                     settingsDomain: (String) -> [String: Any]? = ProfileDataEraser.settingsDomain) async {
         for id in ProfileRetirement.pendingSweep() where id != Profile.mainID {
             erase(profileID: id, keychain: keychain)
             guard ownedKeychainItems(profileID: id, keychain: keychain)?.isEmpty == true,
+                  await AISubtitleTranslationCache.shared.removeAll(profileScope: id),
                   ownedPayloads(profileID: id, keys: payloadKeys)?.isEmpty == true,
-                  (settingsDomain(id) ?? [:]).isEmpty else { continue }
+                  settingsDomain(id)?.isEmpty == true else { continue }
             ProfileRetirement.markSwept(id)
         }
     }
 
     /// The profile's settings suite as stored (`ProfileSettings` keeps it under the suite prefix).
     static func settingsDomain(_ id: String) -> [String: Any]? {
-        UserDefaults.standard.persistentDomain(forName: "nuvio.tv.profile.settings.\(id)")
+        let name = "nuvio.tv.profile.settings.\(id)"
+        if let domain = UserDefaults.standard.persistentDomain(forName: name) { return domain }
+        let url = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Preferences/\(name).plist")
+        do { _ = try url.resourceValues(forKeys: [.isRegularFileKey]); return nil }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [:] }
+        catch { return nil }
     }
 
     /// Whether `key` is one of the profile's payload files, by its exact format (never by a
@@ -127,6 +143,8 @@ enum ProfileDataEraser {
             guard let accounts = keychain.accounts(service) else { return nil }
             owned += accounts.filter { keychainAccount($0, belongsTo: id) }.map { (service: service, account: $0) }
         }
+        guard let pins = keychain.accounts(ProfilePinStore.service) else { return nil }
+        owned += pins.filter { $0 == id }.map { (ProfilePinStore.service, $0) }
         return owned
     }
 
@@ -144,12 +162,13 @@ enum ProfileDataEraser {
 
     /// An interrupted Jellyfin sync keeps its checkpoint and listing pages under a hash of the
     /// profile and server, so they are found through the profile's saved servers.
-    private static func removeJellyfinSyncCheckpoints(profileID id: String) {
-        guard let data = ProfileSettings.store(for: id).data(forKey: SettingsKey.jellyfinServers),
-              let servers = try? JSONDecoder().decode([JellyfinServerConfig].self, from: data) else { return }
+    private static func removeJellyfinSyncCheckpoints(profileID id: String) -> Bool {
+        guard let data = ProfileSettings.store(for: id).data(forKey: SettingsKey.jellyfinServers) else { return true }
+        guard let servers = try? JSONDecoder().decode([JellyfinServerConfig].self, from: data) else { return false }
         for server in servers {
-            JellyfinSyncCheckpoints.remove(profileID: id, serverID: server.id)
+            guard JellyfinSyncCheckpoints.remove(profileID: id, serverID: server.id) else { return false }
         }
+        return true
     }
 
     /// The Keychain operations the eraser needs, so tests can run it against an in-memory keychain.

@@ -15,7 +15,8 @@ enum JellyfinCredentialStore {
         forServerID serverID: String,
         profileScope: String = ProfileSettings.activeProfileScope
     ) -> String {
-        storage.token(forServerID: serverID, profileScope: profileScope) ?? ""
+        guard !ProfileRetirement.isRetired(profileScope) else { return "" }
+        return storage.token(forServerID: serverID, profileScope: profileScope) ?? ""
     }
 
     @discardableResult
@@ -27,7 +28,11 @@ enum JellyfinCredentialStore {
         guard !token.isEmpty else {
             return storage.remove(forServerID: serverID, profileScope: profileScope)
         }
-        return storage.save(token, forServerID: serverID, profileScope: profileScope)
+        return ProfileRetirement.commit(owner: profileScope) {
+            storage.save(token, forServerID: serverID, profileScope: profileScope)
+        } undo: {
+            _ = storage.remove(forServerID: serverID, profileScope: profileScope)
+        }
     }
 
     @discardableResult

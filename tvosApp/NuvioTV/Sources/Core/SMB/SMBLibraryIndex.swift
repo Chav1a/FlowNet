@@ -100,7 +100,7 @@ final class SMBLibraryIndex: ObservableObject {
 
     private func persist() {
         guard let data = try? JSONEncoder().encode(titlesByServerID) else { return }
-        if LargePayloadStore.write(data, key: Self.storageKey, directory: Self.storageDirectoryName) {
+        if LargePayloadStore.write(data, key: Self.storageKey, directory: Self.storageDirectoryName, owner: ProfileSettings.activeProfileID) {
             ProfileSettings.current.removeObject(forKey: SettingsKey.smbLibraryIndex)
             UserDefaults.standard.removeObject(forKey: SettingsKey.smbLibraryIndex)
         }
@@ -116,7 +116,7 @@ final class SMBLibraryIndex: ObservableObject {
             guard let legacy = ProfileSettings.current.data(forKey: SettingsKey.smbLibraryIndex) ?? UserDefaults.standard.data(forKey: SettingsKey.smbLibraryIndex) else {
                 return nil
             }
-            if LargePayloadStore.write(legacy, key: key, directory: storageDirectoryName) {
+            if LargePayloadStore.write(legacy, key: key, directory: storageDirectoryName, owner: ProfileSettings.activeProfileID) {
                 ProfileSettings.current.removeObject(forKey: SettingsKey.smbLibraryIndex)
                 UserDefaults.standard.removeObject(forKey: SettingsKey.smbLibraryIndex)
             }

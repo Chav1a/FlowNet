@@ -313,7 +313,7 @@ final class JellyfinLibraryIndex: ObservableObject {
 
     private func persist(_ titles: [String: [JellyfinIndexedTitle]]) -> Bool {
         guard let data = try? JSONEncoder().encode(titles),
-              LargePayloadStore.write(data, key: Self.storageKey, directory: Self.storageDirectoryName) else {
+              LargePayloadStore.write(data, key: Self.storageKey, directory: Self.storageDirectoryName, owner: ProfileSettings.activeProfileID) else {
             return false
         }
         ProfileSettings.current.removeObject(forKey: SettingsKey.jellyfinLibraryIndex)
@@ -330,7 +330,7 @@ final class JellyfinLibraryIndex: ObservableObject {
             guard let legacy = ProfileSettings.current.data(forKey: SettingsKey.jellyfinLibraryIndex) ?? UserDefaults.standard.data(forKey: SettingsKey.jellyfinLibraryIndex) else {
                 return nil
             }
-            if LargePayloadStore.write(legacy, key: key, directory: storageDirectoryName) {
+            if LargePayloadStore.write(legacy, key: key, directory: storageDirectoryName, owner: ProfileSettings.activeProfileID) {
                 ProfileSettings.current.removeObject(forKey: SettingsKey.jellyfinLibraryIndex)
                 UserDefaults.standard.removeObject(forKey: SettingsKey.jellyfinLibraryIndex)
             }

@@ -103,7 +103,7 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertEqual(ProfileDataEraser.removePayloads(profileID: Profile.mainID), 0)
     }
 
-    func testTheLaunchSweepRemovesWhatAnUnguardedWriteLeftAndRetriesWhatRemains() {
+    func testTheLaunchSweepRemovesWhatAnUnguardedWriteLeftAndRetriesWhatRemains() async {
         let kids = profile()
         ProfileDataEraser.erase(profileID: kids)
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids])
@@ -118,12 +118,12 @@ final class FlowNetProfileRetirementTests: XCTestCase {
             delete: { _, _ in false }
         )
 
-        ProfileDataEraser.sweepRetiredProfiles(keychain: stuck)
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: stuck)
         XCTAssertEqual(ProfileDataEraser.ownedPayloads(profileID: kids)?.isEmpty, true)
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids], "kept until nothing it owned remains")
 
         items.removeAll()
-        ProfileDataEraser.sweepRetiredProfiles(keychain: stuck)
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: stuck)
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
         XCTAssertTrue(ProfileRetirement.isRetired(kids), "a swept profile stays retired")
     }
@@ -170,7 +170,7 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         )
     }
 
-    func testAFailedKeychainInventoryKeepsCleanupPendingUntilItSucceeds() {
+    func testAFailedKeychainInventoryKeepsCleanupPendingUntilItSucceeds() async {
         let kids = profile()
         let guest = profile()
         XCTAssertTrue(ProfileRetirement.retire(kids))
@@ -178,30 +178,32 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         let keychain = memoryKeychain(["server-1.\(kids)", "server-1.\(guest)"], listing: { listable })
 
         // The listing fails: nothing can show the items are gone.
-        ProfileDataEraser.sweepRetiredProfiles(keychain: keychain)
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain)
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids])
 
         // It succeeds: the profile's item goes, the other profile's stays, and cleanup completes.
         listable = true
-        ProfileDataEraser.sweepRetiredProfiles(keychain: keychain)
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain)
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
         XCTAssertEqual(ProfileDataEraser.ownedKeychainItems(profileID: guest, keychain: keychain)?.count, 1)
         XCTAssertEqual(ProfileDataEraser.ownedKeychainItems(profileID: kids, keychain: keychain)?.count, 0)
     }
 
-    func testAFailedFileInventoryOrLeftoverSettingsKeepCleanupPending() {
+    func testAFailedFileInventoryOrLeftoverSettingsKeepCleanupPending() async {
         let kids = profile()
         XCTAssertTrue(ProfileRetirement.retire(kids))
         let empty = memoryKeychain([])
 
-        ProfileDataEraser.sweepRetiredProfiles(keychain: empty, payloadKeys: { _ in nil })
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: empty, payloadKeys: { _ in nil })
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids], "a folder that can't be listed proves nothing")
 
-        ProfileDataEraser.sweepRetiredProfiles(keychain: empty, settingsDomain: { _ in ["left": true] })
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: empty, settingsDomain: { _ in ["left": true] })
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids], "settings that remain keep it pending")
 
         // Every inventory succeeds and finds nothing: done, and still retired.
-        ProfileDataEraser.sweepRetiredProfiles(keychain: empty, payloadKeys: { _ in [] }, settingsDomain: { _ in nil })
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: empty, payloadKeys: { _ in [] }, settingsDomain: { _ in nil })
+        XCTAssertEqual(ProfileRetirement.pendingSweep(), [kids])
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: empty, payloadKeys: { _ in [] }, settingsDomain: { _ in [:] })
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [])
         XCTAssertTrue(ProfileRetirement.isRetired(kids))
     }

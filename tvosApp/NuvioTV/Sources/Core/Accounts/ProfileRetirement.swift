@@ -30,7 +30,7 @@ enum ProfileRetirement {
     /// the record couldn't be written, and nothing changes then.
     @discardableResult
     static func retire(_ id: String) -> Bool {
-        guard UUID(uuidString: id) != nil, id != Profile.mainID else { return false }
+        guard validOwner(id), id != Profile.mainID else { return false }
         return update { state in
             state.retired.insert(id)
             state.pendingSweep.insert(id)
@@ -138,9 +138,15 @@ enum ProfileRetirement {
         return state
     }
 
+    private static func validOwner(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 64 && id != "default" &&
+            id.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) ||
+                (97...122).contains($0) || $0 == 45 || $0 == 95 }
+    }
+
     private static func validate(_ state: State) throws {
         guard state.pendingSweep.isSubset(of: state.retired),
-              state.retired.allSatisfy({ UUID(uuidString: $0) != nil && $0 != Profile.mainID }) else {
+              state.retired.allSatisfy({ validOwner($0) && $0 != Profile.mainID }) else {
             throw CocoaError(.fileReadCorruptFile)
         }
     }

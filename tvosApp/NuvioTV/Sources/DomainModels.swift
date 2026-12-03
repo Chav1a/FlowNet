@@ -351,8 +351,8 @@ private enum ProfilePinError: LocalizedError {
 
 /// PINs are device-local and kept in the Keychain, never synced. The UserDefaults marker clears
 /// orphaned Keychain items after an app reinstall, when the profile database no longer exists.
-private enum ProfilePinStore {
-    private static let service = "com.nuvio.tv.profile-pin"
+enum ProfilePinStore {
+    static let service = "com.nuvio.tv.profile-pin"
     static func pin(for profileId: String) throws -> String? {
         var query = keychainQuery(for: profileId)
         query[kSecReturnData as String] = kCFBooleanTrue

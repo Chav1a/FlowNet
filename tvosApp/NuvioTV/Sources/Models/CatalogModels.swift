@@ -3736,8 +3736,8 @@ enum ContinueWatchingStore {
 
     /// Base key. Used on its own for the legacy (pre-profile) shared list and
     /// suffixed with the active profile id for per-profile watch history.
-    private static let baseKey = "nuvio.tv.continueWatching.items"
-    private static let storageDirectoryName = "nuvio-continue-watching"
+    static let baseKey = "nuvio.tv.continueWatching.items"
+    static let storageDirectoryName = "nuvio-continue-watching"
     private static let maxItems = 50
     private static let maxEpisodeResumePoints = 200
 
@@ -5260,8 +5260,8 @@ struct LibraryStoreItem: Identifiable, Codable, Equatable, Sendable {
 enum LibraryStore {
     static let changedNotification = Notification.Name("nuvio.tv.library.changed")
 
-    private static let baseKey = "nuvio.tv.library.items"
-    private static let storageDirectoryName = "LibraryStore"
+    static let baseKey = "nuvio.tv.library.items"
+    static let storageDirectoryName = "LibraryStore"
     private(set) static var activeProfileId: String?
 
     /// The stored form: the profile's titles, newest first. Fork (FlowNet TV): the account-sync
@@ -6295,8 +6295,8 @@ struct TVCollectionFolderItem: Identifiable, Hashable, Sendable {
 enum CollectionsStore {
     static let changedNotification = Notification.Name("nuvio.tv.collections.changed")
 
-    private static let baseKey = "nuvio.tv.collections.json"
-    private static let storageDirectoryName = "CollectionsStore"
+    static let baseKey = "nuvio.tv.collections.json"
+    static let storageDirectoryName = "CollectionsStore"
 
     private static let cacheLock = NSRecursiveLock()
     private static var cachedRaw: [String: [[String: Any]]] = [:]
@@ -7362,9 +7362,12 @@ enum LargePayloadStore {
     static func keysIfReadable(directory: String) -> Set<String>? {
         var keys = Set<String>()
         for base in [applicationSupportBase, cachesBase] {
-            guard let url = base?.appendingPathComponent(directory, isDirectory: true),
-                  FileManager.default.fileExists(atPath: url.path) else { continue }
-            guard let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return nil }
+            guard let base else { return nil }
+            let url = base.appendingPathComponent(directory, isDirectory: true)
+            let names: [String]
+            do { names = try FileManager.default.contentsOfDirectory(atPath: url.path) }
+            catch let error as CocoaError where error.code == .fileReadNoSuchFile { continue }
+            catch { return nil }
             for name in names {
                 if let key = key(forFileName: name) { keys.insert(key) }
             }
@@ -8424,8 +8427,8 @@ enum WatchedStore {
         let accountID: String
     }
 
-    private static let baseKey = "nuvio.tv.watched.items"
-    private static let storageDirectoryName = "WatchedStore"
+    static let baseKey = "nuvio.tv.watched.items"
+    static let storageDirectoryName = "WatchedStore"
     private(set) static var activeProfileId: String?
 
     /// Last durable-storage result, for diagnostics on physical devices where

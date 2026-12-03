@@ -40,6 +40,7 @@ actor AISubtitleTranslationCache {
         stripHearingImpaired: Bool,
         profileScope: String
     ) -> String? {
+        guard !ProfileRetirement.isRetired(profileScope) else { return nil }
         let key = Self.key(
             source: source,
             targetLanguage: targetLanguage,
@@ -86,6 +87,7 @@ actor AISubtitleTranslationCache {
         stripHearingImpaired: Bool,
         profileScope: String
     ) {
+        guard !ProfileRetirement.isRetired(profileScope) else { return }
         let translations = translations.filter { !$0.translatedText.isEmpty }
         guard !translations.isEmpty else { return }
         var store = loadStore(for: profileScope)
@@ -108,9 +110,12 @@ actor AISubtitleTranslationCache {
         persist(store, for: profileScope)
     }
 
-    func removeAll(profileScope: String) {
+    @discardableResult
+    func removeAll(profileScope: String) -> Bool {
         stores.removeValue(forKey: profileScope)
-        try? FileManager.default.removeItem(at: fileURL(for: profileScope))
+        do { try FileManager.default.removeItem(at: fileURL(for: profileScope)); return true }
+        catch let error as CocoaError where error.code == .fileNoSuchFile { return true }
+        catch { return false }
     }
 
     private func loadStore(for profileScope: String) -> Store {

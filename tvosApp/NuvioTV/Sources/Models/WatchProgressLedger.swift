@@ -78,8 +78,8 @@ struct WatchProgressRecord: Codable, Equatable, Identifiable, Sendable {
 enum WatchProgressLedger {
     static let changedNotification = Notification.Name("nuvio.tv.watchProgress.ledger.changed")
 
-    private static let baseKey = "nuvio.tv.watchProgress.ledger.v1"
-    private static let storageDirectoryName = "WatchProgressLedger"
+    static let baseKey = "nuvio.tv.watchProgress.ledger.v1"
+    static let storageDirectoryName = "WatchProgressLedger"
     /// Generous: rows are ~150 bytes with no metadata attached. The ledger now
     /// lives in a file rather than preferences, so this bounds unchecked growth
     /// rather than the tvOS preferences limit.

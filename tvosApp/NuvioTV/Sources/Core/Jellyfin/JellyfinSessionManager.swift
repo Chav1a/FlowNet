@@ -266,13 +266,16 @@ final class JellyfinSyncCheckpointStore: @unchecked Sendable {
     /// Pages are found by their profile and server prefix, so this works even when
     /// the checkpoint is unreadable or never listed a page, and never touches
     /// another profile's or server's pages.
-    static func remove(profileID: String, serverID: String) {
+    @discardableResult
+    static func remove(profileID: String, serverID: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let key = checkpointKey(profileID: profileID, serverID: serverID)
         removePages(forKey: key, keeping: [])
         LargePayloadStore.remove(key: key, directory: directory)
         removeLegacyPages()
+        let prefix = pagePrefix(forKey: key)
+        return LargePayloadStore.keysIfReadable(directory: directory)?.contains { $0 == key || $0.hasPrefix(prefix) } == false
     }
 
     static func checkpointKey(profileID: String, serverID: String) -> String {
@@ -325,7 +328,8 @@ final class JellyfinSyncCheckpointStore: @unchecked Sendable {
 
 /// Removal of interrupted Jellyfin sync checkpoints (a finished sync removes its own).
 enum JellyfinSyncCheckpoints {
-    static func remove(profileID: String, serverID: String) {
+    @discardableResult
+    static func remove(profileID: String, serverID: String) -> Bool {
         JellyfinSyncCheckpointStore.remove(profileID: profileID, serverID: serverID)
     }
 

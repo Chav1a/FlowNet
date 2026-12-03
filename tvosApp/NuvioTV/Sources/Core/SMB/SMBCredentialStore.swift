@@ -15,7 +15,8 @@ enum SMBCredentialStore {
         forServerID serverID: String,
         profileScope: String = ProfileSettings.activeProfileScope
     ) -> String {
-        read(for: serverID, profileScope: profileScope) ?? ""
+        guard !ProfileRetirement.isRetired(profileScope) else { return "" }
+        return read(for: serverID, profileScope: profileScope) ?? ""
     }
 
     @discardableResult
@@ -28,6 +29,14 @@ enum SMBCredentialStore {
             return remove(forServerID: serverID, profileScope: profileScope)
         }
 
+        return ProfileRetirement.commit(owner: profileScope) {
+            write(password, serverID: serverID, profileScope: profileScope)
+        } undo: {
+            _ = remove(forServerID: serverID, profileScope: profileScope)
+        }
+    }
+
+    private static func write(_ password: String, serverID: String, profileScope: String) -> Bool {
         let data = Data(password.utf8)
         var addQuery = keychainQuery(for: serverID, profileScope: profileScope)
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly

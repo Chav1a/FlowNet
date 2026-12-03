@@ -179,11 +179,12 @@ enum PlexCredentialStore {
     }
 
     static func accountToken(profileScope: String = ProfileSettings.activeProfileScope) -> String {
-        read(account: "\(accountKey).\(profileScope)") ?? ""
+        guard !ProfileRetirement.isRetired(profileScope) else { return "" }
+        return read(account: "\(accountKey).\(profileScope)") ?? ""
     }
 
     static func saveAccountToken(_ token: String, profileScope: String = ProfileSettings.activeProfileScope) {
-        write(token, account: "\(accountKey).\(profileScope)")
+        write(token, owner: profileScope, account: "\(accountKey).\(profileScope)")
     }
 
     static func removeAccountToken(profileScope: String = ProfileSettings.activeProfileScope) {
@@ -194,12 +195,13 @@ enum PlexCredentialStore {
     /// users. Falls back to the account token for sign-ins made before Plex
     /// Home support.
     static func ownerToken(profileScope: String = ProfileSettings.activeProfileScope) -> String {
+        guard !ProfileRetirement.isRetired(profileScope) else { return "" }
         if let token = read(account: "owner.\(profileScope)"), !token.isEmpty { return token }
         return accountToken(profileScope: profileScope)
     }
 
     static func saveOwnerToken(_ token: String, profileScope: String = ProfileSettings.activeProfileScope) {
-        write(token, account: "owner.\(profileScope)")
+        write(token, owner: profileScope, account: "owner.\(profileScope)")
     }
 
     static func removeOwnerToken(profileScope: String = ProfileSettings.activeProfileScope) {
@@ -209,6 +211,7 @@ enum PlexCredentialStore {
     /// The server's own token, falling back to the account token (the same
     /// value for servers the account owns).
     static func token(forServerID serverID: String, profileScope: String = ProfileSettings.activeProfileScope) -> String {
+        guard !ProfileRetirement.isRetired(profileScope) else { return "" }
         if let token = read(account: "server.\(serverID).\(profileScope)"), !token.isEmpty {
             return token
         }
@@ -216,7 +219,7 @@ enum PlexCredentialStore {
     }
 
     static func save(_ token: String, forServerID serverID: String, profileScope: String = ProfileSettings.activeProfileScope) {
-        write(token, account: "server.\(serverID).\(profileScope)")
+        write(token, owner: profileScope, account: "server.\(serverID).\(profileScope)")
     }
 
     static func remove(forServerID serverID: String, profileScope: String = ProfileSettings.activeProfileScope) {
@@ -261,10 +264,18 @@ enum PlexCredentialStore {
         return value
     }
 
-    private static func write(_ value: String, account: String) {
+    private static func write(_ value: String, owner: String, account: String) {
+        ProfileRetirement.commit(owner: owner) {
+            persist(value, account: account)
+        } undo: {
+            delete(account: account)
+        }
+    }
+
+    private static func persist(_ value: String, account: String) -> Bool {
         guard !value.isEmpty else {
             delete(account: account)
-            return
+            return true
         }
         let data = Data(value.utf8)
         var add = query(account)
@@ -283,6 +294,7 @@ enum PlexCredentialStore {
                 missingAccounts.remove(account)
             }
         }
+        return succeeded
     }
 
     private static func delete(account: String) {

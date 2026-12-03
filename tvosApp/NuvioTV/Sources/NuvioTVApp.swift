@@ -42,7 +42,7 @@ struct NuvioTVApp: App {
             TopShelfBackgroundRefresh.register()
             return
         }
-        ProfileDataEraser.sweepRetiredProfiles()
+        Task { await ProfileDataEraser.sweepRetiredProfiles() }
         TVHomeDebugTrace.enabled = ProcessInfo.processInfo.arguments.contains("-TVHomeDebugTrace")
         let totalRam = ProcessInfo.processInfo.physicalMemory
         let isLegacyDevice = totalRam <= 2_500_000_000 // <= 2.5 GB (Apple TV HD)
