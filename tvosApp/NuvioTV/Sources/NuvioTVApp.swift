@@ -17,31 +17,25 @@ import AetherEngine
 #endif
 
 @main
+@MainActor
 struct NuvioTVApp: App {
+    @State private var launchFailure: FlowNetFreshStart.Failure?
+
     init() {
-        // Fork (FlowNet TV): the one-time clean slate of the independent FlowNet, before anything reads
-        // a profile (never inside the unit tests, which run in this app). If it can't finish, nothing
-        // else starts: no profile opens, so nothing obsolete is adopted and nothing new is created
-        // that the next launch's retry could remove. Only the background refresh is registered, as
-        // BGTaskScheduler requires; it does nothing then.
+        _launchFailure = State(initialValue: Self.start())
+    }
+
+    @MainActor
+    private static func start() -> FlowNetFreshStart.Failure? {
         if NSClassFromString("XCTestCase") == nil {
-            let outcome = FlowNetFreshStart.appEnvironment().map(FlowNetFreshStart.runIfNeeded) ?? .failed(["environment"])
-            if case .failed(let reasons) = outcome {
-                try? TopShelfFeedStore.setPublicationOwner(nil)
-                FlowNetFreshStart.launchFailure = reasons
-                TopShelfBackgroundRefresh.register()
-                return
-            }
+            let outcome = FlowNetFreshStart.appEnvironment().map(FlowNetFreshStart.runIfNeeded) ?? .failed(.storageUnavailable)
+            if case .failed(let failure) = outcome { return blockStartup(failure) }
         }
-        // Fork (FlowNet TV): profiles deleted in an earlier session are erased once more, before a
-        // profile is opened, so nothing written for them after their deletion survives.
+        // Retired profiles remain gated while their registry cannot be verified.
         do { try ProfileRetirement.verifyAvailable() }
-        catch {
-            try? TopShelfFeedStore.setPublicationOwner(nil)
-            FlowNetFreshStart.launchFailure = ["Profile retirement records could not be read."]
-            TopShelfBackgroundRefresh.register()
-            return
-        }
+        catch { return blockStartup(.reading(error)) }
+
+        FlowNetFreshStart.launchFailure = nil
         Task { await ProfileDataEraser.sweepRetiredProfiles() }
         TVHomeDebugTrace.enabled = ProcessInfo.processInfo.arguments.contains("-TVHomeDebugTrace")
         let totalRam = ProcessInfo.processInfo.physicalMemory
@@ -81,6 +75,15 @@ struct NuvioTVApp: App {
             }
         }
         #endif
+        return nil
+    }
+
+    @MainActor
+    private static func blockStartup(_ failure: FlowNetFreshStart.Failure) -> FlowNetFreshStart.Failure {
+        FlowNetFreshStart.launchFailure = failure
+        try? TopShelfFeedStore.setPublicationOwner(nil)
+        TopShelfBackgroundRefresh.register()
+        return failure
     }
 
     /// Injected here rather than in ContentView's long modifier chain.
@@ -93,8 +96,11 @@ struct NuvioTVApp: App {
             // settings, which skews tests that count those requests.
             if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
                 Color.black
-            } else if let reasons = FlowNetFreshStart.launchFailure {
-                FreshStartFailureView(reasons: reasons)
+            } else if let launchFailure {
+                FreshStartFailureView(failure: launchFailure) {
+                    self.launchFailure = Self.start()
+                    if self.launchFailure == nil { TopShelfBackgroundRefresh.schedule() }
+                }
             } else {
                 ContentView()
                     .environmentObject(atvloadlyService)

@@ -118,15 +118,10 @@ enum ProfileRetirement {
             state = try JSONDecoder().decode(State.self, from: Data(contentsOf: storageURL))
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             let defaults = UserDefaults.standard
-            guard !production || !defaults.bool(forKey: establishedKey) else { throw error }
-            func legacyIDs(_ key: String) throws -> Set<String> {
-                guard production, let value = defaults.object(forKey: key) else { return [] }
-                guard let ids = value as? [String] else { throw CocoaError(.fileReadCorruptFile) }
-                return Set(ids)
+            guard !production || !defaults.bool(forKey: establishedKey) else {
+                throw CocoaError(.fileReadCorruptFile)
             }
-            let pending = try legacyIDs("flownet.profiles.retiredPendingSweep.v1")
-            let retired = try legacyIDs("flownet.profiles.retired.v1").union(pending)
-            state = State(retired: retired, pendingSweep: retired)
+            state = production ? (try checkpointState(in: defaults) ?? State()) : State()
             try validate(state)
             try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
@@ -135,6 +130,47 @@ enum ProfileRetirement {
         try validate(state)
         if production { UserDefaults.standard.set(true, forKey: establishedKey) }
         cached = state
+        return state
+    }
+
+    /// Reads only evidence created by independent FlowNet, without initializing or
+    /// migrating the registry. Setup can use it before deciding whether to erase anything.
+    static func hasIndependentEvidence(
+        in defaults: UserDefaults, at url: URL, read: (URL) throws -> Data
+    ) throws -> Bool {
+        let checkpoint = try checkpointState(in: defaults)
+        let established = defaults.object(forKey: establishedKey)
+        if let established, (established as? Bool) != true { throw CocoaError(.fileReadCorruptFile) }
+
+        let bytes: Data
+        do {
+            bytes = try read(url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            guard established == nil else { throw CocoaError(.fileReadCorruptFile) }
+            if let checkpoint, checkpoint.retired.isEmpty { throw CocoaError(.fileReadCorruptFile) }
+            return checkpoint != nil
+        }
+        let state = try JSONDecoder().decode(State.self, from: bytes)
+        try validate(state)
+        if let checkpoint, !checkpoint.retired.isSubset(of: state.retired) {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return true
+    }
+
+    private static func checkpointState(in defaults: UserDefaults) throws -> State? {
+        func ids(_ key: String) throws -> Set<String>? {
+            guard let value = defaults.object(forKey: key) else { return nil }
+            guard let ids = value as? [String] else { throw CocoaError(.fileReadCorruptFile) }
+            return Set(ids)
+        }
+
+        let retired = try ids("flownet.profiles.retired.v1")
+        let pending = try ids("flownet.profiles.retiredPendingSweep.v1")
+        guard retired != nil || pending != nil else { return nil }
+        let all = (retired ?? []).union(pending ?? [])
+        let state = State(retired: all, pendingSweep: all)
+        try validate(state)
         return state
     }
 

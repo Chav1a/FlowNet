@@ -767,6 +767,8 @@ final class FlowNetFreshStartTests: XCTestCase {
             groupID: groupName,
             groupDefaults: group,
             groupDirectory: groupDirectory,
+            initializationRecord: root.appendingPathComponent("Library/flownet-initialization-v2"),
+            retirementRecord: root.appendingPathComponent("Library/Application Support/FlowNet/retired-profiles.json"),
             keychain: keychain.keychain,
             fileManager: fileManager
         )
@@ -834,7 +836,7 @@ final class FlowNetFreshStartTests: XCTestCase {
         let install = try earlierInstall()
         install.fileManager.refused = ["library.json"]
 
-        guard case .failed(let reasons) = FlowNetFreshStart.runIfNeeded(install.environment) else {
+        guard case .failed(.cleanupIncomplete(let reasons)) = FlowNetFreshStart.runIfNeeded(install.environment) else {
             return XCTFail("a failed deletion must not complete the clean slate")
         }
         XCTAssertTrue(reasons.contains { $0.hasPrefix("file library.json") }, "\(reasons)")
@@ -854,7 +856,7 @@ final class FlowNetFreshStartTests: XCTestCase {
         let install = try earlierInstall()
         install.keychain.refusedServices = ["tv.nuvio.provider-credentials.v1"]
 
-        guard case .failed(let reasons) = FlowNetFreshStart.runIfNeeded(install.environment) else {
+        guard case .failed(.cleanupIncomplete(let reasons)) = FlowNetFreshStart.runIfNeeded(install.environment) else {
             return XCTFail("a failed Keychain deletion must not complete the clean slate")
         }
         XCTAssertEqual(reasons, ["keychain.delete tv.nuvio.provider-credentials.v1 \(errSecInteractionNotAllowed)"])
@@ -871,11 +873,174 @@ final class FlowNetFreshStartTests: XCTestCase {
         install.keychain.listFails = true
 
         XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment),
-                       .failed(["keychain.list \(errSecInteractionNotAllowed)"]))
+                       .failed(.cleanupIncomplete(["keychain.list \(errSecInteractionNotAllowed)"])))
         XCTAssertFalse(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
 
         install.keychain.listFails = false
         XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .completed)
+    }
+
+    private func removeLegacyMode(from install: Install) {
+        UserDefaults(suiteName: install.bundle)?.removeObject(forKey: "flownet.account.mode")
+    }
+
+    private func recordRetirement(_ id: String, in install: Install) throws -> Data {
+        let record = install.environment.retirementRecord
+        let data = try JSONEncoder().encode(ProfileRetirement.State(retired: [id], pendingSweep: [id]))
+        try FileManager.default.createDirectory(at: record.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: record, options: .atomic)
+        return data
+    }
+
+    func testMissingDefaultsMarkerIsRecoveredFromCompletedPhase() throws {
+        let install = try earlierInstall()
+        removeLegacyMode(from: install)
+        try "independent".write(to: install.environment.initializationRecord, atomically: true, encoding: .utf8)
+        XCTAssertFalse(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .alreadyComplete)
+        XCTAssertTrue(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertTrue(install.keychain.deleted.isEmpty)
+        XCTAssertTrue(names(install.documents).contains("library.json"))
+    }
+
+    func testMissingSetupRecordsRecoverFromValidRetirementWithoutErasingData() throws {
+        let install = try earlierInstall()
+        removeLegacyMode(from: install)
+        let id = UUID().uuidString
+        let record = try recordRetirement(id, in: install)
+        let checkpoint = [id]
+        install.standard.set(checkpoint, forKey: "flownet.profiles.retired.v1")
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .alreadyComplete)
+        XCTAssertTrue(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertEqual(try String(contentsOf: install.environment.initializationRecord, encoding: .utf8), "independent")
+        XCTAssertEqual(try Data(contentsOf: install.environment.retirementRecord), record)
+        XCTAssertEqual(install.standard.stringArray(forKey: "flownet.profiles.retired.v1"), checkpoint)
+        XCTAssertTrue(install.keychain.deleted.isEmpty)
+        XCTAssertTrue(names(install.documents).contains("Nuvio"))
+        XCTAssertEqual(UserDefaults(suiteName: install.suite)?.string(forKey: "nuvio.tv.settings.tmdbApiKey"), "old")
+    }
+
+    func testCheckpointRetirementsCanRecoverSetupWithoutImportingOrRewritingThem() throws {
+        let install = try earlierInstall()
+        removeLegacyMode(from: install)
+        let retired = [UUID().uuidString]
+        let pending = [UUID().uuidString]
+        install.standard.set(retired, forKey: "flownet.profiles.retired.v1")
+        install.standard.set(pending, forKey: "flownet.profiles.retiredPendingSweep.v1")
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .alreadyComplete)
+        XCTAssertTrue(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertEqual(install.standard.stringArray(forKey: "flownet.profiles.retired.v1"), retired)
+        XCTAssertEqual(install.standard.stringArray(forKey: "flownet.profiles.retiredPendingSweep.v1"), pending)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: install.environment.retirementRecord.path))
+        XCTAssertTrue(install.keychain.deleted.isEmpty)
+    }
+
+    func testLegacyModeConflictingWithIndependentEvidenceNeverAuthorizesReset() throws {
+        let install = try earlierInstall()
+        let record = try recordRetirement(UUID().uuidString, in: install)
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .failed(.inconsistentEvidence))
+        XCTAssertEqual(try Data(contentsOf: install.environment.retirementRecord), record)
+        XCTAssertFalse(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertTrue(install.keychain.deleted.isEmpty)
+        XCTAssertTrue(names(install.documents).contains("library.json"))
+    }
+
+    func testTemporaryRetirementReadFailureCanRetryWithoutResetting() throws {
+        var install = try earlierInstall()
+        removeLegacyMode(from: install)
+        let recordURL = install.environment.retirementRecord
+        _ = try recordRetirement(UUID().uuidString, in: install)
+        var blocked = true
+        install.environment.readRecord = { url in
+            if blocked && url == recordURL { throw CocoaError(.fileReadNoPermission) }
+            return try Data(contentsOf: url)
+        }
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .failed(.storageUnavailable))
+        XCTAssertFalse(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: install.environment.initializationRecord.path))
+        blocked = false
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .alreadyComplete)
+        XCTAssertTrue(install.keychain.deleted.isEmpty)
+        XCTAssertTrue(names(install.documents).contains("library.json"))
+    }
+
+    func testResetIntentConflictingWithRetirementEvidenceStaysIncomplete() throws {
+        let install = try earlierInstall()
+        removeLegacyMode(from: install)
+        let record = try recordRetirement(UUID().uuidString, in: install)
+        try "resetting".write(to: install.environment.initializationRecord, atomically: true, encoding: .utf8)
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .failed(.inconsistentEvidence))
+        XCTAssertEqual(try String(contentsOf: install.environment.initializationRecord, encoding: .utf8), "resetting")
+        XCTAssertEqual(try Data(contentsOf: install.environment.retirementRecord), record)
+        XCTAssertFalse(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertTrue(install.keychain.deleted.isEmpty)
+    }
+
+    func testRecoveryRefusesRetirementRecordThatLostAnEarlierRetirement() throws {
+        let install = try earlierInstall()
+        removeLegacyMode(from: install)
+        let record = try recordRetirement(UUID().uuidString, in: install)
+        install.standard.set([UUID().uuidString], forKey: "flownet.profiles.retired.v1")
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .failed(.inconsistentEvidence))
+        XCTAssertEqual(try Data(contentsOf: install.environment.retirementRecord), record)
+        XCTAssertFalse(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertTrue(install.keychain.deleted.isEmpty)
+    }
+
+    func testMissingEstablishedRegistryDoesNotAuthorizeResetOrCompletion() throws {
+        let install = try earlierInstall()
+        removeLegacyMode(from: install)
+        install.standard.set(true, forKey: "flownet.profiles.retirementFile.v1")
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .failed(.inconsistentEvidence))
+        XCTAssertFalse(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertTrue(install.keychain.deleted.isEmpty)
+    }
+
+    func testUnknownPhaseIsNotOverwrittenByAnOldCompletionMarker() throws {
+        let install = try earlierInstall()
+        removeLegacyMode(from: install)
+        let record = install.environment.initializationRecord
+        try "unknown".write(to: record, atomically: true, encoding: .utf8)
+        install.standard.set(true, forKey: FlowNetFreshStart.markerKey)
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .failed(.inconsistentEvidence))
+        XCTAssertEqual(try String(contentsOf: record, encoding: .utf8), "unknown")
+        XCTAssertTrue(install.keychain.deleted.isEmpty)
+    }
+
+    func testMissingMarkersAloneDoNotAuthorizeResetOfUnclassifiedData() throws {
+        let install = try earlierInstall()
+        removeLegacyMode(from: install)
+        let bundlePlist = install.environment.preferencesDirectory.appendingPathComponent("\(install.bundle).plist")
+        try FileManager.default.removeItem(at: bundlePlist)
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .failed(.inconsistentEvidence))
+        XCTAssertFalse(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertTrue(install.keychain.deleted.isEmpty)
+        XCTAssertTrue(names(install.documents).contains("Nuvio"))
+    }
+
+    func testVerifiedEmptyInstallationCompletesWithoutDestructiveReset() throws {
+        var install = try earlierInstall()
+        removeLegacyMode(from: install)
+        install.environment.preferencesDirectory = try directory("EmptyPreferences")
+        install.environment.contentDirectories = [try directory("EmptyDocuments")]
+        install.environment.obsoleteItems = []
+        install.environment.groupID = nil
+        install.keychain.items = [("com.example.unrelated", "keep")]
+
+        XCTAssertEqual(FlowNetFreshStart.runIfNeeded(install.environment), .completed)
+        XCTAssertTrue(install.standard.bool(forKey: FlowNetFreshStart.markerKey))
+        XCTAssertTrue(install.keychain.deleted.isEmpty)
+        XCTAssertTrue(names(install.documents).contains("library.json"))
     }
 
     func testOnlyFlowNetsObsoleteServicesAndDomainsAreEligible() {

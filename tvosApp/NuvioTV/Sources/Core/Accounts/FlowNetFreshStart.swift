@@ -20,12 +20,8 @@ import Security
 ///   and its files, except its `Library` folder.
 /// iCloud key-value data is never touched.
 ///
-/// **Completion:** each item is deleted, already absent, or failed. The completion marker is
-/// written, and read back, only when nothing failed and every domain is verified empty. Otherwise
-/// the result is `.failed`: the app shows that it couldn't finish and opens nothing else, so no
-/// independent data is created and no obsolete data adopted. The next launch tries again from the
-/// start, which can only remove obsolete data because nothing else was created meanwhile. Once
-/// complete, it never runs again on this install.
+/// A recognized legacy installation can enter the reset once. Installed profiles
+/// stay gated while setup evidence is unavailable or inconsistent.
 enum FlowNetFreshStart {
     /// Set once the clean slate is in place; an install that has it is never wiped again.
     static let markerKey = "flownet.freshStart.independentProfiles.v1"
@@ -60,11 +56,28 @@ enum FlowNetFreshStart {
         "nuvio.tv.profile.settings.", "flownet.localAccount.archive.", "flownet.nuvioAccount.archive.",
     ]
 
+    enum Failure: Error, Equatable {
+        case storageUnavailable
+        case inconsistentEvidence
+        case cleanupIncomplete([String])
+
+        static func reading(_ error: Error) -> Failure {
+            if error is DecodingError || (error as? CocoaError)?.code == .fileReadCorruptFile {
+                return .inconsistentEvidence
+            }
+            return .storageUnavailable
+        }
+    }
+
     enum Outcome: Equatable {
         case alreadyComplete
         case completed
-        /// What couldn't be removed or verified; the marker isn't written.
-        case failed([String])
+        case failed(Failure)
+    }
+
+    private enum Phase: String {
+        case resetting
+        case independent
     }
 
     /// The Keychain operations the clean slate needs, so tests can inject failures.
@@ -121,13 +134,15 @@ enum FlowNetFreshStart {
         var groupID: String?
         var groupDefaults: UserDefaults?
         var groupDirectory: URL?
-        var initializationRecord: URL? = nil
+        var initializationRecord: URL
+        var retirementRecord: URL
         var keychain: Keychain
         var fileManager: FileManager = .default
+        var readRecord: (URL) throws -> Data = { try Data(contentsOf: $0) }
     }
 
     /// Set at launch when the clean slate couldn't finish: the app then opens nothing else.
-    nonisolated(unsafe) static var launchFailure: [String]?
+    nonisolated(unsafe) static var launchFailure: Failure?
 
     static func isObsoleteKeychainService(_ service: String) -> Bool {
         obsoleteKeychainServices.contains(service) || obsoleteKeychainServicePrefixes.contains { service.hasPrefix($0) }
@@ -137,29 +152,54 @@ enum FlowNetFreshStart {
         domain == bundleDomain || obsoletePreferenceDomainPrefixes.contains { domain.hasPrefix($0) }
     }
 
-    /// Runs the clean slate when this install doesn't have it yet.
     static func runIfNeeded(_ environment: Environment) -> Outcome {
         let defaults = environment.standardDefaults
-        let complete = defaults.bool(forKey: markerKey)
-        if let record = environment.initializationRecord {
-            do {
-                let phase: String?
-                do { phase = try String(contentsOf: record, encoding: .utf8) }
-                catch let error as CocoaError where error.code == .fileReadNoSuchFile { phase = nil }
-                if phase == "independent" || complete {
-                    if phase != "independent" { try "independent".write(to: record, atomically: true, encoding: .utf8) }
-                    return .alreadyComplete
+        do {
+            let phase = try readPhase(in: environment)
+            let savedMarker = defaults.object(forKey: markerKey)
+            if let savedMarker, !(savedMarker is Bool) { return .failed(.inconsistentEvidence) }
+            let complete = (savedMarker as? Bool) == true
+
+            let domain = defaults.persistentDomain(forName: environment.bundleDomain) ?? [:]
+            let legacyMode = domain["flownet.account.mode"] as? String
+            let hasLegacyAccount = legacyMode == "nuvio" || legacyMode == "local"
+
+            if phase == .independent || complete {
+                guard phase != .resetting, !hasLegacyAccount else { return .failed(.inconsistentEvidence) }
+                if phase != .independent || !complete {
+                    _ = try ProfileRetirement.hasIndependentEvidence(
+                        in: defaults, at: environment.retirementRecord, read: environment.readRecord
+                    )
+                    try finishSetup(in: environment, phase: phase)
                 }
-                guard phase == nil || phase == "resetting" else { return .failed(["initialization record"]) }
-                // Independent installs may have lost their preferences marker. Never
-                // repeat a legacy reset while there is independent retirement evidence.
-                if defaults.object(forKey: "flownet.profiles.retired.v1") != nil ||
-                    defaults.object(forKey: "flownet.profiles.retirementFile.v1") != nil {
-                    return .failed(["independent installation needs recovery"])
+                return .alreadyComplete
+            }
+            let independent = try ProfileRetirement.hasIndependentEvidence(
+                in: defaults, at: environment.retirementRecord, read: environment.readRecord
+            )
+            if independent {
+                guard phase == nil, !hasLegacyAccount else { return .failed(.inconsistentEvidence) }
+                try finishSetup(in: environment)
+                return .alreadyComplete
+            }
+            if domain["flownet.profiles.preferences.v1"] != nil {
+                return .failed(.inconsistentEvidence)
+            }
+
+            if phase == nil {
+                if !hasLegacyAccount {
+                    guard try isEmptyInstall(environment) else { return .failed(.inconsistentEvidence) }
+                    try finishSetup(in: environment)
+                    return .completed
                 }
-                if phase == nil { try "resetting".write(to: record, atomically: true, encoding: .utf8) }
-            } catch { return .failed(["initialization record"]) }
-        } else if complete { return .alreadyComplete }
+                try Phase.resetting.rawValue.write(to: environment.initializationRecord, atomically: true, encoding: .utf8)
+            }
+        } catch let failure as Failure {
+            return .failed(failure)
+        } catch {
+            return .failed(.reading(error))
+        }
+
         let fileManager = environment.fileManager
         var failures: [String] = []
 
@@ -212,7 +252,7 @@ enum FlowNetFreshStart {
         // Only FlowNet-owned feed records are eligible in a shared container.
         if environment.groupID != nil {
             guard let groupDefaults = environment.groupDefaults, let directory = environment.groupDirectory else {
-                return .failed(failures + ["App Group unavailable"])
+                return .failed(.cleanupIncomplete(failures + ["App Group unavailable"]))
             }
             for key in ["topshelf.feed", "topShelf.configuration"] {
                 groupDefaults.removeObject(forKey: key)
@@ -227,14 +267,82 @@ enum FlowNetFreshStart {
             if let failure = remove(shelf, fileManager) { failures.append(failure) }
         }
 
-        guard failures.isEmpty else { return .failed(failures) }
-        if let record = environment.initializationRecord {
-            do { try "independent".write(to: record, atomically: true, encoding: .utf8) }
-            catch { return .failed(["initialization record"]) }
+        guard failures.isEmpty else { return .failed(.cleanupIncomplete(failures)) }
+        do {
+            try finishSetup(in: environment)
+            return .completed
+        } catch {
+            return .failed(.storageUnavailable)
+        }
+    }
+
+    private static func readPhase(in environment: Environment) throws -> Phase? {
+        let bytes: Data
+        do {
+            bytes = try environment.readRecord(environment.initializationRecord)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        }
+        guard let phase = Phase(rawValue: String(decoding: bytes, as: UTF8.self)) else {
+            throw Failure.inconsistentEvidence
+        }
+        return phase
+    }
+
+    private static func finishSetup(in environment: Environment, phase: Phase? = nil) throws {
+        let defaults = environment.standardDefaults
+        if phase != .independent {
+            try Phase.independent.rawValue.write(to: environment.initializationRecord, atomically: true, encoding: .utf8)
         }
         defaults.set(true, forKey: markerKey)
-        guard defaults.bool(forKey: markerKey) else { return .failed(["marker"]) }
-        return .completed
+        guard defaults.bool(forKey: markerKey) else { throw Failure.storageUnavailable }
+    }
+
+    // Without a legacy account or an in-progress reset, only an empty install
+    // can complete. An unmarked profile list or credential has unknown ownership.
+    private static func isEmptyInstall(_ environment: Environment) throws -> Bool {
+        let defaults = environment.standardDefaults
+        let fileManager = environment.fileManager
+        func contents(_ directory: URL) throws -> [URL] {
+            do { return try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) }
+            catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
+        }
+        func exists(_ url: URL) throws -> Bool {
+            do { _ = try fileManager.attributesOfItem(atPath: url.path); return true }
+            catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                return false
+            }
+        }
+
+        let storedDomain = defaults.persistentDomain(forName: environment.bundleDomain)
+        var domain = storedDomain ?? [:]
+        domain.removeValue(forKey: markerKey)
+        guard domain.isEmpty else { return false }
+        for plist in try contents(environment.preferencesDirectory) where plist.pathExtension == "plist" {
+            let name = plist.deletingPathExtension().lastPathComponent
+            if name == environment.bundleDomain {
+                if storedDomain == nil { throw Failure.storageUnavailable }
+            } else if isObsoletePreferenceDomain(name, bundleDomain: environment.bundleDomain) {
+                return false
+            }
+        }
+        for directory in environment.contentDirectories {
+            if try contents(directory).contains(where: { !$0.lastPathComponent.hasPrefix("com.apple.") }) { return false }
+        }
+        if try environment.obsoleteItems.contains(where: exists) { return false }
+        if let groupID = environment.groupID {
+            guard let group = environment.groupDirectory, let groupDefaults = environment.groupDefaults else {
+                throw Failure.storageUnavailable
+            }
+            let values = groupDefaults.persistentDomain(forName: groupID) ?? [:]
+            guard values["topshelf.feed"] == nil, values["topShelf.configuration"] == nil else { return false }
+            if try exists(group.appendingPathComponent("feed.json")) { return false }
+            for path in ["Library/Caches/TopShelf", "Library/Caches/FlowNetShelf.v2"] {
+                if try !contents(group.appendingPathComponent(path)).isEmpty { return false }
+            }
+        }
+        guard case .success(let items) = environment.keychain.list() else { throw Failure.storageUnavailable }
+        return !items.contains { isObsoleteKeychainService($0.service) }
     }
 
     /// Removes one item: nil when it is gone (deleted, or already absent), else what failed.
@@ -276,6 +384,7 @@ enum FlowNetFreshStart {
             groupDefaults: UserDefaults(suiteName: groupID),
             groupDirectory: fileManager.containerURL(forSecurityApplicationGroupIdentifier: groupID),
             initializationRecord: library.appendingPathComponent("flownet-initialization-v2"),
+            retirementRecord: ProfileRetirement.defaultStorageURL,
             keychain: .system
         )
     }

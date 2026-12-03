@@ -527,11 +527,13 @@ class ProfilesAndAppStyle(unittest.TestCase):
 
     def test_the_app_opens_on_independent_profiles(self):
         app = read("tvosApp/NuvioTV/Sources/NuvioTVApp.swift")
-        init = region(app, "    init() {", "\n    }\n")
-        self.assertIn("FlowNetFreshStart.appEnvironment().map(FlowNetFreshStart.runIfNeeded)", init)
-        # A clean slate that couldn't finish opens nothing else.
-        self.assertIn("FlowNetFreshStart.launchFailure = reasons", init)
-        self.assertIn('NSClassFromString("XCTestCase") == nil', init)
+        start = region(app, "    private static func start()", "\n    }\n")
+        self.assertIn("FlowNetFreshStart.appEnvironment().map(FlowNetFreshStart.runIfNeeded)", start)
+        self.assertLess(start.index("return blockStartup(failure)"), start.index("sweepRetiredProfiles()"))
+        self.assertIn('NSClassFromString("XCTestCase") == nil', start)
+        blocked = region(app, "    private static func blockStartup(", "\n    }\n")
+        self.assertIn("FlowNetFreshStart.launchFailure = failure", blocked)
+        self.assertIn("self.launchFailure = Self.start()", app)
         self.assertNotIn("case login", app)
         resolve = region(app, "    private func resolveInitialScreenIfNeeded() {", "\n    }\n")
         self.assertIn("activeScreen = .profileSelection", resolve)
