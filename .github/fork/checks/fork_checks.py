@@ -264,7 +264,7 @@ class IntegrationsNavigation(unittest.TestCase):
     def test_newznab_indexers_naming_is_presentation_only(self):
         usenet = region(read(SETTINGS_DIR + "/UsenetSettingsSection.swift"), "struct UsenetSettingsSection: View {")
         self.assertIn('fallback: "Newznab Indexers"', usenet)
-        self.assertIn("BuiltInUsenetSettingsSheet(accentColor: accentColor)", usenet)
+        self.assertIn("BuiltInUsenetSettingsSheet(accentColor: accentColor, profileID: model.profileID)", usenet)
         built_in = read(BUILT_IN)
         self.assertIn('fallback: "Newznab Indexers"', built_in)
         self.assertIn("struct BuiltInUsenetSettingsSheet", built_in)

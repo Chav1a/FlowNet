@@ -40,8 +40,8 @@ enum UsenetSettings {
         return speedLimitOptions.contains(value) ? value : 0
     }
 
-    static func setSpeedLimitMbps(_ value: Int, store: UserDefaults = ProfileSettings.current) {
-        store.set(speedLimitOptions.contains(value) ? value : 0, forKey: speedLimitKey)
+    static func setSpeedLimitMbps(_ value: Int, profileID: String?) {
+        set(speedLimitOptions.contains(value) ? value : 0, forKey: speedLimitKey, profileID: profileID)
     }
 
     static func servers(store: UserDefaults = ProfileSettings.current) -> [UsenetSavedServer] {
@@ -50,34 +50,51 @@ enum UsenetSettings {
         return servers
     }
 
-    static func setServers(_ servers: [UsenetSavedServer], store: UserDefaults = ProfileSettings.current) {
-        store.set(try? JSONEncoder().encode(servers), forKey: serversKey)
-        NotificationCenter.default.post(name: .usenetServersChanged, object: nil)
+    @discardableResult
+    static func upsert(_ server: UsenetSavedServer, password: String?, profileID: String?) -> Bool {
+        let owner = profileID ?? "default"
+        let saved = ProfileRetirement.commit(owner: owner) {
+            let store = ProfileSettings.store(for: profileID)
+            var all = servers(store: store)
+            if let index = all.firstIndex(where: { $0.id == server.id }) {
+                all[index] = server
+            } else {
+                all.append(server)
+            }
+            guard let data = try? JSONEncoder().encode(all) else { return false }
+            if let password, !UsenetCredentialStore.write(password, forServerID: server.id, profileScope: owner) {
+                return false
+            }
+            store.set(data, forKey: serversKey)
+            return true
+        } undo: {
+            if password != nil { _ = UsenetCredentialStore.delete(forServerID: server.id, profileScope: owner) }
+        }
+        if saved { NotificationCenter.default.post(name: .usenetServersChanged, object: nil) }
+        return saved
     }
 
-    static func upsert(_ server: UsenetSavedServer, password: String?, store: UserDefaults = ProfileSettings.current) {
-        var all = servers(store: store)
-        if let index = all.firstIndex(where: { $0.id == server.id }) {
-            all[index] = server
-        } else {
-            all.append(server)
-        }
-        if let password {
-            UsenetCredentialStore.save(password, forServerID: server.id)
-        }
-        setServers(all, store: store)
-    }
-
-    static func remove(_ id: String, store: UserDefaults = ProfileSettings.current) {
-        setServers(servers(store: store).filter { $0.id != id }, store: store)
-        UsenetCredentialStore.remove(forServerID: id)
+    @discardableResult
+    static func remove(_ id: String, profileID: String?) -> Bool {
+        let owner = profileID ?? "default"
+        let saved = ProfileRetirement.commit(owner: owner) {
+            let store = ProfileSettings.store(for: profileID)
+            let remaining = servers(store: store).filter { $0.id != id }
+            guard let data = try? JSONEncoder().encode(remaining),
+                  UsenetCredentialStore.delete(forServerID: id, profileScope: owner) else { return false }
+            store.set(data, forKey: serversKey)
+            return true
+        } undo: {}
+        if saved { NotificationCenter.default.post(name: .usenetServersChanged, object: nil) }
+        return saved
     }
 
     /// The enabled servers from Settings, in their saved order.
     static func configuredServers(store: UserDefaults = ProfileSettings.current) -> [UsenetServerConfig] {
         // Fork (Chav1a/NuvioTVOS): provider priorities, 1 first; saved order within a priority. See FORK.md.
-        BuiltInUsenetStore.ordered(servers(store: store), store: store).filter(\.isEnabled).map {
-            $0.config(password: UsenetCredentialStore.password(forServerID: $0.id))
+        let owner = ProfileSettings.credentialScope(for: store)
+        return BuiltInUsenetStore.ordered(servers(store: store), store: store).filter(\.isEnabled).map {
+            $0.config(password: UsenetCredentialStore.password(forServerID: $0.id, profileScope: owner))
         }
     }
 
@@ -85,8 +102,8 @@ enum UsenetSettings {
         store.string(forKey: profileKey).flatMap(UsenetMemoryProfile.init(rawValue:)) ?? .balanced
     }
 
-    static func setProfile(_ profile: UsenetMemoryProfile, store: UserDefaults = ProfileSettings.current) {
-        store.set(profile.rawValue, forKey: profileKey)
+    static func setProfile(_ profile: UsenetMemoryProfile, profileID: String?) {
+        set(profile.rawValue, forKey: profileKey, profileID: profileID)
     }
 
     /// Read Ahead on Disk: on by default; off keeps the read-ahead in memory only (the
@@ -103,8 +120,8 @@ enum UsenetSettings {
         store.object(forKey: diskReadAheadKey) == nil ? true : store.bool(forKey: diskReadAheadKey)
     }
 
-    static func setDiskReadAhead(_ value: Bool, store: UserDefaults = ProfileSettings.current) {
-        store.set(value, forKey: diskReadAheadKey)
+    static func setDiskReadAhead(_ value: Bool, profileID: String?) {
+        set(value, forKey: diskReadAheadKey, profileID: profileID)
     }
 
     static func diskReadAheadSizeMB(store: UserDefaults = ProfileSettings.current) -> Int {
@@ -112,8 +129,9 @@ enum UsenetSettings {
         return diskReadAheadSizeRangeMB.contains(value) ? value : defaultDiskReadAheadSizeMB
     }
 
-    static func setDiskReadAheadSizeMB(_ value: Int, store: UserDefaults = ProfileSettings.current) {
-        store.set(diskReadAheadSizeRangeMB.contains(value) ? value : defaultDiskReadAheadSizeMB, forKey: diskReadAheadSizeKey)
+    static func setDiskReadAheadSizeMB(_ value: Int, profileID: String?) {
+        let size = diskReadAheadSizeRangeMB.contains(value) ? value : defaultDiskReadAheadSizeMB
+        set(size, forKey: diskReadAheadSizeKey, profileID: profileID)
     }
 
     /// A size typed in GB ("3", "2.5", "2,5") in MB, within the range; nil when it isn't a number.
@@ -144,8 +162,15 @@ enum UsenetSettings {
         store.bool(forKey: preferOwnServersKey)
     }
 
-    static func setPrefersOwnServers(_ value: Bool, store: UserDefaults = ProfileSettings.current) {
-        store.set(value, forKey: preferOwnServersKey)
+    static func setPrefersOwnServers(_ value: Bool, profileID: String?) {
+        set(value, forKey: preferOwnServersKey, profileID: profileID)
+    }
+
+    private static func set(_ value: Any, forKey key: String, profileID: String?) {
+        ProfileRetirement.commit(owner: profileID ?? "default") {
+            ProfileSettings.store(for: profileID).set(value, forKey: key)
+            return true
+        } undo: {}
     }
 
     /// Servers for a stream: the add-on's (unless you prefer your own), then
@@ -183,7 +208,16 @@ enum UsenetCredentialStore {
 
     @discardableResult
     static func save(_ password: String, forServerID id: String, profileScope: String = ProfileSettings.activeProfileScope) -> Bool {
-        guard !password.isEmpty else { return remove(forServerID: id, profileScope: profileScope) }
+        ProfileRetirement.commit(owner: profileScope) {
+            write(password, forServerID: id, profileScope: profileScope)
+        } undo: {
+            _ = delete(forServerID: id, profileScope: profileScope)
+        }
+    }
+
+    // The server-list update also uses these operations inside its own admission.
+    fileprivate static func write(_ password: String, forServerID id: String, profileScope: String) -> Bool {
+        guard !password.isEmpty else { return delete(forServerID: id, profileScope: profileScope) }
         let data = Data(password.utf8)
         var add = keychainQuery(id, profileScope)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -196,8 +230,7 @@ enum UsenetCredentialStore {
         return status == errSecSuccess
     }
 
-    @discardableResult
-    static func remove(forServerID id: String, profileScope: String = ProfileSettings.activeProfileScope) -> Bool {
+    fileprivate static func delete(forServerID id: String, profileScope: String) -> Bool {
         let status = SecItemDelete(keychainQuery(id, profileScope) as CFDictionary)
         return status == errSecSuccess || status == errSecItemNotFound
     }

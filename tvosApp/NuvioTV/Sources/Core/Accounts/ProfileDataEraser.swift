@@ -9,8 +9,7 @@ import Security
 enum ProfileDataEraser {
     /// Keychain services whose items belong to one profile. Their accounts are
     /// "<item>.<profile id>" (a server id, a provider, "account", "owner", "server.<id>"), written
-    /// without `kSecAttrSynchronizable`, so they never leave this Apple TV. Only these services are
-    /// listed, and only generic passwords that aren't synchronizable are matched.
+    /// without `kSecAttrSynchronizable`, so they never leave this Apple TV.
     static let profileKeychainServices = [
         JellyfinKeychainCredentialStorage.service,
         SMBCredentialStore.service,
@@ -151,15 +150,18 @@ enum ProfileDataEraser {
         return owned
     }
 
-    /// The profile's Keychain items in `profileKeychainServices`; nil when a service couldn't be
-    /// listed.
+    /// Device-local credentials, Newznab configuration and the profile PIN.
+    /// Returns nil when a service couldn't be listed.
     static func ownedKeychainItems(profileID id: String, keychain: Keychain = .system) -> [(service: String, account: String)]? {
         var owned: [(service: String, account: String)] = []
         for service in profileKeychainServices {
             guard let accounts = keychain.accounts(service) else { return nil }
             owned += accounts.filter { keychainAccount($0, belongsTo: id) }.map { (service: service, account: $0) }
         }
-        guard let pins = keychain.accounts(ProfilePinStore.service) else { return nil }
+        guard let newznab = keychain.accounts(BuiltInUsenetStore.service),
+              let pins = keychain.accounts(ProfilePinStore.service) else { return nil }
+        let configuration = BuiltInUsenetStore.account(for: id)
+        if newznab.contains(configuration) { owned.append((BuiltInUsenetStore.service, configuration)) }
         owned += pins.filter { $0 == id }.map { (ProfilePinStore.service, $0) }
         return owned
     }

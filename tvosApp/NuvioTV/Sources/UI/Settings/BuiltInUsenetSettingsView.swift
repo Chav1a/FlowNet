@@ -11,6 +11,7 @@ final class BuiltInUsenetSettingsModel: ObservableObject {
     /// The profile this screen was opened in, captured once (upstream's profile-binding rule): every
     /// read, save, check and the phone page stay bound to it, whatever profile becomes active later.
     let profileScope: String
+    private let profileID: String?
     private let store: UserDefaults
 
     @Published private(set) var config: BuiltInUsenetConfiguration
@@ -24,7 +25,10 @@ final class BuiltInUsenetSettingsModel: ObservableObject {
     @Published private(set) var pageCode: UIImage?
     private let phonePage = BuiltInUsenetPhonePage()
 
-    init(profileScope: String = ProfileSettings.activeProfileScope, store: UserDefaults = ProfileSettings.current) {
+    init(profileID: String?) {
+        let store = ProfileSettings.store(for: profileID)
+        let profileScope = profileID ?? "default"
+        self.profileID = profileID
         self.profileScope = profileScope
         self.store = store
         config = BuiltInUsenetStore.configuration(profileScope: profileScope)
@@ -102,7 +106,7 @@ final class BuiltInUsenetSettingsModel: ObservableObject {
     func priority(of server: UsenetSavedServer) -> Int { BuiltInUsenetStore.priority(forServerID: server.id, store: store) }
 
     func setPriority(_ priority: Int, for server: UsenetSavedServer) {
-        BuiltInUsenetStore.setPriority(priority, forServerID: server.id, store: store)
+        BuiltInUsenetStore.setPriority(priority, forServerID: server.id, profileID: profileID)
         objectWillChange.send()
     }
 
@@ -133,13 +137,18 @@ final class BuiltInUsenetSettingsModel: ObservableObject {
 struct BuiltInUsenetSettingsSheet: View {
     let accentColor: Color
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var model = BuiltInUsenetSettingsModel()
+    @StateObject private var model: BuiltInUsenetSettingsModel
     @State private var editing: UsenetIndexer?
     @State private var userAgent = ""
     // The same theme background as upstream's settings panels (UsenetServerEditSheet,
     // SettingsFeatureSettingsSheet): opaque, so Settings doesn't show through this cover.
     @AppStorage(SettingsKey.amoled) private var amoled = false
     @AppStorage(SettingsKey.bodyColor) private var bodyColor = SettingsBackground.charcoal.rawValue
+
+    init(accentColor: Color, profileID: String?) {
+        self.accentColor = accentColor
+        _model = StateObject(wrappedValue: BuiltInUsenetSettingsModel(profileID: profileID))
+    }
 
     private static let resolutionOptions = [0, 480, 720, 1080, 2160]
     private static let sizeOptions = [0, 2, 5, 10, 20, 40, 60, 100]

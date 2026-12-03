@@ -538,25 +538,33 @@ final class FlowNetProfileTests: XCTestCase {
         let guest = try createProfile("Guest", in: manager)
         viewModel.loadProfiles()
         let server = "server-\(UUID().uuidString)"
-        // The host has a Keychain: from here on, every failure is FlowNet's.
-        XCTAssertTrue(UsenetCredentialStore.save("usenet-secret", forServerID: server, profileScope: kids.id))
+        // Use the same server id in both profiles to exercise Keychain account ownership.
+        let entry = UsenetSavedServer(id: server, name: "Server", host: "news.example", port: 563,
+                                      useSSL: true, username: "reader", connections: 2)
         defer {
             ProfileDataEraser.removeKeychainItems(profileID: kids.id)
             ProfileDataEraser.removeKeychainItems(profileID: guest.id)
             PlexCredentialStore.forgetCachedValues()
         }
-        XCTAssertTrue(UsenetCredentialStore.save("usenet-secret", forServerID: server, profileScope: guest.id))
+        XCTAssertTrue(UsenetSettings.upsert(entry, password: "kids-secret", profileID: kids.id))
+        XCTAssertTrue(UsenetSettings.upsert(entry, password: "guest-secret", profileID: guest.id))
+        XCTAssertEqual(UsenetSettings.configuredServers(store: ProfileSettings.store(for: kids.id)).first?.password,
+                       "kids-secret")
+        XCTAssertEqual(UsenetSettings.configuredServers(store: ProfileSettings.store(for: guest.id)).first?.password,
+                       "guest-secret")
         XCTAssertTrue(SMBCredentialStore.save("smb-secret", forServerID: server, profileScope: kids.id))
         PlexCredentialStore.saveAccountToken("plex-secret", profileScope: kids.id)
         PlexCredentialStore.save("plex-server-secret", forServerID: server, profileScope: kids.id)
 
         XCTAssertTrue(viewModel.deleteProfile(id: kids.id))
+        XCTAssertFalse(UsenetSettings.upsert(entry, password: "late", profileID: kids.id))
+        XCTAssertFalse(UsenetCredentialStore.save("late", forServerID: server, profileScope: kids.id))
 
         XCTAssertEqual(UsenetCredentialStore.password(forServerID: server, profileScope: kids.id), "")
         XCTAssertEqual(SMBCredentialStore.password(forServerID: server, profileScope: kids.id), "")
         XCTAssertEqual(PlexCredentialStore.accountToken(profileScope: kids.id), "")
         XCTAssertEqual(PlexCredentialStore.token(forServerID: server, profileScope: kids.id), "")
-        XCTAssertEqual(UsenetCredentialStore.password(forServerID: server, profileScope: guest.id), "usenet-secret")
+        XCTAssertEqual(UsenetCredentialStore.password(forServerID: server, profileScope: guest.id), "guest-secret")
     }
 
     /// Writes and deletes a throwaway item of a test-only service. Returns its status when the

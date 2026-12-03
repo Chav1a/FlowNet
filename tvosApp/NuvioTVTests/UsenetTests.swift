@@ -829,19 +829,19 @@ final class UsenetSourceTests: XCTestCase {
     }
 
     func testDiskReadAheadSetting() {
-        let suite = "usenet-disk-\(UUID().uuidString)"
-        let store = UserDefaults(suiteName: suite)!
-        defer { store.removePersistentDomain(forName: suite) }
+        let profileID = "usenet-disk-\(UUID().uuidString)"
+        let store = ProfileSettings.store(for: profileID)
+        defer { store.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(profileID)") }
         // On with 1 GB unless changed.
         XCTAssertTrue(UsenetSettings.diskReadAhead(store: store))
         XCTAssertEqual(UsenetSettings.diskReadAheadSizeMB(store: store), 1024)
         XCTAssertEqual(UsenetSettings.diskReadAheadBytes(store: store), 1 << 30)
-        UsenetSettings.setDiskReadAheadSizeMB(4096, store: store)
+        UsenetSettings.setDiskReadAheadSizeMB(4096, profileID: profileID)
         XCTAssertEqual(UsenetSettings.diskReadAheadBytes(store: store), 4 << 30)
         // Any size in the range, typed in GB.
-        UsenetSettings.setDiskReadAheadSizeMB(3000, store: store)
+        UsenetSettings.setDiskReadAheadSizeMB(3000, profileID: profileID)
         XCTAssertEqual(UsenetSettings.diskReadAheadSizeMB(store: store), 3000)
-        UsenetSettings.setDiskReadAheadSizeMB(100_000, store: store)
+        UsenetSettings.setDiskReadAheadSizeMB(100_000, profileID: profileID)
         XCTAssertEqual(UsenetSettings.diskReadAheadSizeMB(store: store), 1024)
         XCTAssertEqual(UsenetSettings.diskReadAheadSizeMB(typedGB: "3"), 3072)
         XCTAssertEqual(UsenetSettings.diskReadAheadSizeMB(typedGB: "2,5 GB"), 2560)
@@ -850,7 +850,7 @@ final class UsenetSourceTests: XCTestCase {
         XCTAssertNil(UsenetSettings.diskReadAheadSizeMB(typedGB: "lots"))
         XCTAssertEqual(UsenetSettings.diskReadAheadGBText(2560), "2.5")
         XCTAssertEqual(UsenetSettings.diskReadAheadGBText(3072), "3")
-        UsenetSettings.setDiskReadAhead(false, store: store)
+        UsenetSettings.setDiskReadAhead(false, profileID: profileID)
         XCTAssertNil(UsenetSettings.diskReadAheadBytes(store: store))
     }
 
@@ -864,13 +864,13 @@ final class UsenetSourceTests: XCTestCase {
     }
 
     func testSpeedLimitSetting() {
-        let suite = "usenet-speed-\(UUID().uuidString)"
-        let store = UserDefaults(suiteName: suite)!
-        defer { store.removePersistentDomain(forName: suite) }
+        let profileID = "usenet-speed-\(UUID().uuidString)"
+        let store = ProfileSettings.store(for: profileID)
+        defer { store.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(profileID)") }
         XCTAssertEqual(UsenetSettings.speedLimitMbps(store: store), 0)
-        UsenetSettings.setSpeedLimitMbps(50, store: store)
+        UsenetSettings.setSpeedLimitMbps(50, profileID: profileID)
         XCTAssertEqual(UsenetSettings.speedLimitMbps(store: store), 50)
-        UsenetSettings.setSpeedLimitMbps(37, store: store)
+        UsenetSettings.setSpeedLimitMbps(37, profileID: profileID)
         XCTAssertEqual(UsenetSettings.speedLimitMbps(store: store), 0)
         var stats = UsenetStreamStats()
         stats.speedLimitMbps = 50

@@ -11,20 +11,30 @@ private final class UsenetSettingsModel: ObservableObject {
         case failed(String)
     }
 
-    @Published var servers: [UsenetSavedServer] = UsenetSettings.servers()
+    let profileID: String?
+    let store: UserDefaults
+    var profileScope: String { profileID ?? "default" }
+    @Published var servers: [UsenetSavedServer]
     @Published var tests: [String: TestState] = [:]
 
-    func reload() { servers = UsenetSettings.servers() }
+    init(profileID: String? = ProfileSettings.activeProfileID) {
+        let store = ProfileSettings.store(for: profileID)
+        self.profileID = profileID
+        self.store = store
+        servers = UsenetSettings.servers(store: store)
+    }
+
+    func reload() { servers = UsenetSettings.servers(store: store) }
 
     func remove(_ server: UsenetSavedServer) {
-        UsenetSettings.remove(server.id)
+        guard UsenetSettings.remove(server.id, profileID: profileID) else { return }
         tests[server.id] = nil
         reload()
     }
 
     func test(_ server: UsenetSavedServer) {
         tests[server.id] = .testing
-        let config = server.config(password: UsenetCredentialStore.password(forServerID: server.id))
+        let config = server.config(password: UsenetCredentialStore.password(forServerID: server.id, profileScope: profileScope))
         Task {
             let connection = UsenetNNTPConnection(config: config)
             do {
@@ -46,12 +56,25 @@ private final class UsenetSettingsModel: ObservableObject {
 /// what tvOS reports free.
 private struct UsenetDiskReadAheadRows: View {
     let accentColor: Color
+    let profileID: String?
+    let store: UserDefaults
 
     private static let customOption = "custom"
-    @State private var isOn = UsenetSettings.diskReadAhead()
-    @State private var size = Self.option(for: UsenetSettings.diskReadAheadSizeMB())
-    @State private var customGB = UsenetSettings.diskReadAheadGBText(UsenetSettings.diskReadAheadSizeMB())
+    @State private var isOn: Bool
+    @State private var size: String
+    @State private var customGB: String
     @State private var freeSpace: Int64 = -1
+
+    init(accentColor: Color, profileID: String?) {
+        self.accentColor = accentColor
+        let store = ProfileSettings.store(for: profileID)
+        self.profileID = profileID
+        self.store = store
+        let megabytes = UsenetSettings.diskReadAheadSizeMB(store: store)
+        _isOn = State(initialValue: UsenetSettings.diskReadAhead(store: store))
+        _size = State(initialValue: Self.option(for: megabytes))
+        _customGB = State(initialValue: UsenetSettings.diskReadAheadGBText(megabytes))
+    }
 
     private static func option(for megabytes: Int) -> String {
         UsenetSettings.diskReadAheadSizeOptions.contains(megabytes) ? String(megabytes) : customOption
@@ -80,7 +103,7 @@ private struct UsenetDiskReadAheadRows: View {
             accentColor: accentColor
         )
         .onChange(of: isOn) { _, value in
-            UsenetSettings.setDiskReadAhead(value)
+            UsenetSettings.setDiskReadAhead(value, profileID: profileID)
         }
 
         if isOn {
@@ -97,7 +120,7 @@ private struct UsenetDiskReadAheadRows: View {
             )
             .onChange(of: size) { _, value in
                 if let megabytes = Int(value) {
-                    UsenetSettings.setDiskReadAheadSizeMB(megabytes)
+                    UsenetSettings.setDiskReadAheadSizeMB(megabytes, profileID: profileID)
                     customGB = UsenetSettings.diskReadAheadGBText(megabytes)
                 } else {
                     commitCustomSize()
@@ -134,10 +157,10 @@ private struct UsenetDiskReadAheadRows: View {
 
     private func commitCustomSize() {
         if let megabytes = UsenetSettings.diskReadAheadSizeMB(typedGB: customGB) {
-            UsenetSettings.setDiskReadAheadSizeMB(megabytes)
+            UsenetSettings.setDiskReadAheadSizeMB(megabytes, profileID: profileID)
             customGB = UsenetSettings.diskReadAheadGBText(megabytes)
         } else {
-            customGB = UsenetSettings.diskReadAheadGBText(UsenetSettings.diskReadAheadSizeMB())
+            customGB = UsenetSettings.diskReadAheadGBText(UsenetSettings.diskReadAheadSizeMB(store: store))
         }
     }
 }
@@ -183,7 +206,7 @@ struct UsenetSettingsSection: View {
                 // Fork (FlowNet TV): the entry's visible name; the feature's types and keys are unchanged.
                 title: L10n.string("flownet_newznab_indexers", fallback: "Newznab Indexers"),
                 subtitle: L10n.string("fork_usenet_entry_subtitle", fallback: "Search your Newznab indexers directly, with provider priorities and sorting profiles"),
-                value: BuiltInUsenetStore.configuration().enabled ? L10n.string("tvos_on", fallback: "On") : "",
+                value: BuiltInUsenetStore.configuration(profileScope: model.profileScope).enabled ? L10n.string("tvos_on", fallback: "On") : "",
                 accentColor: accentColor
             ) {
                 showsBuiltInUsenet = true
@@ -209,7 +232,7 @@ struct UsenetSettingsSection: View {
                 accentColor: accentColor
             )
 
-            UsenetDiskReadAheadRows(accentColor: accentColor)
+            UsenetDiskReadAheadRows(accentColor: accentColor, profileID: model.profileID)
 
             SettingsToggleRow(
                 title: L10n.string("usenet_prefer_own_title", fallback: "Always Use My Servers"),
@@ -219,30 +242,30 @@ struct UsenetSettingsSection: View {
             )
         }
         .onChange(of: profile) { _, value in
-            UsenetSettings.setProfile(UsenetMemoryProfile(rawValue: value) ?? .balanced)
+            UsenetSettings.setProfile(UsenetMemoryProfile(rawValue: value) ?? .balanced, profileID: model.profileID)
         }
         .onChange(of: prefersOwnServers) { _, value in
-            UsenetSettings.setPrefersOwnServers(value)
+            UsenetSettings.setPrefersOwnServers(value, profileID: model.profileID)
         }
         .onChange(of: speedLimit) { _, value in
-            UsenetSettings.setSpeedLimitMbps(Int(value) ?? 0)
+            UsenetSettings.setSpeedLimitMbps(Int(value) ?? 0, profileID: model.profileID)
         }
         .onReceive(NotificationCenter.default.publisher(for: .usenetServersChanged)) { _ in
             model.reload()
-            profile = UsenetSettings.profile().rawValue
-            prefersOwnServers = UsenetSettings.prefersOwnServers()
-            speedLimit = String(UsenetSettings.speedLimitMbps())
+            profile = UsenetSettings.profile(store: model.store).rawValue
+            prefersOwnServers = UsenetSettings.prefersOwnServers(store: model.store)
+            speedLimit = String(UsenetSettings.speedLimitMbps(store: model.store))
         }
         .sheet(isPresented: $isAddingServer) {
-            UsenetServerEditSheet(server: nil, accentColor: accentColor)
+            UsenetServerEditSheet(server: nil, accentColor: accentColor, profileID: model.profileID)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .sheet(item: $editingServer) { server in
-            UsenetServerEditSheet(server: server, accentColor: accentColor)
+            UsenetServerEditSheet(server: server, accentColor: accentColor, profileID: model.profileID)
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .fullScreenCover(isPresented: $showsBuiltInUsenet) {
-            BuiltInUsenetSettingsSheet(accentColor: accentColor)
+            BuiltInUsenetSettingsSheet(accentColor: accentColor, profileID: model.profileID)
         }
     }
 }
@@ -356,6 +379,7 @@ private struct UsenetConnectionsGuide: View {
 private struct UsenetServerEditSheet: View {
     let server: UsenetSavedServer?
     let accentColor: Color
+    let profileID: String?
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.amoled) private var amoled = false
@@ -369,16 +393,19 @@ private struct UsenetServerEditSheet: View {
     @State private var password: String
     @State private var connections: Int
     @State private var isEnabled: Bool
+    @State private var saveFailed = false
 
-    init(server: UsenetSavedServer?, accentColor: Color) {
+    init(server: UsenetSavedServer?, accentColor: Color, profileID: String?) {
         self.server = server
         self.accentColor = accentColor
+        self.profileID = profileID
+        let owner = profileID ?? "default"
         _name = State(initialValue: server?.name ?? "")
         _host = State(initialValue: server?.host ?? "")
         _portText = State(initialValue: server.map { String($0.port) } ?? "")
         _useSSL = State(initialValue: server?.useSSL ?? true)
         _username = State(initialValue: server?.username ?? "")
-        _password = State(initialValue: server.map { UsenetCredentialStore.password(forServerID: $0.id) } ?? "")
+        _password = State(initialValue: server.map { UsenetCredentialStore.password(forServerID: $0.id, profileScope: owner) } ?? "")
         _connections = State(initialValue: server?.connections ?? UsenetServerConfig.defaultConnections)
         _isEnabled = State(initialValue: server?.isEnabled ?? true)
     }
@@ -467,8 +494,7 @@ private struct UsenetServerEditSheet: View {
                         SMBDialogButton(title: L10n.string("action_cancel", fallback: "Cancel"), isPrimary: false) { dismiss() }
                         Spacer()
                         SMBDialogButton(title: L10n.string("action_save", fallback: "Save"), isPrimary: true, enabled: canSave) {
-                            save()
-                            dismiss()
+                            if save() { dismiss() } else { saveFailed = true }
                         }
                     }
                     .focusSection()
@@ -476,13 +502,16 @@ private struct UsenetServerEditSheet: View {
                 .padding(40)
             }
         }
+        .alert(L10n.string("usenet_save_failed", fallback: "Could not save the Usenet server"), isPresented: $saveFailed) {
+            Button(L10n.string("action_ok", fallback: "OK"), role: .cancel) {}
+        }
     }
 
     private var trimmedHost: String { host.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var canSave: Bool { !trimmedHost.isEmpty }
 
-    private func save() {
+    private func save() -> Bool {
         let port = Int(portText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? (useSSL ? 563 : 119)
         let saved = UsenetSavedServer(
             id: server?.id ?? UUID().uuidString,
@@ -494,6 +523,6 @@ private struct UsenetServerEditSheet: View {
             connections: connections,
             isEnabled: isEnabled
         )
-        UsenetSettings.upsert(saved, password: password)
+        return UsenetSettings.upsert(saved, password: password, profileID: profileID)
     }
 }

@@ -28,7 +28,7 @@ enum BuiltInUsenetStore {
     static let changedProfileScopeKey = "profileScope"
     static let changedFromCloudKey = "fromCloud"
 
-    private static let service = "com.nuvio.tv.fork.builtinUsenet"
+    static let service = "com.nuvio.tv.fork.builtinUsenet"
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [String: BuiltInUsenetConfiguration] = [:]
     /// Fork (FlowNet TV): forgets what was read from the Keychain, after Local Account items moved.
@@ -56,14 +56,22 @@ enum BuiltInUsenetStore {
         try value.validate()
         let normalized = value.normalized()
         let data = try JSONEncoder().encode(normalized)
-        lock.lock()
-        let saved = storage.write(data, profileScope)
-        if saved { cache[profileScope] = normalized }
-        lock.unlock()
+        let saved = ProfileRetirement.commit(owner: profileScope) {
+            let written = lock.withLock {
+                guard storage.write(data, profileScope) else { return false }
+                cache[profileScope] = normalized
+                return true
+            }
+            if written {
+                NotificationCenter.default.post(name: .builtInUsenetChanged, object: nil, userInfo: [
+                    changedProfileScopeKey: profileScope, changedFromCloudKey: fromCloud
+                ])
+            }
+            return written
+        } undo: {
+            removeProfile(profileScope)
+        }
         guard saved else { throw BuiltInUsenetError.invalid("Could not save the Usenet sources") }
-        NotificationCenter.default.post(name: .builtInUsenetChanged, object: nil, userInfo: [
-            changedProfileScopeKey: profileScope, changedFromCloudKey: fromCloud
-        ])
     }
 
     static func removeProfile(_ profileScope: String) {
@@ -83,11 +91,15 @@ enum BuiltInUsenetStore {
         return builtInUsenetPriorities.contains(value) ? value : 1
     }
 
-    static func setPriority(_ priority: Int, forServerID id: String, store: UserDefaults = ProfileSettings.current) {
-        var all = (store.dictionary(forKey: prioritiesKey) as? [String: Int]) ?? [:]
-        all[id] = min(max(priority, builtInUsenetPriorities.lowerBound), builtInUsenetPriorities.upperBound)
-        store.set(all, forKey: prioritiesKey)
-        NotificationCenter.default.post(name: .usenetServersChanged, object: nil)
+    static func setPriority(_ priority: Int, forServerID id: String, profileID: String?) {
+        let saved = ProfileRetirement.commit(owner: profileID ?? "default") {
+            let store = ProfileSettings.store(for: profileID)
+            var all = (store.dictionary(forKey: prioritiesKey) as? [String: Int]) ?? [:]
+            all[id] = min(max(priority, builtInUsenetPriorities.lowerBound), builtInUsenetPriorities.upperBound)
+            store.set(all, forKey: prioritiesKey)
+            return true
+        } undo: {}
+        if saved { NotificationCenter.default.post(name: .usenetServersChanged, object: nil) }
     }
 
     /// [servers] by priority, keeping the saved order within a priority. The engine fails over in
@@ -98,10 +110,12 @@ enum BuiltInUsenetStore {
 
     // MARK: Keychain
 
+    static func account(for scope: String) -> String { "configuration.\(scope)" }
+
     private static func query(_ scope: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
-         kSecAttrAccount as String: "configuration.\(scope)"]
+         kSecAttrAccount as String: account(for: scope)]
     }
 
     private static func read(_ scope: String) -> Data? {
