@@ -372,10 +372,13 @@ enum MdbListDetailsService {
         // rest of the page usable and simply shows fewer badges.
         let all: [String: Double]?
         if apiKey.isEmpty {
+            let settingsProfileID = defaults === UserDefaults.standard ? nil : profileScope
             all = await MdbListRatingsStore.shared.ratings(
                 imdbID: imdbID, mediaType: mediaType, apiKey: "", oauthScope: profileScope
             ) {
-                let auth = MdbListAuthService(store: defaults, profileScope: profileScope)
+                guard !ProfileRetirement.isRetired(profileScope) else { return .failed }
+                let store = ProfileSettings.store(for: settingsProfileID)
+                let auth = MdbListAuthService(store: store, profileScope: profileScope)
                 return await requestTitleRatings(imdbID: imdbID, mediaType: mediaType, apiKey: "", auth: auth)
             }
         } else {

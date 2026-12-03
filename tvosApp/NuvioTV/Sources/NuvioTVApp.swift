@@ -13693,6 +13693,7 @@ final class TVHomeStore: ObservableObject {
     private var automaticRefreshSectionsByID: [String: TVHomeSection] = [:]
     private var automaticRefreshPendingIDs: Set<String> = []
     private var automaticRefreshKey: TVHomeMainCatalogLoadKey?
+    private var automaticRefreshPublication: URL?
     private var automaticRefreshProtectedIDs: Set<String> = []
     private var automaticRefreshGeneration: UInt = 0
     private var automaticRefreshDidPublish = false
@@ -13772,8 +13773,9 @@ final class TVHomeStore: ObservableObject {
         lastLoadedAt = Date()
         loadedCatalogInputSignature = identity.collectionScope == nil ? catalogInputSignature : nil
         // Collection tabs reuse this store; only the main Home feeds the shelf.
-        if identity.collectionScope == nil {
-            writeTopShelfFeed(for: identity.profileId)
+        if identity.collectionScope == nil,
+           let publication = TopShelfFeedStore.containerURL(for: identity.profileId) {
+            writeTopShelfFeed(in: publication)
         }
     }
 
@@ -13781,8 +13783,8 @@ final class TVHomeStore: ObservableObject {
     /// Top Shelf, which shows the ones chosen in Settings (the first by
     /// default). Rows the shelf already covers (Continue Watching) and rows
     /// that aren't plain title lists are skipped.
-    private func writeTopShelfFeed(for profileID: String?) {
-        guard let publication = TopShelfFeedStore.containerURL(for: profileID) else { return }
+    private func writeTopShelfFeed(in publication: URL) {
+        guard TopShelfFeedStore.containerURL == publication else { return }
         TopShelfConfigurationStore.setLabels(
             starring: L10n.string("details_cast", fallback: "Cast"),
             director: L10n.string("details_director", fallback: "Director"))
@@ -13900,6 +13902,8 @@ final class TVHomeStore: ObservableObject {
 
         automaticRefreshGeneration &+= 1
         automaticRefreshKey = key
+        // A later selection of the same profile may have a different publication directory.
+        automaticRefreshPublication = TopShelfFeedStore.containerURL(for: key.identity.profileId)
         automaticRefreshProtectedIDs = protectedSectionIDs
         automaticRefreshDidPublish = false
         var seen = Set<String>()
@@ -14417,7 +14421,9 @@ final class TVHomeStore: ObservableObject {
             key: key,
             requestGeneration: requestGeneration
         )
-        finishDeferredCatalogRequest(sectionID: sectionID, host: host, token: token)
+        finishDeferredCatalogRequest(
+            sectionID: sectionID, host: host, token: token, key: key, requestGeneration: requestGeneration
+        )
     }
 
     @MainActor
@@ -14600,7 +14606,9 @@ final class TVHomeStore: ObservableObject {
     }
 
     @MainActor
-    private func finishDeferredCatalogRequest(sectionID: String, host: String, token: UUID) {
+    private func finishDeferredCatalogRequest(
+        sectionID: String, host: String, token: UUID, key: TVHomeMainCatalogLoadKey, requestGeneration: UInt
+    ) {
         guard let request = activeDeferredRequestsByID[sectionID],
               request.token == token else { return }
         activeDeferredRequestsByID[sectionID] = nil
@@ -14608,15 +14616,20 @@ final class TVHomeStore: ObservableObject {
         if activeDeferredHosts[host] == token { activeDeferredHosts[host] = nil }
         if case .automaticRefresh(let generation) = request.purpose,
            generation == automaticRefreshGeneration,
-           automaticRefreshKey == currentMainCatalogKey {
+           requestGeneration == mainCatalogRequestGeneration,
+           automaticRefreshKey == key, currentMainCatalogKey == key {
             automaticRefreshPendingIDs.remove(sectionID)
             automaticRefreshSectionsByID.removeValue(forKey: sectionID)
             if automaticRefreshPendingIDs.isEmpty {
+                let publication = automaticRefreshPublication
                 automaticRefreshKey = nil
+                automaticRefreshPublication = nil
                 automaticRefreshProtectedIDs = []
                 automaticRefreshQueue.removeAll()
                 automaticRefreshQueuedIDs.removeAll()
-                if automaticRefreshDidPublish { writeTopShelfFeed() }
+                if automaticRefreshDidPublish, !Task.isCancelled, let publication {
+                    writeTopShelfFeed(in: publication)
+                }
                 automaticRefreshDidPublish = false
             }
         }
@@ -14684,6 +14697,7 @@ final class TVHomeStore: ObservableObject {
         automaticRefreshSectionsByID.removeAll()
         automaticRefreshPendingIDs.removeAll()
         automaticRefreshKey = nil
+        automaticRefreshPublication = nil
         automaticRefreshProtectedIDs = []
         automaticRefreshGeneration &+= 1
         automaticRefreshDidPublish = false

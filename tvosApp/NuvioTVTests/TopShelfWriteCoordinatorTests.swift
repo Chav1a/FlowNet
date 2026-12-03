@@ -138,6 +138,12 @@ final class TopShelfPublicationTests: XCTestCase {
         try shelf.setOwner(nil)
         XCTAssertNil(shelf.withCurrentDirectory(current) { writes.append(current) })
         XCTAssertEqual(writes, [current])
+
+        try shelf.setOwner("Kids")
+        let reopened = try XCTUnwrap(shelf.directory(for: "Kids"))
+        XCTAssertNotEqual(reopened, captured)
+        XCTAssertNil(shelf.withCurrentDirectory(captured) { writes.append(captured) })
+        XCTAssertEqual(writes, [current])
     }
 
     func testCleanupFailureLeavesNewOwnerCurrentAndRetriesWithoutRotating() throws {
