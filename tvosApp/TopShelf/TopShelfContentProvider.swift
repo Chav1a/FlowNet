@@ -26,8 +26,8 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
         let publish: (TVTopShelfContent?) -> Void = { content in
             completionHandler(TopShelfFeedStore.containerURL == generation ? content : nil)
         }
-        let configuration = TopShelfConfigurationStore.load()
-        let rows = TopShelfComposer.rows(configuration: configuration) { TopShelfFeedStore.read($0) }
+        let configuration = TopShelfConfigurationStore.presentation(in: generation)
+        let rows = TopShelfComposer.rows(configuration: configuration) { TopShelfFeedStore.read($0, in: generation) }
         guard !rows.isEmpty else {
             completionHandler(nil)
             return
@@ -39,9 +39,9 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
                 completionHandler(nil)
                 return
             }
-            let ratings = TopShelfFeedStore.savedRatings()
+            let ratings = TopShelfRatingsStore.read(in: generation)
             guard configuration.playsTrailers else {
-                publish(Self.carousel(slots, configuration: configuration, ratings: ratings, trailers: [:]))
+                publish(Self.carousel(slots, configuration: configuration, ratings: ratings, trailers: [:], in: generation))
                 return
             }
             // The system plays the trailers itself and says nothing when an
@@ -49,14 +49,14 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
             // loads, rather than taken from days ago.
             Task {
                 let trailers = await TopShelfTrailerResolver.trailers(
-                    for: slots.map(\.entry), in: TopShelfFeedStore.containerURL)
-                publish(Self.carousel(slots, configuration: configuration, ratings: ratings, trailers: trailers))
+                    for: slots.map(\.entry), in: generation)
+                publish(Self.carousel(slots, configuration: configuration, ratings: ratings, trailers: trailers, in: generation))
             }
         case .featuredCards:
             let sections = TopShelfComposer.featuredSections(from: rows)
             let collections = sections.enumerated().map { index, row in
                 let collection = TVTopShelfItemCollection(items: row.entries.map {
-                    Self.sectionedItem(for: $0, rowID: row.id, poster: index != 0, showsEpisodeLabels: configuration.showsEpisodeLabels)
+                    Self.sectionedItem(for: $0, rowID: row.id, poster: index != 0, showsEpisodeLabels: configuration.showsEpisodeLabels, in: generation)
                 })
                 collection.title = row.title ?? Self.fallbackTitles[row.section]
                 return collection
@@ -66,7 +66,7 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
             let posters = configuration.style == .posters
             let collections = rows.map { row -> TVTopShelfItemCollection<TVTopShelfSectionedItem> in
                 let collection = TVTopShelfItemCollection(items: row.entries.map {
-                    Self.sectionedItem(for: $0, rowID: row.id, poster: posters, showsEpisodeLabels: configuration.showsEpisodeLabels)
+                    Self.sectionedItem(for: $0, rowID: row.id, poster: posters, showsEpisodeLabels: configuration.showsEpisodeLabels, in: generation)
                 })
                 collection.title = row.title ?? Self.fallbackTitles[row.section]
                 return collection
@@ -75,7 +75,9 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
         }
     }
 
-    private static func sectionedItem(for entry: TopShelfEntry, rowID: String, poster: Bool, showsEpisodeLabels: Bool) -> TVTopShelfSectionedItem {
+    private static func sectionedItem(
+        for entry: TopShelfEntry, rowID: String, poster: Bool, showsEpisodeLabels: Bool, in directory: URL
+    ) -> TVTopShelfSectionedItem {
         // A title can sit on more than one row (e.g. Library and a catalog).
         let item = TVTopShelfSectionedItem(identifier: "\(rowID):\(entry.contentId)")
         item.title = entry.title
@@ -83,7 +85,7 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
 
         // The rendered card or poster; the raw artwork stands in until it exists.
         let imageURL = TopShelfFeedStore.sectionedArtworkURL(
-            for: entry, poster: poster, showsEpisodeLabels: showsEpisodeLabels)
+            for: entry, poster: poster, showsEpisodeLabels: showsEpisodeLabels, in: directory)
         if let url = imageURL {
             item.setImageURL(url, for: .screenScale1x)
             item.setImageURL(url, for: .screenScale2x)
@@ -103,11 +105,12 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
         _ slots: [TopShelfCarouselEntry],
         configuration: TopShelfConfiguration,
         ratings: [String: TopShelfRatingsStore.Record],
-        trailers: [String: TopShelfTrailerLink]
+        trailers: [String: TopShelfTrailerLink],
+        in directory: URL
     ) -> TVTopShelfCarouselContent {
         let style: TVTopShelfCarouselContent.Style = configuration.style == .carouselDetails ? .details : .actions
         let items = slots.map {
-            carouselItem(for: $0, configuration: configuration, ratings: ratings, trailer: trailers[$0.entry.contentId])
+            carouselItem(for: $0, configuration: configuration, ratings: ratings, trailer: trailers[$0.entry.contentId], in: directory)
         }
         return TVTopShelfCarouselContent(style: style, items: items)
     }
@@ -116,7 +119,8 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
         for slot: TopShelfCarouselEntry,
         configuration: TopShelfConfiguration,
         ratings: [String: TopShelfRatingsStore.Record],
-        trailer: TopShelfTrailerLink?
+        trailer: TopShelfTrailerLink?,
+        in directory: URL
     ) -> TVTopShelfCarouselItem {
         let entry = slot.entry
         let item = TVTopShelfCarouselItem(identifier: "\(slot.rowID):\(entry.contentId)")
@@ -143,7 +147,7 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
 
         // The rendered image carries the logo and the ratings; the raw backdrop
         // stands in until it exists.
-        let imageURL = TopShelfFeedStore.carouselArtworkURL(for: entry, ratings: ratings)
+        let imageURL = TopShelfFeedStore.carouselArtworkURL(for: entry, ratings: ratings, in: directory)
             ?? entry.artworkSourceURL.flatMap(URL.init(string:))
         if let url = imageURL {
             item.setImageURL(url, for: .screenScale1x)

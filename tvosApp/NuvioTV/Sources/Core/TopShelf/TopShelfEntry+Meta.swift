@@ -339,11 +339,13 @@ enum TopShelfLibraryFeed {
     /// Mirrors the most recently added library titles into the App Group for
     /// the Top Shelf Library row.
     static func write(prefetchOnCacheMiss: Bool = true) {
-        guard TopShelfFeedStore.isAvailable else { return }
         lock.lock()
-
-        let store = ProfileSettings.current
         let profileId = ProfileSettings.activeProfileID
+        guard let publication = TopShelfFeedStore.containerURL(for: profileId) else {
+            lock.unlock()
+            return
+        }
+        let store = ProfileSettings.current
         let config = TopShelfConfigurationStore.load()
         let mode = effectiveSourceMode(for: config.librarySource, profileId: profileId, store: store)
         let bindingId = RemoteLibraryStore.accountBindingID(for: mode, profileId: profileId, in: store)
@@ -361,7 +363,8 @@ enum TopShelfLibraryFeed {
         TopShelfFeedStore.write(
             Array(entries),
             section: .library,
-            title: L10n.string("nav_library", fallback: "Library")
+            title: L10n.string("nav_library", fallback: "Library"),
+            in: publication
         )
         lock.unlock()
 
@@ -376,10 +379,10 @@ enum TopShelfLibraryFeed {
 /// calendar's compact cards lack.
 enum TopShelfTodayFeed {
     private static let lock = NSLock()
-    private static var lastWritten: [String]?
+    private static var lastWritten: (directory: URL, signature: [String])?
 
     static func write(_ row: CalendarHomeToday) {
-        guard TopShelfFeedStore.isAvailable else { return }
+        guard let publication = TopShelfFeedStore.containerURL(for: ProfileSettings.activeProfileID) else { return }
         let library = Dictionary(
             TopShelfLibraryFeed.items().map { ($0.meta.id, $0.meta) },
             uniquingKeysWith: { first, _ in first })
@@ -398,13 +401,13 @@ enum TopShelfTodayFeed {
         // The calendar republishes often; write only what changed.
         let signature = entries.map { "\($0.contentId)|\($0.subtitle ?? "")|\($0.airDate ?? "")|\($0.backdropURL ?? "")" }
         lock.lock()
-        let isNew = signature != lastWritten
-        lastWritten = signature
+        let isNew = lastWritten?.directory != publication || lastWritten?.signature != signature
+        lastWritten = (publication, signature)
         lock.unlock()
         guard isNew else { return }
         TopShelfFeedStore.write(
             entries, section: .today,
-            title: L10n.string("tvos_settings_topshelf_today", fallback: "Today"))
+            title: L10n.string("tvos_settings_topshelf_today", fallback: "Today"), in: publication)
     }
 }
 

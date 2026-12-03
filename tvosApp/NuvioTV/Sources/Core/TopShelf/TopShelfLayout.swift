@@ -243,6 +243,12 @@ public enum TopShelfConfigurationStore {
         }
     }
 
+    static func presentation(in directory: URL) -> TopShelfConfiguration {
+        var configuration = read(in: directory) ?? .default
+        if configuration.style == .carouselActions { configuration.style = .carouselDetails }
+        return configuration
+    }
+
     static func read(in directory: URL) -> TopShelfConfiguration? {
         let url = directory.appendingPathComponent(fileName)
         guard let data = try? Data(contentsOf: url) else { return nil }

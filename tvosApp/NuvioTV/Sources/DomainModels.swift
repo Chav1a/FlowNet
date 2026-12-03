@@ -673,7 +673,7 @@ public class ProfileViewModel: ObservableObject {
             announceContextChange()
         }
         do { try setPublicationOwner(profile?.id) }
-        catch { print("Top Shelf publication unavailable: \(error.localizedDescription)") }
+        catch { print("Top Shelf publication update incomplete: \(error.localizedDescription)") }
 
         if let profile {
             ProfileSettings.setActiveProfile(profile.id, isPrimary: profile.isMain)

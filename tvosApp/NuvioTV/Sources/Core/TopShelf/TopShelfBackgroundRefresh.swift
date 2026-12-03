@@ -80,7 +80,7 @@ enum TopShelfBackgroundRefresh {
         if ProfileSettings.activeProfileID == nil {
             _ = ProfileViewModel()
         }
-        guard ProfileSettings.activeProfileID != nil else {
+        guard let publication = TopShelfFeedStore.containerURL(for: ProfileSettings.activeProfileID) else {
             record(rows: 0, complete: false)
             return false
         }
@@ -104,9 +104,13 @@ enum TopShelfBackgroundRefresh {
             complete = false
         }
 
+        guard TopShelfFeedStore.containerURL == publication else {
+            record(rows: 0, complete: false)
+            return false
+        }
         let refreshed = TVHomeStore.topShelfCatalogRows(
             from: TVHomeCatalogOrder.apply(to: order.compactMap { built[$0] }))
-        let previous = TopShelfFeedStore.read(.catalog)?.catalogRows ?? []
+        let previous = TopShelfFeedStore.read(.catalog, in: publication)?.catalogRows ?? []
         let rows = merged(refreshed: refreshed, previous: previous, complete: complete)
         guard !refreshed.isEmpty, !rows.isEmpty else {
             record(rows: 0, complete: false)
@@ -114,10 +118,11 @@ enum TopShelfBackgroundRefresh {
         }
         if Task.isCancelled {
             // Out of time: save the rows, the artwork follows on the next run.
-            TopShelfFeedStore.writeCatalogRows(rows)
+            TopShelfFeedStore.writeCatalogRows(rows, in: publication)
         } else {
-            await TopShelfFeedStore.writeCatalogRowsAndWait(rows)
+            await TopShelfFeedStore.writeCatalogRowsAndWait(rows, in: publication)
         }
+        guard TopShelfFeedStore.containerURL == publication else { return false }
         TopShelfLibraryFeed.write()
         record(rows: refreshed.count, complete: complete)
         return complete

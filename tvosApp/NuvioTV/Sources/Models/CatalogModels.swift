@@ -4767,22 +4767,22 @@ enum ContinueWatchingStore {
     /// Mirrors Nuvio Sync's local Continue Watching list into the App Group.
     /// Remote-provider snapshots are written by Home after their fetch completes.
     static func writeTopShelfFeed() {
-        guard TopShelfFeedStore.isAvailable else { return }
+        guard let publication = TopShelfFeedStore.containerURL(for: activeProfileId) else { return }
         topShelfSnapshotLock.lock()
         defer { topShelfSnapshotLock.unlock() }
         guard TraktSettingsStore.watchProgressSource == .nuvioSync else { return }
-        writeTopShelfFeedLocked(from: items())
+        writeTopShelfFeedLocked(from: items(), in: publication)
     }
 
     /// Mirrors the visible provider snapshot after Home finishes fetching it.
-    static func writeTopShelfFeed(from selectedItems: [ContinueWatchingItem]) {
-        guard TopShelfFeedStore.isAvailable else { return }
+    static func writeTopShelfFeed(from selectedItems: [ContinueWatchingItem], profileID: String?) {
+        guard let publication = TopShelfFeedStore.containerURL(for: profileID) else { return }
         topShelfSnapshotLock.lock()
         defer { topShelfSnapshotLock.unlock() }
-        writeTopShelfFeedLocked(from: selectedItems)
+        writeTopShelfFeedLocked(from: selectedItems, in: publication)
     }
 
-    private static func writeTopShelfFeedLocked(from selectedItems: [ContinueWatchingItem]) {
+    private static func writeTopShelfFeedLocked(from selectedItems: [ContinueWatchingItem], in publication: URL) {
         // Plex's titles in progress join the shelf as they join Home's row,
         // and take the place Home's sort gives them.
         var selectedItems = selectedItems
@@ -4806,10 +4806,10 @@ enum ContinueWatchingStore {
         // Mapping at most twenty cards is cheap; disk/network/artwork stay async.
         TopShelfFeedStore.write(inProgress.map { topShelfEntry(for: $0.element, homeOrder: $0.offset) },
                                 section: .continueWatching,
-                                title: L10n.string("home_continue_watching", fallback: "Continue Watching"))
+                                title: L10n.string("home_continue_watching", fallback: "Continue Watching"), in: publication)
         TopShelfFeedStore.write(upNext.map { topShelfEntry(for: $0.element, homeOrder: $0.offset) },
                                 section: .upNext,
-                                title: L10n.string("cw_badge_next_up", fallback: "Up Next").capitalized)
+                                title: L10n.string("cw_badge_next_up", fallback: "Up Next").capitalized, in: publication)
     }
 
     private static func topShelfEntry(for item: ContinueWatchingItem, homeOrder: Int) -> TopShelfEntry {

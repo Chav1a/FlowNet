@@ -11134,7 +11134,7 @@ struct TVHomeView: View {
     /// The Top Shelf's Continue Watching in the order Home shows it.
     private func writeDisplayedContinueWatchingToTopShelf() {
         TVHomeDebugTrace.measure("home.topShelf.write") {
-            ContinueWatchingStore.writeTopShelfFeed(from: continueWatching + upcomingItems)
+            ContinueWatchingStore.writeTopShelfFeed(from: continueWatching + upcomingItems, profileID: contentIdentity.profileId)
         }
     }
 
@@ -11470,7 +11470,7 @@ struct TVHomeView: View {
         if usesRemoteProgress {
             if let displayed = displayedProgressSource, displayed != source {
                 TVHomeDebugTrace.measure("home.topShelf.write") {
-                    ContinueWatchingStore.writeTopShelfFeed(from: [])
+                    ContinueWatchingStore.writeTopShelfFeed(from: [], profileID: contentIdentity.profileId)
                 }
             }
             refreshContinueWatching()
@@ -11539,7 +11539,7 @@ struct TVHomeView: View {
         displayedProgressSource = source
         RemoteContinueWatchingRowCache.save(visibleItems, profileId: profileID, source: source.rawValue)
         TVHomeDebugTrace.measure("home.topShelf.write") {
-            ContinueWatchingStore.writeTopShelfFeed(from: visibleItems)
+            ContinueWatchingStore.writeTopShelfFeed(from: visibleItems, profileID: profileID)
         }
 
         // Continue Watching is visible now. Other providers own their own
@@ -13766,7 +13766,7 @@ final class TVHomeStore: ObservableObject {
         loadedCatalogInputSignature = identity.collectionScope == nil ? catalogInputSignature : nil
         // Collection tabs reuse this store; only the main Home feeds the shelf.
         if identity.collectionScope == nil {
-            writeTopShelfFeed()
+            writeTopShelfFeed(for: identity.profileId)
         }
     }
 
@@ -13774,12 +13774,12 @@ final class TVHomeStore: ObservableObject {
     /// Top Shelf, which shows the ones chosen in Settings (the first by
     /// default). Rows the shelf already covers (Continue Watching) and rows
     /// that aren't plain title lists are skipped.
-    private func writeTopShelfFeed() {
-        guard TopShelfFeedStore.isAvailable else { return }
+    private func writeTopShelfFeed(for profileID: String?) {
+        guard let publication = TopShelfFeedStore.containerURL(for: profileID) else { return }
         TopShelfConfigurationStore.setLabels(
             starring: L10n.string("details_cast", fallback: "Cast"),
             director: L10n.string("details_director", fallback: "Director"))
-        TopShelfFeedStore.writeCatalogRows(Self.topShelfCatalogRows(from: sections))
+        TopShelfFeedStore.writeCatalogRows(Self.topShelfCatalogRows(from: sections), in: publication)
     }
 
     /// The shelf's copy of Home's catalog rows, in Home order.

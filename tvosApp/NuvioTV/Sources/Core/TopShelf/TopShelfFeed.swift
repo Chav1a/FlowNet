@@ -517,6 +517,126 @@ actor TopShelfArtworkRefresher {
     }
 }
 
+/// Owns ready.json and the UUID-named directories in FlowNet's shelf cache.
+struct TopShelfPublication {
+    private struct Record: Codable {
+        let installation: URL
+        let owner: String
+        let generation: UUID
+    }
+
+    // The host alone changes readiness. Its writes and cleanup share this lock.
+    // The extension is a separate process and rechecks readiness at completion.
+    private static let lock = NSLock()
+    let root: URL
+    let installation: URL
+    var fileManager: FileManager = .default
+
+    private var marker: URL { root.appendingPathComponent("ready.json") }
+
+    var directory: URL? {
+        guard let record = currentRecord() else { return nil }
+        return url(for: record.generation)
+    }
+
+    func directory(for owner: String) -> URL? {
+        guard let record = currentRecord(), record.owner == owner else { return nil }
+        return url(for: record.generation)
+    }
+
+    func withCurrentDirectory<Result>(_ expected: URL, _ operation: () -> Result) -> Result? {
+        Self.lock.withLock {
+            guard directory == expected else { return nil }
+            return operation()
+        }
+    }
+
+    func setOwner(_ owner: String?) throws {
+        try Self.lock.withLock {
+            if let rootType = try itemType(at: root) {
+                guard rootType == .typeDirectory else { throw CocoaError(.fileReadUnknown) }
+            } else if owner == nil {
+                return
+            }
+
+            let keep: UUID?
+            if let owner, let current = currentRecord(), current.owner == owner {
+                keep = current.generation
+            } else {
+                // Readers must stop using the old generation before it is removed.
+                try revokeCurrent()
+                if let owner {
+                    let record = Record(installation: installation, owner: owner, generation: UUID())
+                    try fileManager.createDirectory(at: url(for: record.generation), withIntermediateDirectories: true)
+                    try JSONEncoder().encode(record).write(to: marker, options: .atomic)
+                    keep = record.generation
+                } else {
+                    keep = nil
+                }
+            }
+            try removeObsoleteDirectories(keeping: keep)
+        }
+    }
+
+    private func currentRecord() -> Record? {
+        guard (try? itemType(at: root)) == .typeDirectory,
+              (try? itemType(at: marker)) == .typeRegular,
+              let bytes = try? Data(contentsOf: marker),
+              let record = try? JSONDecoder().decode(Record.self, from: bytes),
+              record.installation == installation,
+              (try? itemType(at: url(for: record.generation))) == .typeDirectory else { return nil }
+        return record
+    }
+
+    private func url(for generation: UUID) -> URL {
+        root.appendingPathComponent(generation.uuidString, isDirectory: true)
+    }
+
+    private func removeObsoleteDirectories(keeping current: UUID?) throws {
+        let children = try fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        var failure: Error?
+        for child in children {
+            let name = child.lastPathComponent
+            guard let generation = UUID(uuidString: name), name == generation.uuidString,
+                  generation != current else { continue }
+            do {
+                guard try itemType(at: child) == .typeDirectory else { continue }
+                try removeIfPresent(child)
+            } catch {
+                if failure == nil { failure = error }
+            }
+        }
+        if let failure { throw failure }
+    }
+
+    private func revokeCurrent() throws {
+        let previous = directory
+        do {
+            try removeIfPresent(marker)
+        } catch {
+            // A marker without its directory cannot authorize another read or write.
+            // Still report failure so a later call retries the incomplete transition.
+            if let previous { try? removeIfPresent(previous) }
+            throw error
+        }
+    }
+
+    private func itemType(at url: URL) throws -> FileAttributeType? {
+        do {
+            let attributes = try fileManager.attributesOfItem(atPath: url.path)
+            guard let type = attributes[.type] as? FileAttributeType else { throw CocoaError(.fileReadUnknown) }
+            return type
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        }
+    }
+
+    private func removeIfPresent(_ url: URL) throws {
+        do { try fileManager.removeItem(at: url) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { }
+    }
+}
+
 /// Reads/writes the feed in the shared App Group. All calls are no-ops when the
 /// group container isn't available (e.g. entitlement not provisioned), so the
 /// app never crashes or blocks on it.
@@ -578,62 +698,47 @@ public enum TopShelfFeedStore {
         )
     }
 
-    // A new app bundle or an old, unmarked feed cannot publish the previous
-    // installation's rows. Both processes resolve the containing app URL.
-    private struct Publication: Codable {
-        let installation: URL
-        let owner: String
-        let generation: UUID
-    }
-
-    private static var publicationRoot: URL? {
-        groupContainerURL?.appendingPathComponent("Library/Caches/FlowNetShelf.v2", isDirectory: true)
-    }
-
-    private static func publication(in root: URL) -> Publication? {
-        guard let bytes = try? Data(contentsOf: root.appendingPathComponent("ready.json")),
-              let record = try? JSONDecoder().decode(Publication.self, from: bytes),
-              record.installation == topShelfContainingAppBundleURL() else { return nil }
-        return record
+    private static var publication: TopShelfPublication? {
+        guard let group = groupContainerURL else { return nil }
+        return TopShelfPublication(
+            root: group.appendingPathComponent("Library/Caches/FlowNetShelf.v2", isDirectory: true),
+            installation: topShelfContainingAppBundleURL()
+        )
     }
 
     static func setPublicationOwner(_ owner: String?) throws {
-        guard let root = publicationRoot else { return }
-        let marker = root.appendingPathComponent("ready.json")
-        if let owner, let previous = publication(in: root), previous.owner == owner { return }
-        do { try FileManager.default.removeItem(at: marker) }
-        catch let error as CocoaError where error.code == .fileNoSuchFile { }
-        guard let owner else { return }
-        let record = Publication(installation: topShelfContainingAppBundleURL(), owner: owner, generation: UUID())
-        try FileManager.default.createDirectory(at: root.appendingPathComponent(record.generation.uuidString),
-                                                withIntermediateDirectories: true)
-        try JSONEncoder().encode(record).write(to: marker, options: .atomic)
+        guard let publication else { return }
+        let previous = publication.directory
+        defer {
+            if publication.directory != previous { notifyTopShelfContentChanged() }
+        }
+        try publication.setOwner(owner)
     }
 
-    static var containerURL: URL? {
-        guard let root = publicationRoot, let record = publication(in: root) else { return nil }
-        return root.appendingPathComponent(record.generation.uuidString, isDirectory: true)
+    static var containerURL: URL? { publication?.directory }
+
+    static func containerURL(for owner: String?) -> URL? {
+        guard let owner else { return nil }
+        return publication?.directory(for: owner)
     }
 
-    private static func feedFileURL(for section: TopShelfSection) -> URL? {
-        containerURL?.appendingPathComponent(section.feedFileName)
+    private static func withCurrentPublication<Result>(
+        _ directory: URL, _ operation: () -> Result
+    ) -> Result? {
+        publication?.withCurrentDirectory(directory, operation)
     }
 
     /// Called by the app whenever a mirrored section changes. Writes for one
     /// section are ordered; sections never block or reorder each other.
-    public static func write(
-        _ entries: [TopShelfEntry],
-        section: TopShelfSection = .continueWatching,
-        title: String? = nil
-    ) {
-        commit(section: section) {
+    static func write(_ entries: [TopShelfEntry], section: TopShelfSection, title: String?, in container: URL) {
+        commit(section: section, in: container) {
             TopShelfFeed(entries: entries.map(decorated), title: title)
         }
     }
 
     /// Mirrors every Home catalog row; Settings chooses which the shelf shows.
-    public static func writeCatalogRows(_ rows: [TopShelfFeedRow]) {
-        commit(section: .catalog) {
+    static func writeCatalogRows(_ rows: [TopShelfFeedRow], in container: URL) {
+        commit(section: .catalog, in: container) {
             TopShelfFeed(
                 entries: [],
                 rows: rows.map { TopShelfFeedRow(id: $0.id, title: $0.title, entries: $0.entries.map(decorated)) })
@@ -642,26 +747,30 @@ public enum TopShelfFeedStore {
 
     /// The background refresh's write: returns once the shelf's artwork is
     /// drawn, as the system suspends the app when the task completes.
-    static func writeCatalogRowsAndWait(_ rows: [TopShelfFeedRow]) async {
-        guard isAvailable, let writeCoordinator = writeCoordinators[.catalog] else { return }
-        let generation = writeCoordinator.beginWrite()
+    static func writeCatalogRowsAndWait(_ rows: [TopShelfFeedRow], in container: URL) async {
+        guard let writeCoordinator = writeCoordinators[.catalog],
+              let generation = withCurrentPublication(container, { writeCoordinator.beginWrite() }) else { return }
         let feed = await enriched(TopShelfFeed(
             entries: [],
             rows: rows.map { TopShelfFeedRow(id: $0.id, title: $0.title, entries: $0.entries.map(decorated)) }))
-        guard writeCoordinator.commitIfCurrent(generation, commit: {
-            writeFeed(feed, section: .catalog)
-        }) else { return }
+        guard let data = try? JSONEncoder().encode(feed),
+              withCurrentPublication(container, {
+                  writeCoordinator.commitIfCurrent(generation) { writeFeed(data, section: .catalog, in: container) }
+              }) == true else { return }
         await refreshArtworkNow()
     }
 
-    private static func commit(section: TopShelfSection, feed makeFeed: @escaping @Sendable () -> TopShelfFeed) {
-        guard isAvailable, let writeCoordinator = writeCoordinators[section] else { return }
-        let generation = writeCoordinator.beginWrite()
+    private static func commit(
+        section: TopShelfSection, in container: URL, feed makeFeed: @escaping @Sendable () -> TopShelfFeed
+    ) {
+        guard let writeCoordinator = writeCoordinators[section],
+              let generation = withCurrentPublication(container, { writeCoordinator.beginWrite() }) else { return }
         Task.detached(priority: .utility) {
             let feed = await enriched(makeFeed())
-            guard writeCoordinator.commitIfCurrent(generation, commit: {
-                writeFeed(feed, section: section)
-            }) else { return }
+            guard let data = try? JSONEncoder().encode(feed),
+                  withCurrentPublication(container, {
+                      writeCoordinator.commitIfCurrent(generation) { writeFeed(data, section: section, in: container) }
+                  }) == true else { return }
             await refreshArtworkNow()
         }
     }
@@ -717,9 +826,11 @@ public enum TopShelfFeedStore {
         await TopShelfArtworkRefresher.shared.refresh {
             guard let container = containerURL else { return }
             let configuration = TopShelfConfigurationStore.load()
-            TopShelfConfigurationStore.mirror(configuration, in: container)
+            guard withCurrentPublication(container, {
+                TopShelfConfigurationStore.mirror(configuration, in: container)
+            }) != nil else { return }
             #if canImport(UIKit)
-            let rows = TopShelfComposer.rows(configuration: configuration) { read($0) }
+            let rows = TopShelfComposer.rows(configuration: configuration) { read($0, in: container) }
             let displayed = TopShelfComposer.displayedEntries(configuration: configuration, rows: rows)
             let scale = await MainActor.run { min(max(UIScreen.main.scale, 1), 2) }
             var ratings = TopShelfRatingsStore.read(in: container)
@@ -727,6 +838,7 @@ public enum TopShelfFeedStore {
                 var changed = false
                 let ratingsIdentity = ratingsConfigurationIdentityProvider?()
                 for entry in displayed where needsRatingsRefresh(ratings[entry.contentId], identity: ratingsIdentity) {
+                    guard containerURL == container else { return }
                     let badges = await provider(entry)
                     ratings[entry.contentId] = TopShelfRatingsStore.Record(
                         badges: badges,
@@ -740,19 +852,20 @@ public enum TopShelfFeedStore {
                 let kept = ratings.filter { shown.contains($0.key) }
                 if changed || kept.count != ratings.count {
                     ratings = kept
-                    TopShelfRatingsStore.write(ratings, in: container)
+                    _ = withCurrentPublication(container) { TopShelfRatingsStore.write(ratings, in: container) }
                 }
             }
             if configuration.style == .featuredCards {
                 let sections = TopShelfComposer.featuredSections(from: rows)
-                await cacheArtwork(for: sections.first?.entries ?? [], kind: .card, ratings: ratings, scale: scale)
-                await cacheArtwork(for: sections.dropFirst().flatMap(\.entries), kind: .poster, ratings: ratings, scale: scale)
+                await cacheArtwork(for: sections.first?.entries ?? [], kind: .card, ratings: ratings, scale: scale, in: container)
+                await cacheArtwork(for: sections.dropFirst().flatMap(\.entries), kind: .poster, ratings: ratings, scale: scale, in: container)
             } else {
-                await cacheArtwork(for: displayed, kind: ArtworkKind(configuration.style), ratings: ratings, scale: scale)
+                await cacheArtwork(for: displayed, kind: ArtworkKind(configuration.style), ratings: ratings, scale: scale, in: container)
             }
             #endif
-            TopShelfArtworkPruner.prune(in: container)
-            notifyTopShelfContentChanged()
+            if withCurrentPublication(container, { TopShelfArtworkPruner.prune(in: container) }) != nil {
+                notifyTopShelfContentChanged()
+            }
         }
     }
 
@@ -773,19 +886,22 @@ public enum TopShelfFeedStore {
 
     /// Resolves the rendered full-screen carousel image: with the title's
     /// ratings when it has them, else without.
-    public static func carouselArtworkURL(for entry: TopShelfEntry, ratings: [String: TopShelfRatingsStore.Record]) -> URL? {
-        existingArtwork(named: carouselImageName(for: entry, badges: ratings[entry.contentId]?.badges))
-            ?? existingArtwork(named: entry.carouselArtworkFileName)
+    public static func carouselArtworkURL(
+        for entry: TopShelfEntry, ratings: [String: TopShelfRatingsStore.Record], in directory: URL? = nil
+    ) -> URL? {
+        existingArtwork(named: carouselImageName(for: entry, badges: ratings[entry.contentId]?.badges), in: directory)
+            ?? existingArtwork(named: entry.carouselArtworkFileName, in: directory)
     }
 
     /// Hidden labels use the original artwork, never an already-decorated cache
     /// file. Top Shelf does not offer a per-focus artwork overlay callback.
     public static func sectionedArtworkURL(
-        for entry: TopShelfEntry, poster: Bool, showsEpisodeLabels: Bool
+        for entry: TopShelfEntry, poster: Bool, showsEpisodeLabels: Bool, in directory: URL? = nil
     ) -> URL? {
         let original = (poster ? entry.posterSourceURL : entry.cardSourceURL).flatMap(URL.init(string:))
         guard showsEpisodeLabels else { return original }
-        return (poster ? posterArtworkURL(for: entry) : artworkURL(for: entry)) ?? original
+        let name = poster ? posterArtworkName(for: entry) : entry.artworkFileName
+        return existingArtwork(named: name, in: directory) ?? original
     }
 
     /// Resolves the rendered 2:3 poster with its episode/time pill.
@@ -828,15 +944,14 @@ public enum TopShelfFeedStore {
         return generatedName(for: [base] + badgeSignature)
     }
 
-    private static func existingArtwork(named name: String?) -> URL? {
-        guard let name, let container = containerURL else { return nil }
+    private static func existingArtwork(named name: String?, in directory: URL? = nil) -> URL? {
+        guard let name, let container = directory ?? containerURL else { return nil }
         let url = container.appendingPathComponent(name)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    private static func writeFeed(_ feed: TopShelfFeed, section: TopShelfSection) {
-        guard let url = feedFileURL(for: section),
-              let data = try? JSONEncoder().encode(feed) else { return }
+    private static func writeFeed(_ data: Data, section: TopShelfSection, in directory: URL) {
+        let url = directory.appendingPathComponent(section.feedFileName)
         TopShelfArtworkPruner.withFeedLock {
             try? data.write(to: url, options: .atomic)
         }
@@ -920,7 +1035,8 @@ public enum TopShelfFeedStore {
         for entries: [TopShelfEntry],
         kind: ArtworkKind,
         ratings: [String: TopShelfRatingsStore.Record],
-        scale: CGFloat
+        scale: CGFloat,
+        in container: URL
     ) async {
         #if DEBUG
         let start = DispatchTime.now().uptimeNanoseconds
@@ -935,7 +1051,8 @@ public enum TopShelfFeedStore {
             case .carousel: name = carouselImageName(for: entry, badges: badges)
             case .poster: name = posterArtworkName(for: entry)
             }
-            guard let name, let container = containerURL else { continue }
+            guard containerURL == container else { return }
+            guard let name else { continue }
             let destination = container.appendingPathComponent(name)
             guard !FileManager.default.fileExists(atPath: destination.path) else { continue }
             let sources: [String]
@@ -966,7 +1083,9 @@ public enum TopShelfFeedStore {
                 rendered = renderedArtwork(from: image, subtitle: entry.subtitle)
             }
             guard let rendered else { continue }
-            try? rendered.write(to: destination, options: .atomic)
+            _ = withCurrentPublication(container) {
+                try? rendered.write(to: destination, options: .atomic)
+            }
         }
         #if DEBUG
         let totalElapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
@@ -1234,8 +1353,13 @@ public enum TopShelfFeedStore {
 
     /// Called by the Top Shelf extension to build a row.
     public static func read(_ section: TopShelfSection = .continueWatching) -> TopShelfFeed? {
-        guard let url = feedFileURL(for: section),
-              let data = try? Data(contentsOf: url),
+        guard let container = containerURL else { return nil }
+        return read(section, in: container)
+    }
+
+    static func read(_ section: TopShelfSection, in container: URL) -> TopShelfFeed? {
+        let url = container.appendingPathComponent(section.feedFileName)
+        guard let data = try? Data(contentsOf: url),
               let feed = try? JSONDecoder().decode(TopShelfFeed.self, from: data) else {
             return nil
         }
