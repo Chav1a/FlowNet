@@ -1733,6 +1733,26 @@ final class StreamsDiscoveryTests: XCTestCase {
 
     @MainActor
     func testJellyfinLibraryIndexTitlesMatching() throws {
+        let previousProfileID = ProfileSettings.activeProfileID
+        let previousProfileIsPrimary = ProfileSettings.isPrimaryProfileStore(ProfileSettings.current)
+        let profileID = "jellyfin-matching-\(UUID().uuidString)"
+        let index = JellyfinLibraryIndex.shared
+        ProfileSettings.setActiveProfile(profileID, isPrimary: false)
+        defer {
+            LargePayloadStore.remove(
+                key: "jellyfinLibraryIndex.\(profileID)", directory: JellyfinLibraryIndex.storageDirectoryName
+            )
+            UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(profileID)")
+            if let previousProfileID {
+                ProfileSettings.setActiveProfile(previousProfileID, isPrimary: previousProfileIsPrimary)
+            } else {
+                ProfileSettings.clearActiveProfile()
+            }
+            index.reload()
+        }
+        index.reload()
+        XCTAssertTrue(index.titles().isEmpty)
+
         let serverID = "srv-\(UUID().uuidString)"
         let title = JellyfinIndexedTitle(
             contentId: "jellyfin-\(serverID)-item42",
@@ -1770,23 +1790,23 @@ final class StreamsDiscoveryTests: XCTestCase {
             ]
         )
 
-        try JellyfinLibraryIndex.shared.replace(titles: [title], forServerID: serverID)
-        defer { JellyfinLibraryIndex.shared.removeAll(forServerID: serverID) }
+        try index.replace(titles: [title], forServerID: serverID)
+        index.reload()
 
         // Match by synthetic contentId
-        XCTAssertEqual(JellyfinLibraryIndex.shared.titles(matching: "jellyfin-\(serverID)-item42").count, 1)
+        XCTAssertEqual(index.titles(matching: "jellyfin-\(serverID)-item42"), [title])
         // Match by raw itemId
-        XCTAssertEqual(JellyfinLibraryIndex.shared.titles(matching: "item42").count, 1)
+        XCTAssertEqual(index.titles(matching: "item42"), [title])
         // Match by canonical IMDb ID (what NuvioMeta.streamId outputs for Blade Runner 2049)
-        XCTAssertEqual(JellyfinLibraryIndex.shared.titles(matching: "tt1856101").count, 1)
-        XCTAssertEqual(JellyfinLibraryIndex.shared.titles(matching: "imdb:1856101").count, 1)
-        XCTAssertEqual(JellyfinLibraryIndex.shared.titles(matching: "1856101").count, 1)
+        XCTAssertEqual(index.titles(matching: "tt1856101"), [title])
+        XCTAssertEqual(index.titles(matching: "imdb:1856101"), [title])
+        XCTAssertEqual(index.titles(matching: "1856101"), [title])
         // Match by TMDB ID
-        XCTAssertEqual(JellyfinLibraryIndex.shared.titles(matching: "tmdb:335984").count, 1)
+        XCTAssertEqual(index.titles(matching: "tmdb:335984"), [title])
         // Non-matches
-        XCTAssertTrue(JellyfinLibraryIndex.shared.titles(matching: "tt9999999").isEmpty)
-        XCTAssertTrue(JellyfinLibraryIndex.shared.titles(matching: "tmdb:9999999").isEmpty)
-        XCTAssertTrue(JellyfinLibraryIndex.shared.titles(matching: "").isEmpty)
+        XCTAssertTrue(index.titles(matching: "tt9999999").isEmpty)
+        XCTAssertTrue(index.titles(matching: "tmdb:9999999").isEmpty)
+        XCTAssertTrue(index.titles(matching: "").isEmpty)
     }
 
     @MainActor
@@ -2179,7 +2199,7 @@ final class StreamsDiscoveryTests: XCTestCase {
     }
 }
 
-private final class MemoryJellyfinCredentialStorage: JellyfinCredentialStorage {
+final class MemoryJellyfinCredentialStorage: JellyfinCredentialStorage {
     private struct Key: Hashable {
         let serverID: String
         let profileScope: String

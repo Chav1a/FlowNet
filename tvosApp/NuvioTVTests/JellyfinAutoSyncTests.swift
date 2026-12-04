@@ -34,14 +34,18 @@ final class JellyfinAutoSyncTests: XCTestCase {
     private var testProfileID = ""
     private var previousProfileID: String?
     private var previousProfileIsPrimary = false
+    private var previousCredentialStorage: JellyfinCredentialStorage!
 
     override func setUp() {
         super.setUp()
         previousProfileID = ProfileSettings.activeProfileID
         previousProfileIsPrimary = ProfileSettings.isPrimaryProfileStore(ProfileSettings.current)
+        previousCredentialStorage = JellyfinCredentialStore.storage
+        JellyfinCredentialStore.storage = MemoryJellyfinCredentialStorage()
         testProfileID = "jellyfin-test-\(UUID().uuidString)"
         ProfileSettings.setActiveProfile(testProfileID, isPrimary: false)
         JellyfinServerStore.shared.reload()
+        JellyfinLibraryIndex.shared.reload()
 
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [JellyfinAutoSyncMockProtocol.self]
@@ -50,17 +54,28 @@ final class JellyfinAutoSyncTests: XCTestCase {
 
     override func tearDown() {
         JellyfinAutoSyncMockProtocol.requestHandler = nil
-        session = nil
         for server in JellyfinServerStore.shared.servers {
-            JellyfinSessionManager.shared.cancelSync(forServerID: server.id)
-            JellyfinServerStore.shared.remove(server.id, profileID: testProfileID)
+            JellyfinSessionManager.shared.disconnect(server, profileID: testProfileID)
+            XCTAssertTrue(
+                JellyfinServerStore.shared.remove(server.id, profileID: testProfileID),
+                "Could not remove Jellyfin test server \(server.id)"
+            )
         }
+        session.invalidateAndCancel()
+        session = nil
+        XCTAssertTrue(JellyfinLibraryIndex.shared.titles().isEmpty, "Jellyfin test titles survived server removal")
+        LargePayloadStore.remove(
+            key: "jellyfinLibraryIndex.\(testProfileID)", directory: JellyfinLibraryIndex.storageDirectoryName
+        )
+        UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(testProfileID)")
         if let previousProfileID {
             ProfileSettings.setActiveProfile(previousProfileID, isPrimary: previousProfileIsPrimary)
         } else {
             ProfileSettings.clearActiveProfile()
         }
-        UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(testProfileID)")
+        JellyfinCredentialStore.storage = previousCredentialStorage
+        JellyfinServerStore.shared.reload()
+        JellyfinLibraryIndex.shared.reload()
         super.tearDown()
     }
 
