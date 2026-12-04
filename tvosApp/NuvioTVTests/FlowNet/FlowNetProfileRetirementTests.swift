@@ -990,7 +990,7 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         let siblingOperation = try XCTUnwrap(store.operation(for: sibling))
         let siblingDiscovery = try XCTUnwrap(store.beginDiscovery(for: siblingOperation))
         XCTAssertTrue(store.merge([resource("Sibling")], operation: siblingOperation, discovery: siblingDiscovery))
-        XCTAssertFalse(store.updateServer("server", operation: operation) { XCTFail("stale mutation ran"); return true })
+        XCTAssertFalse(store.updateServer("server", operation: operation) { _ in XCTFail("stale mutation ran"); return true })
         XCTAssertNil(store.setAccount(name: "Late sign-in", token: "late", ownerToken: true, operation: operation))
         XCTAssertEqual(store.server(id: "server")?.displayName, "Sibling")
 
@@ -1002,7 +1002,7 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         let newAccount = try XCTUnwrap(store.beginAccountChange(profileID: owner))
         XCTAssertFalse(store.merge([resource("Old account")], operation: sameProfile, discovery: pending))
         XCTAssertTrue(ProfileRetirement.retire(owner))
-        XCTAssertFalse(store.updateServer("server", operation: newAccount) { XCTFail("retired mutation ran"); return true })
+        XCTAssertFalse(store.updateServer("server", operation: newAccount) { _ in XCTFail("retired mutation ran"); return true })
 
         let validRegistry = try Data(contentsOf: registry)
         defer {
@@ -1013,7 +1013,7 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         let live = try XCTUnwrap(store.operation(for: sibling))
         try Data("invalid".utf8).write(to: registry)
         ProfileRetirement.reloadForTesting()
-        XCTAssertFalse(store.updateServer("server", operation: live) { XCTFail("write without authority ran"); return true })
+        XCTAssertFalse(store.updateServer("server", operation: live) { _ in XCTFail("write without authority ran"); return true })
     }
 
     func testPlexRetirementRetriesExactAccountsAndIndex() async throws {
