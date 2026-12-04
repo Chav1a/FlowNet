@@ -778,6 +778,36 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertNil(ProfileSettings.store(for: owner).object(forKey: SettingsKey.jellyfinServers))
     }
 
+    func testSweepWithNoSettingsDomainErasesOnlyRetiredPayloads() async {
+        let owner = profile(), sibling = profile()
+        let directory = LastStreamQualityStore.storageDirectoryName
+        let ownerKey = "lastStreamQuality.\(owner)"
+        let siblingKey = "lastStreamQuality.\(sibling)"
+        let bytes = Data("{}".utf8)
+        XCTAssertEqual(ProfileDataEraser.settingsDomain(owner)?.isEmpty, true)
+        XCTAssertTrue(LargePayloadStore.write(bytes, key: ownerKey, directory: directory))
+        XCTAssertTrue(LargePayloadStore.write(bytes, key: siblingKey, directory: directory))
+
+        XCTAssertTrue(ProfileRetirement.retire(owner))
+        await ProfileDataEraser.sweepRetiredProfiles(keychain: memoryKeychain([]))
+
+        XCTAssertTrue(ProfileRetirement.pendingSweep().isEmpty)
+        XCTAssertNil(LargePayloadStore.read(key: ownerKey, directory: directory))
+        XCTAssertEqual(LargePayloadStore.read(key: siblingKey, directory: directory), bytes)
+    }
+
+    func testSettingsInspectionDistinguishesMissingDomainFromUnreadableBackingFile() throws {
+        let owner = profile()
+        let file = root.appendingPathComponent("nuvio.tv.profile.settings.\(owner).plist")
+        XCTAssertEqual(ProfileDataEraser.settingsDomain(owner, preferencesDirectory: root)?.isEmpty, true)
+
+        try Data("invalid preferences".utf8).write(to: file)
+        XCTAssertNil(ProfileDataEraser.settingsDomain(owner, preferencesDirectory: root))
+
+        // The attempted inspection has no directory to traverse.
+        XCTAssertNil(ProfileDataEraser.settingsDomain(owner, preferencesDirectory: file))
+    }
+
     func testJellyfinCleanupKeepsUnreadableConfigPendingAndRetriesExactServer() async throws {
         let owner = profile(), sibling = profile()
         let serverID = "shared-server"
@@ -789,6 +819,9 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         let page = JellyfinSyncCheckpoints.pageKey(profileID: owner, serverID: serverID, runID: "run", entity: "library", startIndex: 0)
         let siblingPage = JellyfinSyncCheckpoints.pageKey(profileID: sibling, serverID: serverID, runID: "run", entity: "library", startIndex: 0)
         let bytes = Data("{}".utf8)
+        let payloadDirectory = LastStreamQualityStore.storageDirectoryName
+        let ownerPayload = "lastStreamQuality.\(owner)"
+        let siblingPayload = "lastStreamQuality.\(sibling)"
         defer {
             UserDefaults.standard.removePersistentDomain(forName: "nuvio.tv.profile.settings.\(owner)")
             for key in [checkpoint, page, siblingPage] { LargePayloadStore.remove(key: key, directory: directory) }
@@ -796,6 +829,8 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         for key in [checkpoint, page, siblingPage] {
             XCTAssertTrue(LargePayloadStore.write(bytes, key: key, directory: directory))
         }
+        XCTAssertTrue(LargePayloadStore.write(bytes, key: ownerPayload, directory: payloadDirectory))
+        XCTAssertTrue(LargePayloadStore.write(bytes, key: siblingPayload, directory: payloadDirectory))
         settings.set("unreadable", forKey: key)
         let keychain = memoryKeychain(["\(serverID).\(owner)", "\(serverID).\(sibling)"])
         XCTAssertTrue(ProfileRetirement.retire(owner))
@@ -803,6 +838,8 @@ final class FlowNetProfileRetirementTests: XCTestCase {
         XCTAssertEqual(ProfileRetirement.pendingSweep(), [owner])
         XCTAssertEqual(settings.string(forKey: key), "unreadable")
         XCTAssertEqual(LargePayloadStore.read(key: page, directory: directory), bytes)
+        XCTAssertNil(LargePayloadStore.read(key: ownerPayload, directory: payloadDirectory))
+        XCTAssertEqual(LargePayloadStore.read(key: siblingPayload, directory: payloadDirectory), bytes)
 
         settings.set(try JSONEncoder().encode([config]), forKey: key)
         await ProfileDataEraser.sweepRetiredProfiles(keychain: keychain, settingsDomain: { _ in [:] })

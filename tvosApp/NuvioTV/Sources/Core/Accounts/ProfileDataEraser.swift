@@ -79,11 +79,11 @@ enum ProfileDataEraser {
         AISubtitleKeyStore.forgetCachedValues(profileScope: id)
         ProviderCredentialStore.forgetRetiredCredentials(profileScope: id)
         MdbListKeychainTokenStorage.forgetCachedValues(profileScope: id)
-        // Media servers' synced libraries and indexes, interrupted Jellyfin syncs, stream memory.
+        // Media servers' synced libraries and indexes, stream memory.
         RemoteLibraryStore.clearAll(for: id)
-        guard removeJellyfinSyncCheckpoints(profileID: id) else { return false }
         removePayloads(profileID: id)
-        // Settings last: the stores above may read the profile's settings while erasing.
+        // Keep the saved server IDs until their Jellyfin checkpoints are verified absent.
+        guard removeJellyfinSyncCheckpoints(profileID: id) else { return false }
         ProfileSettings.eraseProfile(id)
         return iptvErased
     }
@@ -127,12 +127,23 @@ enum ProfileDataEraser {
 
     /// The profile's settings suite as stored (`ProfileSettings` keeps it under the suite prefix).
     static func settingsDomain(_ id: String) -> [String: Any]? {
+        let preferences = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Preferences")
+        return settingsDomain(id, preferencesDirectory: preferences)
+    }
+
+    static func settingsDomain(_ id: String, preferencesDirectory: URL) -> [String: Any]? {
         let name = "nuvio.tv.profile.settings.\(id)"
         if let domain = UserDefaults.standard.persistentDomain(forName: name) { return domain }
-        let url = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Preferences/\(name).plist")
-        do { _ = try url.resourceValues(forKeys: [.isRegularFileKey]); return nil }
-        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [:] }
-        catch { return nil }
+        let url = preferencesDirectory.appendingPathComponent("\(name).plist")
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath: url.path)
+            // A backing file that UserDefaults couldn't provide is not an empty domain.
+            return nil
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return [:]
+        } catch {
+            return nil
+        }
     }
 
     /// Whether `key` is one of the profile's payload files, by its exact format (never by a
